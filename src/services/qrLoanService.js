@@ -583,7 +583,26 @@ export async function resubmitLoanCounterOffer(
       ? Number(newRewardPercent)
       : Number(existing.reward_percent ?? 12.5);
 
-  // Debitur mengajukan permintaan pengambilan jaminan setelah pinjaman lunas
+  // Debitur mengajukan form jadwal pengambilan barang jaminan setelah pinjaman lunas
+  if (auctionType === 'confirm_collateral_pickup') {
+    const pickupSummary = `[PENGAJUAN AMBIL JAMINAN] Tanggal: ${extraPayload.pickupDate || '-'} Jam ${
+      extraPayload.pickupTime || '-'
+    } | Metode: ${extraPayload.pickupMethod || '-'} | Penerima: ${
+      extraPayload.receiverName || '-'
+    }${extraPayload.pickupNotes ? ` | Catatan: ${extraPayload.pickupNotes}` : ''}`;
+
+    await turso.execute({
+      sql: `UPDATE loan_applications
+            SET status = 'collateral_pickup_requested',
+                collateral_feedback = COALESCE(NULLIF(collateral_feedback, '') || '\n\n', '') || ?,
+                updated_at = ?
+            WHERE id = ?`,
+      args: [pickupSummary, nowIso, applicationId]
+    });
+    return { success: true, status: 'collateral_pickup_requested' };
+  }
+
+  // Fallback jika ada pemanggilan lama dengan request_collateral_pickup
   if (auctionType === 'request_collateral_pickup') {
     const pickupDate = (extraPayload.pickupDate || '').trim();
     const pickupNote = (extraPayload.pickupNote || '').trim();
@@ -1088,8 +1107,13 @@ export async function deleteSettledLoanApplication(
   await ensureApplicationExtraColumns();
   await ensureCollateralDropTable();
 
-  const app = await getLoanApplicationById(applicationId);
-  if (!app || app.status === 'deleted_settled') {
+  const cleanId = String(applicationId || '').trim();
+  if (!cleanId) {
+    return { action: 'already_deleted' };
+  }
+
+  const app = await getLoanApplicationById(cleanId);
+  if (!app) {
     return { action: 'already_deleted' };
   }
 
@@ -1099,7 +1123,7 @@ export async function deleteSettledLoanApplication(
     Boolean(app.collateral_desc);
 
   // KONTRAK 3 (ADA JAMINAN): Jika belum dipaksa hapus setelah serah terima, kirim peringatan & buka menu klaim jaminan di debitur
-  if (hasCollateral && !forceDeleteAfterPickup) {
+  if (app.status !== 'deleted_settled' && hasCollateral && !forceDeleteAfterPickup) {
     const nowIso = new Date().toISOString();
     const defaultNotice =
       pickupInstruction.trim() ||
@@ -1111,7 +1135,7 @@ export async function deleteSettledLoanApplication(
                 collateral_feedback = ?,
                 updated_at = ?
             WHERE id = ?`,
-      args: [defaultNotice, nowIso, applicationId]
+      args: [defaultNotice, nowIso, cleanId]
     });
 
     return {
@@ -1122,22 +1146,21 @@ export async function deleteSettledLoanApplication(
     };
   }
 
-  // TANPA JAMINAN (KONTRAK 1 & 2) ATAU JAMINAN SUDAH DIAMBIL DEBITUR:
-  // Catat ID tiket ke deleted_loan_tickets & hapus seluruh data diri dari loan_applications dan collateral_drop_proofs
+  // TANPA JAMINAN (KONTRAK 1 & 2) ATAU PAKSA HAPUS DATA YATIM / SETELAH JAMINAN DIAMBIL:
   const nowIso = new Date().toISOString();
   await turso.execute({
     sql: `INSERT OR REPLACE INTO deleted_loan_tickets (id, deleted_at) VALUES (?, ?)`,
-    args: [applicationId, nowIso]
+    args: [cleanId, nowIso]
   });
 
   await turso.execute({
     sql: `DELETE FROM collateral_drop_proofs WHERE application_id = ?`,
-    args: [applicationId]
+    args: [cleanId]
   });
 
   await turso.execute({
     sql: `DELETE FROM loan_applications WHERE id = ?`,
-    args: [applicationId]
+    args: [cleanId]
   });
 
   return {

@@ -1552,7 +1552,7 @@ export default function LoanApplyPage() {
     const remainingTermsCount = progress
       ? Math.max(1, progress.installmentCount - progress.confirmedTermCount)
       : 1;
-      
+
     const effectivePerTermAmount = progress
       ? progress.remainingAmount > 0
         ? effectiveRemainingAmount / remainingTermsCount
@@ -1564,17 +1564,23 @@ export default function LoanApplyPage() {
         ? Math.min(100, Math.round((progress.confirmedPaidAmount / effectiveTotalDue) * 100))
         : 0;
 
+    const hasPickupRequested =
+      status === 'collateral_pickup_requested' ||
+      String(ticketData?.collateral_feedback || '').includes('[PENGAJUAN AMBIL JAMINAN]');
+
+    const effectiveStatus = hasPickupRequested ? 'collateral_pickup_requested' : status;
+
     const isContract3Completed =
       isContract3 &&
       !isSettledDeleted &&
-      (status === 'collateral_pickup_notice' ||
-        status === 'collateral_pickup_requested' ||
-        status === 'settled' ||
-        status === 'paid' ||
-        (status === 'approved' && progress && progress.remainingAmount <= 0));
+      (effectiveStatus === 'collateral_pickup_notice' ||
+        effectiveStatus === 'collateral_pickup_requested' ||
+        effectiveStatus === 'settled' ||
+        effectiveStatus === 'paid' ||
+        (effectiveStatus === 'approved' && progress && progress.remainingAmount <= 0));
 
     const isCollateralPickupPhase = isContract3Completed;
-
+    
     const maxAuctionReward = getContractMaxReward(ticketContractType);
     const displayTicketReward = normalizeRewardPercent(ticketData?.reward_percent, ticketContractType);
     const ticketCurrency = (ticketData?.currency || 'IDR').toUpperCase();
