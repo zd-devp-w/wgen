@@ -179,6 +179,7 @@ function extractInstallmentProgress(ticketData) {
 }
 
 // Helper: konversi ticketData ke bentuk object debt untuk kalkulasi jatuh tempo & denda
+// Helper: konversi ticketData ke bentuk object debt untuk kalkulasi jatuh tempo & denda
 function buildDebtRecordFromTicket(ticketData, progress) {
   if (!ticketData || !progress) return null;
 
@@ -188,27 +189,36 @@ function buildDebtRecordFromTicket(ticketData, progress) {
     ? formatLocalDateStr(new Date(ticketData.created_at))
     : formatLocalDateStr(new Date());
 
-  const tenorMonths = Math.max(1, Number(ticketData.approved_tenor_months || ticketData.tenor_months || 1));
+  const tenorMonths = Math.max(
+    1,
+    Number(ticketData.approved_tenor_months || ticketData.tenor_months || 1)
+  );
   const dueDateStr = ticketData.due_date
     ? formatLocalDateStr(new Date(ticketData.due_date))
     : formatLocalDateStr(addMonthsSafely(startStr, tenorMonths) || new Date());
 
+  // Jika semua termin pokok+jasa sudah dicatat namun denda belum dihitung,
+  // evaluasi keterlambatan pada termin terakhir yang jatuh tempo
+  const effectivePaidTerms =
+    progress.confirmedTermCount >= progress.installmentCount
+      ? Math.max(0, progress.installmentCount - 1)
+      : progress.confirmedTermCount;
+
   return {
-    amount: progress.remainingAmount,
+    amount: Math.max(progress.remainingAmount, progress.perTermAmount),
     principalAmount: progress.principal,
     currency: (ticketData.currency || 'IDR').toUpperCase(),
     startDate: startStr,
     dueDate: dueDateStr,
     isInstallment: progress.isInstallment,
     installmentCount: progress.installmentCount,
-    paidInstallments: progress.confirmedTermCount,
+    paidInstallments: effectivePaidTerms,
     lateFeeMode: ticketData.late_fee_mode || 'auto',
     lateFeePercent: Number(ticketData.late_fee_percent || 0),
     paymentHistory: Array.isArray(progress.rawHistory) ? progress.rawHistory : [],
-    statusKey: progress.remainingAmount <= 0 ? 'paid' : 'active'
+    statusKey: 'active'
   };
 }
-
 // Deteksi tipe kontrak dari record ticketData
 function detectTicketContractType(ticketData) {
   if (!ticketData) return 'standard_unsecured';
@@ -1533,29 +1543,24 @@ export default function LoanApplyPage() {
     const nextTermDateStr = nextTermDateObj ? formatLocalDateStr(nextTermDateObj) : '';
 
     // Nominal efektif termasuk denda apabila terlambat
-    const activeLateFee =
+    // Nominal efektif termasuk denda apabila terlambat (atau dari kolom DB jika tersedia)
+    const dbSyncedLateFee = Number(ticketData?.late_fee_amount || 0);
+    const computedLateFee =
       lateInfo?.isLate && Number(lateInfo?.lateFeeAmount || 0) > 0
         ? Number(lateInfo.lateFeeAmount)
         : 0;
+    const activeLateFee = Math.max(dbSyncedLateFee, computedLateFee);
 
-    const effectiveTotalDue = progress
-      ? progress.totalDue + activeLateFee
+    const effectiveTotalDue = progress ? progress.totalDue + activeLateFee : 0;
+
+    const effectiveRemainingAmount = progress
+      ? Math.max(0, effectiveTotalDue - progress.confirmedPaidAmount)
       : 0;
 
-    const effectiveRemainingAmount =
-      lateInfo?.effectiveTotal > 0
-        ? Number(lateInfo.effectiveTotal)
-        : progress
-        ? progress.remainingAmount + activeLateFee
-        : 0;
-
-    const remainingTermsCount = progress
-      ? Math.max(1, progress.installmentCount - progress.confirmedTermCount)
-      : 1;
-
+    // Termin berjalan = cicilan normal + denda keterlambatan (sama seperti modal kreditur)
     const effectivePerTermAmount = progress
-      ? progress.remainingAmount > 0
-        ? effectiveRemainingAmount / remainingTermsCount
+      ? effectiveRemainingAmount > 0
+        ? Math.min(effectiveRemainingAmount, progress.perTermAmount + activeLateFee)
         : progress.perTermAmount
       : 0;
 
@@ -1563,7 +1568,7 @@ export default function LoanApplyPage() {
       effectiveTotalDue > 0 && progress
         ? Math.min(100, Math.round((progress.confirmedPaidAmount / effectiveTotalDue) * 100))
         : 0;
-
+        
     const hasPickupRequested =
       status === 'collateral_pickup_requested' ||
       String(ticketData?.collateral_feedback || '').includes('[PENGAJUAN AMBIL JAMINAN]');
@@ -1580,7 +1585,7 @@ export default function LoanApplyPage() {
         (effectiveStatus === 'approved' && progress && progress.remainingAmount <= 0));
 
     const isCollateralPickupPhase = isContract3Completed;
-    
+
     const maxAuctionReward = getContractMaxReward(ticketContractType);
     const displayTicketReward = normalizeRewardPercent(ticketData?.reward_percent, ticketContractType);
     const ticketCurrency = (ticketData?.currency || 'IDR').toUpperCase();
@@ -2062,6 +2067,31 @@ export default function LoanApplyPage() {
                     </div>
                   </div>
 
+                  {/* Rincian Pokok + Jasa & Denda Keterlambatan */}
+                  <div className={`p-2.5 rounded-lg border space-y-1 text-[11px] ${ui.innerBg}`}>
+                    <div className="flex justify-between">
+                      <span className={ui.mutedText}>Pokok + Imbalan Jasa:</span>
+                      <span className={`font-semibold ${ui.headingText}`}>
+                        {formatCurrencyAmount(progress.totalDue, ticketData.currency)}
+                      </span>
+                    </div>
+                    {activeLateFee > 0 && (
+                      <div className="flex justify-between text-rose-400 font-semibold">
+                        <span>
+                          Denda Keterlambatan ({lateInfo?.effectiveLatePercent || 5}%
+                          {lateInfo?.activeDaysLate ? ` • ${lateInfo.activeDaysLate} hari telat` : ''}):
+                        </span>
+                        <span>+ {formatCurrencyAmount(activeLateFee, ticketData.currency)}</span>
+                      </div>
+                    )}
+                    <div className={`flex justify-between border-t pt-1 font-bold ${ui.borderDivider}`}>
+                      <span className={ui.labelText}>Total Kewajiban:</span>
+                      <span className={ui.headingText}>
+                        {formatCurrencyAmount(effectiveTotalDue, ticketData.currency)}
+                      </span>
+                    </div>
+                  </div>
+
                   {/* Rincian Angka */}
                   <div className={`grid grid-cols-2 gap-2 p-2.5 rounded-lg border text-[11px] ${ui.innerBg}`}>
                     <div>
@@ -2085,7 +2115,9 @@ export default function LoanApplyPage() {
                     </div>
                     {Array.from({ length: progress.installmentCount }).map((_, idx) => {
                       const termNo = idx + 1;
-                      const isVerified = termNo <= progress.confirmedTermCount;
+                      const isVerified =
+                        termNo <= progress.confirmedTermCount &&
+                        !(termNo === progress.installmentCount && effectiveRemainingAmount > 0);
                       const displayTermAmount = isVerified
                         ? progress.perTermAmount
                         : effectivePerTermAmount;
@@ -2152,7 +2184,7 @@ export default function LoanApplyPage() {
                     <strong>Catatan Pembaruan Saldo:</strong> Pencatatan pembayaran masuk diverifikasi secara manual oleh kreditur setelah pengecekan mutasi rekening. Jika Anda sudah transfer namun status belum hijau, laporkan bukti transfer di bawah atau konfirmasi ke WhatsApp kreditur.
                   </div>
 
-                  {progress.remainingAmount > 0 && (
+                  {effectiveRemainingAmount > 0 && (
                     <div className="space-y-2.5 pt-1">
                       <div className={`grid grid-cols-1 ${hotlineWaDigits ? 'sm:grid-cols-2' : ''} gap-2`}>
                         <button
@@ -2278,8 +2310,7 @@ export default function LoanApplyPage() {
                     </div>
                   )}
                 </div>
-              )}
-
+              )}              
               {dropProofSuccessMsg &&
                 !String(ticketData?.collateral_feedback || '').includes('[✓ BARANG JAMINAN DITERIMA]') && (
                   <div className={`p-3.5 rounded-xl border text-xs ${ui.alertInfo}`}>
