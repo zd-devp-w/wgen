@@ -17,6 +17,17 @@ import {
   buildDynamicContracts,
   getPenaltyTierInfo
 } from './loanContractsConfig';
+import {
+  addMonthsSafely,
+  formatLocalDateStr,
+  extractCityFromAddress,
+  computeTieredPenalty,
+  getTermDueDate,
+  calculateLateStatus,
+  getDueReminderStatus,
+  formatTierThreshold,
+  getDynamicTierTexts
+} from './utils/loanCalculations';
 
 const CURRENCY_CODES = [
   'AED',
@@ -164,6 +175,37 @@ function extractInstallmentProgress(ticketData) {
     remainingAmount,
     progressPercent,
     rawHistory
+  };
+}
+
+// Helper: konversi ticketData ke bentuk object debt untuk kalkulasi jatuh tempo & denda
+function buildDebtRecordFromTicket(ticketData, progress) {
+  if (!ticketData || !progress) return null;
+
+  const startStr = ticketData.start_date
+    ? formatLocalDateStr(new Date(ticketData.start_date))
+    : ticketData.created_at
+    ? formatLocalDateStr(new Date(ticketData.created_at))
+    : formatLocalDateStr(new Date());
+
+  const tenorMonths = Math.max(1, Number(ticketData.approved_tenor_months || ticketData.tenor_months || 1));
+  const dueDateStr = ticketData.due_date
+    ? formatLocalDateStr(new Date(ticketData.due_date))
+    : formatLocalDateStr(addMonthsSafely(startStr, tenorMonths) || new Date());
+
+  return {
+    amount: progress.remainingAmount,
+    principalAmount: progress.principal,
+    currency: (ticketData.currency || 'IDR').toUpperCase(),
+    startDate: startStr,
+    dueDate: dueDateStr,
+    isInstallment: progress.isInstallment,
+    installmentCount: progress.installmentCount,
+    paidInstallments: progress.confirmedTermCount,
+    lateFeeMode: ticketData.late_fee_mode || 'auto',
+    lateFeePercent: Number(ticketData.late_fee_percent || 0),
+    paymentHistory: Array.isArray(progress.rawHistory) ? progress.rawHistory : [],
+    statusKey: progress.remainingAmount <= 0 ? 'paid' : 'active'
   };
 }
 
@@ -551,7 +593,6 @@ export default function LoanApplyPage() {
     setTicketError('');
     setAuctionSuccessMsg('');
 
-    // Tolak langsung jika format atau panjang kode unik tidak sesuai tanpa menebak "terhapus"
     if (!VALID_TICKET_REGEX.test(cleanId)) {
       setTicketData(null);
       setTicketError('Kode tiket pengajuan salah atau format tidak valid. Periksa kembali huruf/angka kode tiket Anda.');
@@ -1306,6 +1347,20 @@ export default function LoanApplyPage() {
   const perMonthEstimate = form.isInstallment ? totalPayable / tenorCount : totalPayable;
   const penaltyInfo = getPenaltyTierInfo(form.contractType, numericAmount, form.currency, liveRates);
 
+  // Simulasi denda & jatuh tempo menggunakan utilitas loanCalculations
+  const previewDueDateObj = addMonthsSafely(formatLocalDateStr(new Date()), tenorCount);
+  const previewDueDateStr = previewDueDateObj ? formatLocalDateStr(previewDueDateObj) : '';
+  const previewSamplePenalty = computeTieredPenalty(
+    numericAmount,
+    30,
+    form.currency,
+    'auto',
+    0,
+    liveRates
+  );
+  const cityLabelFromAddress = extractCityFromAddress(form.debtorAddress);
+  const tierTextsPreview = getDynamicTierTexts(form.currency, 'id', liveRates);
+
   const identitySectionNumber = selectedContract.requiresCollateral ? 5 : 4;
   const signatureSectionNumber = identitySectionNumber + 1;
 
@@ -1446,6 +1501,20 @@ export default function LoanApplyPage() {
     const ticketContractType = detectTicketContractType(ticketData);
     const isContract3 = ticketContractType === 'secured_collateral';
     const progress = extractInstallmentProgress(ticketData);
+
+    // Kalkulasi keterlambatan, denda & pengingat jatuh tempo via loanCalculations
+    const debtRecord = buildDebtRecordFromTicket(ticketData, progress);
+    const lateInfo = debtRecord
+      ? calculateLateStatus(debtRecord, null, ticketData?.currency || 'IDR', liveRates)
+      : null;
+    const dueReminder = debtRecord
+      ? getDueReminderStatus(debtRecord, lateInfo, (progress?.remainingAmount ?? 0) <= 0)
+      : null;
+    const nextTermDateObj =
+      debtRecord && progress
+        ? getTermDueDate(debtRecord, Math.min(progress.installmentCount, progress.confirmedTermCount + 1))
+        : null;
+    const nextTermDateStr = nextTermDateObj ? formatLocalDateStr(nextTermDateObj) : '';
 
     const isContract3Completed =
       isContract3 &&
@@ -1654,6 +1723,34 @@ export default function LoanApplyPage() {
                     : '⏳ MENUNGGU TINJAUAN'}
                 </span>
               </div>
+
+              {/* Pengingat jatuh tempo & status denda otomatis */}
+              {status === 'approved' && progress && progress.remainingAmount > 0 && (dueReminder || lateInfo?.isLate) && (
+                <div
+                  className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                    lateInfo?.isLate ? ui.alertError : ui.auctionBox
+                  }`}
+                >
+                  <div className="font-bold">
+                    {lateInfo?.isLate
+                      ? `⚠ Keterlambatan Terdeteksi (${lateInfo.activeDaysLate} Hari Setelah Grace Period)`
+                      : dueReminder?.type === 'today'
+                      ? `⏰ Jatuh Tempo Hari Ini (${dueReminder.targetDueStr})`
+                      : `🔔 Pengingat Jatuh Tempo: ${dueReminder?.daysLeft} Hari Lagi (${dueReminder?.targetDueStr})`}
+                  </div>
+                  {nextTermDateStr && (
+                    <div className={ui.softText}>
+                      Jadwal Jatuh Tempo Termin Berikutnya: <strong>{nextTermDateStr}</strong>
+                    </div>
+                  )}
+                  {lateInfo?.lateFeeAmount > 0 && (
+                    <div className="font-mono font-semibold">
+                      Estimasi Denda ({lateInfo.effectiveLatePercent}%):{' '}
+                      {formatCurrencyAmount(lateInfo.lateFeeAmount, ticketCurrency)}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* FORM PENGAJUAN PENGAMBILAN BARANG JAMINAN KHUSUS KONTRAK 3 SETELAH TRANSAKSI SELESAI */}
               {isCollateralPickupPhase && (
@@ -1922,7 +2019,10 @@ export default function LoanApplyPage() {
                     <div>
                       <span className={`block ${ui.sectionTitle}`}>Sisa Kewajiban:</span>
                       <span className={`font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
-                        {formatCurrencyAmount(progress.remainingAmount, ticketData.currency)}
+                        {formatCurrencyAmount(
+                          lateInfo?.effectiveTotal > 0 ? lateInfo.effectiveTotal : progress.remainingAmount,
+                          ticketData.currency
+                        )}
                       </span>
                     </div>
                   </div>
@@ -1935,6 +2035,8 @@ export default function LoanApplyPage() {
                     {Array.from({ length: progress.installmentCount }).map((_, idx) => {
                       const termNo = idx + 1;
                       const isVerified = termNo <= progress.confirmedTermCount;
+                      const termDueObj = debtRecord ? getTermDueDate(debtRecord, termNo) : null;
+                      const termDueLabel = termDueObj ? formatLocalDateStr(termDueObj) : '';
                       const pendingReport =
                         !isVerified &&
                         progress.rawHistory.find(
@@ -1955,6 +2057,11 @@ export default function LoanApplyPage() {
                             <span className={`ml-1.5 ${ui.mutedText}`}>
                               ({formatCurrencyAmount(progress.perTermAmount, ticketData.currency)})
                             </span>
+                            {termDueLabel && (
+                              <span className={`block text-[10px] ${ui.mutedText}`}>
+                                Jatuh tempo: {termDueLabel}
+                              </span>
+                            )}
                           </div>
 
                           {isVerified ? (
@@ -2369,7 +2476,7 @@ export default function LoanApplyPage() {
                               : `${ui.innerBg} ${ui.mutedText}`
                           }`}
                         >
-1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
+                          1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
                         </button>
 
                         <button
@@ -2707,7 +2814,7 @@ export default function LoanApplyPage() {
           {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM + KOLOM NOREK DEBITUR */}
           <div className="space-y-3">
             <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-1. Data Identitas &amp; Rekening Pencairan Peminjam (Wajib Diisi Semua)
+              1. Data Identitas &amp; Rekening Pencairan Peminjam (Wajib Diisi Semua)
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2745,6 +2852,11 @@ export default function LoanApplyPage() {
                 placeholder="Jalan, No. Rumah, RT/RW, Kelurahan, Kecamatan, Kota..."
                 className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
               />
+              {cityLabelFromAddress && (
+                <span className={`text-[10px] block mt-1 ${ui.mutedText}`}>
+                  Wilayah terdeteksi: <strong>{cityLabelFromAddress}</strong>
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2821,7 +2933,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
+                2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
               </span>
               <div className="flex items-center gap-1.5">
                 <span className={`text-[11px] ${ui.labelText}`}>Mata Uang Kontrak:</span>
@@ -2949,7 +3061,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-3. Rincian Pinjaman & Penawaran Imbalan Jasa
+                3. Rincian Pinjaman & Penawaran Imbalan Jasa
               </span>
               <span className={`text-[11px] font-mono ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                 Batas {selectedContract.badge}: {formatMoney(contractLimits.min)} – {formatMoney(contractLimits.max)}
@@ -3066,6 +3178,15 @@ export default function LoanApplyPage() {
                 <div className={`text-right font-semibold ${ui.headingText}`}>
                   {formatMoney(perMonthEstimate)} {form.isInstallment ? '/ bulan' : ''}
                 </div>
+
+                {previewDueDateStr && (
+                  <>
+                    <div className={ui.mutedText}>Estimasi Jatuh Tempo Akhir:</div>
+                    <div className={`text-right font-mono font-semibold ${ui.headingText}`}>
+                      {previewDueDateStr}
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className={`p-3 rounded-lg border space-y-1 text-[11px] ${ui.subCardBg}`}>
@@ -3074,7 +3195,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
                 <div className={ui.softText}>
-- Periode Awal: {penaltyInfo.firstPeriod}{' '}
+                  • Periode Awal: {penaltyInfo.firstPeriod}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       ({formatMoney(penaltyInfo.estFirstPenalty)})
@@ -3083,12 +3204,21 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
                 <div className={ui.softText}>
-- Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
+                  • Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       (Maks {formatMoney(penaltyInfo.estMaxPenalty)})
                     </strong>
                   )}
+                </div>
+                {numericAmount > 0 && previewSamplePenalty.amount > 0 && (
+                  <div className={`pt-1 font-mono ${ui.mutedText}`}>
+                    • Simulasi Telat 30 Hari ({previewSamplePenalty.percent}%):{' '}
+                    <strong>{formatMoney(previewSamplePenalty.amount)}</strong>
+                  </div>
+                )}
+                <div className={`pt-1 text-[10px] ${ui.mutedText}`}>
+                  {tierTextsPreview.tierA3}
                 </div>
               </div>
             </div>
@@ -3098,7 +3228,7 @@ export default function LoanApplyPage() {
           {selectedContract.requiresCollateral && (
             <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
               <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
+                4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
               </div>
 
               <div>
@@ -3180,7 +3310,7 @@ export default function LoanApplyPage() {
 
               <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
                 <span className={`font-semibold ${ui.headingText}`}>
-3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
+                  3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
                 </span>
                 <span className={`text-[10px] leading-snug ${ui.mutedText}`}>
                   Selfie memegang KTP beserta kertas berisi cap sidik jari &amp; nama lengkap.
