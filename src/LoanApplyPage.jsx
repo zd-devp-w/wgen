@@ -622,11 +622,27 @@ export default function LoanApplyPage() {
         const lockedDest = extractDestinationAccount(app, qrInfo);
         const prog = extractInstallmentProgress(app);
         if (prog) {
+          const tempDebt = buildDebtRecordFromTicket(app, prog);
+          const tempLate = tempDebt
+            ? calculateLateStatus(tempDebt, null, app.currency || 'IDR', liveRates)
+            : null;
+          const lateFee =
+            tempLate?.isLate && Number(tempLate?.lateFeeAmount || 0) > 0
+              ? Number(tempLate.lateFeeAmount)
+              : 0;
+          const remTerms = Math.max(1, prog.installmentCount - prog.confirmedTermCount);
+          const effectiveRem =
+            tempLate?.effectiveTotal > 0
+              ? Number(tempLate.effectiveTotal)
+              : prog.remainingAmount + lateFee;
+          const initialPayAmount =
+            prog.remainingAmount > 0 ? effectiveRem / remTerms : prog.perTermAmount;
+
           const nextTerm = Math.min(prog.installmentCount, prog.confirmedTermCount + 1);
           setPaymentReport((prev) => ({
             ...prev,
             installmentNumber: nextTerm,
-            amount: String(Math.round(prog.perTermAmount)),
+            amount: String(Math.round(initialPayAmount)),
             transferMethod: lockedDest || prev.transferMethod || ''
           }));
           if (prog.confirmedTermCount >= Number(paymentReport.installmentNumber || 1)) {
@@ -1516,6 +1532,38 @@ export default function LoanApplyPage() {
         : null;
     const nextTermDateStr = nextTermDateObj ? formatLocalDateStr(nextTermDateObj) : '';
 
+    // Nominal efektif termasuk denda apabila terlambat
+    const activeLateFee =
+      lateInfo?.isLate && Number(lateInfo?.lateFeeAmount || 0) > 0
+        ? Number(lateInfo.lateFeeAmount)
+        : 0;
+
+    const effectiveTotalDue = progress
+      ? progress.totalDue + activeLateFee
+      : 0;
+
+    const effectiveRemainingAmount =
+      lateInfo?.effectiveTotal > 0
+        ? Number(lateInfo.effectiveTotal)
+        : progress
+        ? progress.remainingAmount + activeLateFee
+        : 0;
+
+    const remainingTermsCount = progress
+      ? Math.max(1, progress.installmentCount - prog.confirmedTermCount)
+      : 1;
+
+    const effectivePerTermAmount = progress
+      ? progress.remainingAmount > 0
+        ? effectiveRemainingAmount / remainingTermsCount
+        : progress.perTermAmount
+      : 0;
+
+    const effectiveProgressPercent =
+      effectiveTotalDue > 0 && progress
+        ? Math.min(100, Math.round((progress.confirmedPaidAmount / effectiveTotalDue) * 100))
+        : 0;
+
     const isContract3Completed =
       isContract3 &&
       !isSettledDeleted &&
@@ -1996,14 +2044,14 @@ export default function LoanApplyPage() {
                     <div className={`w-full h-2 rounded-full overflow-hidden border ${ui.innerBg}`}>
                       <div
                         className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${progress.progressPercent}%` }}
+                        style={{ width: `${effectiveProgressPercent}%` }}
                       />
                     </div>
                     <div className={`flex flex-wrap justify-between gap-1 text-[11px] ${ui.mutedText}`}>
-                      <span>Terverifikasi Masuk: {progress.progressPercent}%</span>
+                      <span>Terverifikasi Masuk: {effectiveProgressPercent}%</span>
                       <span className="font-mono">
                         {formatCurrencyAmount(progress.confirmedPaidAmount, ticketData.currency)} /{' '}
-                        {formatCurrencyAmount(progress.totalDue, ticketData.currency)}
+                        {formatCurrencyAmount(effectiveTotalDue, ticketData.currency)}
                       </span>
                     </div>
                   </div>
@@ -2013,16 +2061,13 @@ export default function LoanApplyPage() {
                     <div>
                       <span className={`block ${ui.sectionTitle}`}>Nominal per Termin:</span>
                       <span className={`font-semibold ${ui.headingText}`}>
-                        {formatCurrencyAmount(progress.perTermAmount, ticketData.currency)}
+                        {formatCurrencyAmount(effectivePerTermAmount, ticketData.currency)}
                       </span>
                     </div>
                     <div>
                       <span className={`block ${ui.sectionTitle}`}>Sisa Kewajiban:</span>
                       <span className={`font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
-                        {formatCurrencyAmount(
-                          lateInfo?.effectiveTotal > 0 ? lateInfo.effectiveTotal : progress.remainingAmount,
-                          ticketData.currency
-                        )}
+                        {formatCurrencyAmount(effectiveRemainingAmount, ticketData.currency)}
                       </span>
                     </div>
                   </div>
@@ -2035,6 +2080,9 @@ export default function LoanApplyPage() {
                     {Array.from({ length: progress.installmentCount }).map((_, idx) => {
                       const termNo = idx + 1;
                       const isVerified = termNo <= progress.confirmedTermCount;
+                      const displayTermAmount = isVerified
+                        ? progress.perTermAmount
+                        : effectivePerTermAmount;
                       const termDueObj = debtRecord ? getTermDueDate(debtRecord, termNo) : null;
                       const termDueLabel = termDueObj ? formatLocalDateStr(termDueObj) : '';
                       const pendingReport =
@@ -2055,7 +2103,7 @@ export default function LoanApplyPage() {
                               {progress.isInstallment ? `Angsuran ke-${termNo}` : 'Pelunasan Penuh'}
                             </span>
                             <span className={`ml-1.5 ${ui.mutedText}`}>
-                              ({formatCurrencyAmount(progress.perTermAmount, ticketData.currency)})
+                              ({formatCurrencyAmount(displayTermAmount, ticketData.currency)})
                             </span>
                             {termDueLabel && (
                               <span className={`block text-[10px] ${ui.mutedText}`}>
@@ -2119,7 +2167,7 @@ export default function LoanApplyPage() {
                                     )}`
                                   : 'pelunasan pinjaman'
                               } sebesar ${formatCurrencyAmount(
-                                progress.perTermAmount,
+                                effectivePerTermAmount,
                                 ticketData.currency
                               )}${
                                 creditorDestinationAccount
@@ -3195,7 +3243,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
                 <div className={ui.softText}>
-                  • Periode Awal: {penaltyInfo.firstPeriod}{' '}
+                  - Periode Awal: {penaltyInfo.firstPeriod}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       ({formatMoney(penaltyInfo.estFirstPenalty)})
@@ -3204,7 +3252,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
                 <div className={ui.softText}>
-                  • Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
+                  - Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       (Maks {formatMoney(penaltyInfo.estMaxPenalty)})
@@ -3213,7 +3261,7 @@ export default function LoanApplyPage() {
                 </div>
                 {numericAmount > 0 && previewSamplePenalty.amount > 0 && (
                   <div className={`pt-1 font-mono ${ui.mutedText}`}>
-                    • Simulasi Telat 30 Hari ({previewSamplePenalty.percent}%):{' '}
+                    - Simulasi Telat 30 Hari ({previewSamplePenalty.percent}%):{' '}
                     <strong>{formatMoney(previewSamplePenalty.amount)}</strong>
                   </div>
                 )}
