@@ -1809,18 +1809,28 @@ const t = translations[language] || translations['id'];
         pendingLateFee: 0,
         lateFeeAmount: 0,
         effectiveLatePercent: 0,
-        effectiveTotal: 0
+        effectiveTotal: 0,
+        remainingDebt: 0
       };
     }
 
-    const baseAmount = Number(debt.amount) || 0;
-    const principal = Number(debt.principalAmount) || baseAmount;
+    const baseTotal = Number(debt.amount) || 0; // Sudah Pokok + Bonus/Bunga (misal Rp 1.687.500)
+    const principal = Number(debt.principalAmount) || baseTotal;
     const penaltyMode = debt.lateFeeMode || (Number(debt.lateFeePercent) > 0 ? 'manual' : 'auto');
     const manualPct = Number(debt.lateFeePercent) || 0;
     const dCurr = debt.currency || managerCurrency;
 
-    const recordedLateFee = (debt.paymentHistory || []).reduce((sum, log) => {
-      return sum + (Number(log.lateFeeCharged) || 0);
+    const termCount = debt.isInstallment ? (Number(debt.installmentCount) || 1) : 1;
+    const basePerTerm = baseTotal / termCount; // Misal Rp 562.500
+
+    // Jumlahkan denda historis (baik dari field lateFeeCharged/lateFeeAmount maupun selisih bayar > cicilan normal)
+    const historicalLateFees = (debt.paymentHistory || []).reduce((sum, p) => {
+      const paid = Number(p.amount) || 0;
+      const explicitFee = Number(p.lateFeeCharged ?? p.lateFeeAmount) || 0;
+      const inferredFee = explicitFee > 0
+        ? explicitFee
+        : (!p.isInitial && paid > basePerTerm + 1 ? Math.round(paid - basePerTerm) : 0);
+      return sum + inferredFee;
     }, 0);
 
     let pendingLateFee = 0;
@@ -1847,14 +1857,14 @@ const t = translations[language] || translations['id'];
             const penaltyCalc = computeTieredPenalty(principal, activeDaysLate, dCurr, penaltyMode, manualPct);
 
             const alreadyChargedForCurrentTerm = (debt.paymentHistory || []).reduce((sum, log) => {
-              return log.termIndex === currentTermIndex ? sum + (Number(log.lateFeeCharged) || 0) : sum;
+              return log.termIndex === currentTermIndex ? sum + (Number(log.lateFeeCharged ?? log.lateFeeAmount) || 0) : sum;
             }, 0);
 
             let termPenalty = Math.max(0, penaltyCalc.amount - alreadyChargedForCurrentTerm);
 
             if (penaltyMode === 'auto' && penaltyCalc.maxPercent > 0) {
               const maxCapAmount = Math.round(principal * (penaltyCalc.maxPercent / 100));
-              const remainingCap = Math.max(0, maxCapAmount - recordedLateFee);
+              const remainingCap = Math.max(0, maxCapAmount - historicalLateFees);
               termPenalty = Math.min(termPenalty, remainingCap);
             }
 
@@ -1864,21 +1874,25 @@ const t = translations[language] || translations['id'];
       }
     }
 
-    const totalLateFee = recordedLateFee + pendingLateFee;
-    const isLate = activeDaysLate > 0 || totalLateFee > 0;
-    const effectiveLatePercent = principal > 0 ? Number(((totalLateFee / principal) * 100).toFixed(2)) : 0;
+    const totalAccumulatedPenalty = historicalLateFees + pendingLateFee; // Rp 150.000 + Rp 0
+    const finalTotalBill = baseTotal + totalAccumulatedPenalty; // Rp 1.837.500
+    const totalPaidSoFar = Number(debt.totalPaidAmount) || 0;
+    const remainingDebt = Math.max(0, finalTotalBill - totalPaidSoFar); // Rp 562.500
+    const isLate = activeDaysLate > 0 || totalAccumulatedPenalty > 0;
+    const effectiveLatePercent = principal > 0 ? Number(((totalAccumulatedPenalty / principal) * 100).toFixed(2)) : 0;
 
     return {
       isLate,
       daysLate: activeDaysLate,
       activeDaysLate,
       pendingLateFee,
-      lateFeeAmount: totalLateFee,
+      lateFeeAmount: totalAccumulatedPenalty,
       effectiveLatePercent,
-      effectiveTotal: baseAmount + totalLateFee
+      effectiveTotal: finalTotalBill,
+      remainingDebt
     };
   };
-
+  
   // Sinkronkan banner pengingat dengan aturan Grace Period 1 Hari
   const getDueReminderStatus = (debt, lateInfo, isFullyPaid) => {
     if (!debt || isFullyPaid) return null;
