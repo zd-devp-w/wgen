@@ -125,11 +125,11 @@ function extractInstallmentProgress(ticketData) {
   const principal = Number(ticketData.requested_amount || 0);
   const rewardPct = Number(ticketData.reward_percent ?? 12.5);
   const rewardAmt = (principal * rewardPct) / 100;
-  const totalDue = Number(ticketData.total_payable || principal + rewardAmt);
+  const baseTotalDue = Number(ticketData.total_payable || principal + rewardAmt);
   const tenor = Math.max(1, Number(ticketData.approved_tenor_months || ticketData.tenor_months || 1));
   const isInstallment = Number(ticketData.is_installment) === 1 || Boolean(ticketData.is_installment);
   const installmentCount = isInstallment ? tenor : 1;
-  const perTermAmount = totalDue / installmentCount;
+  const perTermAmount = baseTotalDue / installmentCount;
 
   let rawHistory = [];
   if (Array.isArray(ticketData.installment_history)) {
@@ -144,12 +144,30 @@ function extractInstallmentProgress(ticketData) {
     rawHistory = ticketData.payments;
   }
 
+  const verifiedPayments = rawHistory.filter(
+    (item) => item.status === 'verified' || item.status === 'paid' || item.verified
+  );
+
+  // Hitung akumulasi denda keterlambatan yang sudah tercatat/dibayar pada termin-termin sebelumnya
+  const historicalLateFeePaid = verifiedPayments.reduce((acc, item) => {
+    const explicitFee = Number(item.lateFeeAmount ?? item.late_fee ?? item.penalty_amount ?? 0);
+    if (explicitFee > 0) return acc + explicitFee;
+    const paidAmt = Number(item.amount || 0);
+    const excessOverBaseTerm = paidAmt > perTermAmount + 1 ? paidAmt - perTermAmount : 0;
+    return acc + excessOverBaseTerm;
+  }, 0);
+
+  const lateHistoryCount = verifiedPayments.filter((item) => {
+    const explicitFee = Number(item.lateFeeAmount ?? item.late_fee ?? item.penalty_amount ?? 0);
+    return explicitFee > 0 || Number(item.amount || 0) > perTermAmount + 1;
+  }).length;
+
+  const totalDue = baseTotalDue + historicalLateFeePaid;
+
   const confirmedPaidAmount = Number(
     ticketData.paid_amount ??
       ticketData.total_paid ??
-      rawHistory
-        .filter((item) => item.status === 'verified' || item.status === 'paid' || item.verified)
-        .reduce((acc, item) => acc + Number(item.amount || 0), 0)
+      verifiedPayments.reduce((acc, item) => acc + Number(item.amount || 0), 0)
   );
 
   const confirmedTermCount = Number(
@@ -165,6 +183,9 @@ function extractInstallmentProgress(ticketData) {
     principal,
     rewardPct,
     rewardAmt,
+    baseTotalDue,
+    historicalLateFeePaid,
+    lateHistoryCount,
     totalDue,
     tenor,
     isInstallment,
@@ -178,7 +199,6 @@ function extractInstallmentProgress(ticketData) {
   };
 }
 
-// Helper: konversi ticketData ke bentuk object debt untuk kalkulasi jatuh tempo & denda
 // Helper: konversi ticketData ke bentuk object debt untuk kalkulasi jatuh tempo & denda
 function buildDebtRecordFromTicket(ticketData, progress) {
   if (!ticketData || !progress) return null;
@@ -813,6 +833,7 @@ export default function LoanApplyPage() {
         transferMethod: finalTransferMethod,
         notes: paymentReport.notes,
         proofImage: paymentReport.proofImage
+        
       });
 
       setShowPaymentReportForm(false);
@@ -2102,13 +2123,19 @@ export default function LoanApplyPage() {
                     <div className="flex justify-between">
                       <span className={ui.mutedText}>Pokok + Imbalan Jasa:</span>
                       <span className={`font-semibold ${ui.headingText}`}>
-                        {formatCurrencyAmount(progress.totalDue, ticketData.currency)}
+                        {formatCurrencyAmount(progress.baseTotalDue, ticketData.currency)}
                       </span>
                     </div>
+                    {progress.historicalLateFeePaid > 0 && (
+                      <div className="flex justify-between text-amber-400 font-semibold">
+                        <span>Riwayat Denda Terbayar ({progress.lateHistoryCount}x Telat):</span>
+                        <span>+ {formatCurrencyAmount(progress.historicalLateFeePaid, ticketData.currency)}</span>
+                      </div>
+                    )}
                     {activeLateFee > 0 && (
                       <div className="flex justify-between text-rose-400 font-semibold">
                         <span>
-                          Denda Keterlambatan ({lateInfo?.effectiveLatePercent || 5}%
+                          Denda Berjalan ({lateInfo?.effectiveLatePercent || 5}%
                           {lateInfo?.activeDaysLate ? ` • ${lateInfo.activeDaysLate} hari telat` : ''}):
                         </span>
                         <span>+ {formatCurrencyAmount(activeLateFee, ticketData.currency)}</span>
@@ -2121,7 +2148,6 @@ export default function LoanApplyPage() {
                       </span>
                     </div>
                   </div>
-
                   {/* Rincian Angka */}
                   <div className={`grid grid-cols-2 gap-2 p-2.5 rounded-lg border text-[11px] ${ui.innerBg}`}>
                     <div>
@@ -2148,9 +2174,23 @@ export default function LoanApplyPage() {
                       const isVerified =
                         termNo <= progress.confirmedTermCount &&
                         !(termNo === progress.installmentCount && effectiveRemainingAmount > 0);
+
+                      const matchedPaidRecord = progress.rawHistory.find(
+                        (r) =>
+                          (Number(r.installmentNumber || r.termNumber) === termNo ||
+                            String(r.note || r.notes || '').includes(`Term #${termNo}`)) &&
+                          (r.status === 'verified' || r.status === 'paid' || r.verified)
+                      );
+
+                      const paidThisTerm = Number(matchedPaidRecord?.amount || progress.perTermAmount);
+                      const lateFeeThisTerm = Math.max(0, paidThisTerm - progress.perTermAmount);
+
                       const displayTermAmount = isVerified
-                        ? progress.perTermAmount
-                        : effectivePerTermAmount;
+                        ? paidThisTerm
+                        : termNo === progress.confirmedTermCount + 1
+                        ? effectivePerTermAmount
+                        : progress.perTermAmount;
+
                       const termDueObj = debtRecord ? getTermDueDate(debtRecord, termNo) : null;
                       const termDueLabel = termDueObj ? formatLocalDateStr(termDueObj) : '';
                       const pendingReport =
@@ -2173,6 +2213,11 @@ export default function LoanApplyPage() {
                             <span className={`ml-1.5 ${ui.mutedText}`}>
                               ({formatCurrencyAmount(displayTermAmount, ticketData.currency)})
                             </span>
+                            {isVerified && lateFeeThisTerm > 0 && (
+                              <span className="ml-1.5 text-[10px] text-amber-400 font-semibold">
+                                • Telat (+Denda {formatCurrencyAmount(lateFeeThisTerm, ticketData.currency)})
+                              </span>
+                            )}
                             {termDueLabel && (
                               <span className={`block text-[10px] ${ui.mutedText}`}>
                                 Jatuh tempo: {termDueLabel}
