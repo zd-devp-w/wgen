@@ -2990,23 +2990,48 @@ const t = translations[language] || translations['id'];
         .map((part) => `<span class="sub-account">• ${escapeHtml(part)}</span>`)
         .join('');
     };
+    const basePerTerm = debt.isInstallment
+      ? (Number(debt.amount) || 0) / (Number(debt.installmentCount) || 1)
+      : (Number(debt.amount) || 0);
+
     const historyRows = (debt.paymentHistory || []).map((log, idx) => {
-      const summary = formatHistoryLogSummary(log, dCurr, debt);
+      const paidAmt = Number(log.amount) || 0;
+      const explicitFee = Number(log.lateFeeCharged ?? log.lateFeeAmount) || 0;
+      const feePart = explicitFee > 0
+        ? explicitFee
+        : (!log.isInitial && paidAmt > basePerTerm + 1 ? Math.round(paidAmt - basePerTerm) : 0);
+
+      const basePart = Math.max(0, paidAmt - feePart);
+      const breakdownLabel = feePart > 0
+        ? `Installment: ${dSym} ${basePart.toLocaleString()} + Late Fee: ${dSym} ${feePart.toLocaleString()}`
+        : `Installment: ${dSym} ${basePart.toLocaleString()} (On Time)`;
+
+      const dueObj = debt.isInstallment && log.termIndex ? getTermDueDate(debt, log.termIndex) : null;
+      const dueStr = dueObj ? formatLocalDateStr(dueObj) : '';
+      const noteLabel = log.isInitial
+        ? `${t.initialPaidNote} (${log.termCount || 0} ${t.termText})`
+        : `${t.termText} #${log.termIndex || idx + 1}${dueStr ? ` (${t.dueDateShort}: ${dueStr})` : ''}`;
+      const methodLabel = log.methodKey ? (t.methods[log.methodKey] || log.methodKey) : t.methods.transfer;
+
       return `
         <tr>
-          <td>${idx + 1}</td>
+          <td style="vertical-align: top;">${idx + 1}</td>
           <td>
-            <strong>${log.timestamp}</strong>
-            ${summary ? `<div style="font-size:7pt; color:#475569;">${summary}</div>` : ''}
+            <div style="font-weight: 700; color: #0f172a;">${log.timestamp || '-'}</div>
+            <div style="font-size: 7pt; color: #64748b;">
+              ${noteLabel} • ${methodLabel}
+            </div>
+            <div style="font-size: 7pt; font-weight: 700; color: ${feePart > 0 ? '#dc2626' : '#059669'}; margin-top: 2px;">
+              ${breakdownLabel}
+            </div>
           </td>
-          <td style="text-align: ${isRtl ? 'left' : 'right'}; font-weight: 700;">
-            ${dSym} ${Number(log.amount || 0).toLocaleString()}
+          <td style="text-align: ${isRtl ? 'left' : 'right'}; vertical-align: top; font-weight: 700;">
+            ${dSym} ${paidAmt.toLocaleString()}
+            ${feePart > 0 ? `<div style="font-size: 6.5pt; font-weight: 600; color: #dc2626;">(Incl. ${dSym} ${feePart.toLocaleString()} fee)</div>` : ''}
           </td>
         </tr>
       `;
     }).join('');
-
-
     const htmlContent = `<!DOCTYPE html>
     <html lang="${language}" dir="${isRtl ? 'rtl' : 'ltr'}">
     <head>
