@@ -775,13 +775,41 @@ export default function LoanApplyPage() {
     const lockedDest = extractDestinationAccount(ticketData, qrInfo);
     const finalTransferMethod = lockedDest || paymentReport.transferMethod.trim();
 
+    // Hitung ulang nominal & termin terkunci langsung dari data tiket
+    const prog = extractInstallmentProgress(ticketData);
+    const tempDebt = prog ? buildDebtRecordFromTicket(ticketData, prog) : null;
+    const tempLate = tempDebt
+      ? calculateLateStatus(tempDebt, null, ticketData.currency || 'IDR', liveRates)
+      : null;
+    const dbLateFee = Number(ticketData?.late_fee_amount || 0);
+    const calcLateFee =
+      tempLate?.isLate && Number(tempLate?.lateFeeAmount || 0) > 0
+        ? Number(tempLate.lateFeeAmount)
+        : 0;
+    const totalLateFee = Math.max(dbLateFee, calcLateFee);
+    const effectiveRem = prog
+      ? Math.max(0, prog.totalDue + totalLateFee - prog.confirmedPaidAmount)
+      : 0;
+
+    const lockedTermNumber = prog
+      ? Math.min(prog.installmentCount, prog.confirmedTermCount + 1)
+      : Number(paymentReport.installmentNumber) || 1;
+
+    const lockedAmount = prog
+      ? Math.round(
+          effectiveRem > 0
+            ? Math.min(effectiveRem, prog.perTermAmount + totalLateFee)
+            : prog.perTermAmount
+        )
+      : Number(paymentReport.amount) || 0;
+
     setSubmittingPaymentReport(true);
     setTicketError('');
     setPaymentReportSuccess('');
     try {
       await submitInstallmentPaymentReport(ticketData.id, {
-        installmentNumber: Number(paymentReport.installmentNumber) || 1,
-        amount: Number(paymentReport.amount) || 0,
+        installmentNumber: lockedTermNumber,
+        amount: lockedAmount,
         transferMethod: finalTransferMethod,
         notes: paymentReport.notes,
         proofImage: paymentReport.proofImage
@@ -789,8 +817,8 @@ export default function LoanApplyPage() {
 
       setShowPaymentReportForm(false);
       setPaymentReportSuccess(
-        `Laporan transfer angsuran ke-${paymentReport.installmentNumber} sebesar ${formatCurrencyAmount(
-          paymentReport.amount,
+        `Laporan transfer angsuran ke-${lockedTermNumber} sebesar ${formatCurrencyAmount(
+          lockedAmount,
           ticketData.currency
         )} tersimpan di sistem! Status saat ini: Menunggu Verifikasi Mutasi Manual oleh Kreditur.`
       );
@@ -801,7 +829,6 @@ export default function LoanApplyPage() {
       setSubmittingPaymentReport(false);
     }
   };
-
   const dynamicContracts = buildDynamicContracts(form.currency, liveRates);
   const selectedContract =
     dynamicContracts.find((c) => c.id === form.contractType) || dynamicContracts[2];
@@ -2250,39 +2277,42 @@ export default function LoanApplyPage() {
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className={`block mb-1 ${ui.mutedText}`}>Termin ke-</label>
+                              <label className={`block mb-1 ${ui.mutedText}`}>
+                                Termin ke-
+                                <span className={`ml-1 text-[10px] font-semibold ${ui.sectionTitle}`}>
+                                  (Otomatis)
+                                </span>
+                              </label>
                               <input
-                                type="number"
-                                min="1"
-                                max={progress.installmentCount}
-                                required
-                                value={paymentReport.installmentNumber}
-                                onChange={(e) =>
-                                  setPaymentReport({
-                                    ...paymentReport,
-                                    installmentNumber: e.target.value
-                                  })
-                                }
-                                className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                                type="text"
+                                readOnly
+                                tabIndex={-1}
+                                value={Math.min(
+                                  progress.installmentCount,
+                                  progress.confirmedTermCount + 1
+                                )}
+                                className={`w-full px-2.5 py-1.5 rounded border font-mono cursor-not-allowed opacity-90 select-none ${ui.inputBg}`}
                               />
                             </div>
                             <div>
                               <label className={`block mb-1 ${ui.mutedText}`}>
                                 Nominal Ditransfer ({ticketData.currency})
+                                <span className={`ml-1 text-[10px] font-semibold ${ui.sectionTitle}`}>
+                                  (Terkunci)
+                                </span>
                               </label>
                               <input
-                                type="number"
-                                step="any"
-                                required
-                                value={paymentReport.amount}
-                                onChange={(e) =>
-                                  setPaymentReport({ ...paymentReport, amount: e.target.value })
-                                }
-                                className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                                type="text"
+                                readOnly
+                                tabIndex={-1}
+                                value={formatCurrencyAmount(
+                                  Math.round(effectivePerTermAmount),
+                                  ticketData.currency
+                                )}
+                                className={`w-full px-2.5 py-1.5 rounded border font-mono font-semibold cursor-not-allowed opacity-90 select-none ${ui.inputBg}`}
                               />
                             </div>
                           </div>
-
                           <div>
                             <label className={`block mb-1 ${ui.mutedText}`}>
                               Bank / E-Wallet Tujuan & Nama Pengirim
