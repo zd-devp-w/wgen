@@ -636,20 +636,23 @@ export default function LoanApplyPage() {
           const tempLate = tempDebt
             ? calculateLateStatus(tempDebt, null, app.currency || 'IDR', liveRates)
             : null;
-          const lateFee =
+          const dbLateFee = Number(app?.late_fee_amount || 0);
+          const calcLateFee =
             tempLate?.isLate && Number(tempLate?.lateFeeAmount || 0) > 0
               ? Number(tempLate.lateFeeAmount)
               : 0;
-          const remTerms = Math.max(1, prog.installmentCount - prog.confirmedTermCount);
-          const effectiveRem =
-            tempLate?.effectiveTotal > 0
-              ? Number(tempLate.effectiveTotal)
-              : prog.remainingAmount + lateFee;
+          const totalLateFee = Math.max(dbLateFee, calcLateFee);
+          const effectiveRem = Math.max(
+            0,
+            prog.totalDue + totalLateFee - prog.confirmedPaidAmount
+          );
           const initialPayAmount =
-            prog.remainingAmount > 0 ? effectiveRem / remTerms : prog.perTermAmount;
+            effectiveRem > 0
+              ? Math.min(effectiveRem, prog.perTermAmount + totalLateFee)
+              : prog.perTermAmount;
 
-          const nextTerm = Math.min(prog.installmentCount, prog.confirmedTermCount + 1);
-          setPaymentReport((prev) => ({
+          const nextTerm = Math.min(prog.installmentCount, prog.confirmedTermCount + 1); 
+           setPaymentReport((prev) => ({
             ...prev,
             installmentNumber: nextTerm,
             amount: String(Math.round(initialPayAmount)),
@@ -2189,7 +2192,22 @@ export default function LoanApplyPage() {
                       <div className={`grid grid-cols-1 ${hotlineWaDigits ? 'sm:grid-cols-2' : ''} gap-2`}>
                         <button
                           type="button"
-                          onClick={() => setShowPaymentReportForm((prev) => !prev)}
+                          onClick={() => {
+                            setShowPaymentReportForm((prev) => {
+                              const nextOpen = !prev;
+                              if (nextOpen) {
+                                setPaymentReport((curr) => ({
+                                  ...curr,
+                                  installmentNumber: Math.min(
+                                    progress.installmentCount,
+                                    progress.confirmedTermCount + 1
+                                  ),
+                                  amount: String(Math.round(effectivePerTermAmount))
+                                }));
+                              }
+                              return nextOpen;
+                            });
+                          }}
                           className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]"
                         >
                           {showPaymentReportForm ? 'Tutup Form Lapor' : 'Lapor Sudah Transfer Cicilan'}
