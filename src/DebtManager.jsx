@@ -1892,7 +1892,7 @@ const t = translations[language] || translations['id'];
       remainingDebt
     };
   };
-  
+
   // Sinkronkan banner pengingat dengan aturan Grace Period 1 Hari
   const getDueReminderStatus = (debt, lateInfo, isFullyPaid) => {
     if (!debt || isFullyPaid) return null;
@@ -3005,7 +3005,6 @@ const t = translations[language] || translations['id'];
         </tr>
       `;
     }).join('');
-
 
 
     const htmlContent = `<!DOCTYPE html>
