@@ -1550,9 +1550,9 @@ export default function LoanApplyPage() {
         : 0;
 
     const remainingTermsCount = progress
-      ? Math.max(1, progress.installmentCount - prog.confirmedTermCount)
+      ? Math.max(1, progress.installmentCount - progress.confirmedTermCount)
       : 1;
-
+      
     const effectivePerTermAmount = progress
       ? progress.remainingAmount > 0
         ? effectiveRemainingAmount / remainingTermsCount
