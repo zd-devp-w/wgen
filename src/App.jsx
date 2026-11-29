@@ -391,6 +391,7 @@ export default function App() {
   const currentUserName = userName || localStorage.getItem('wgen_username') || '';
   const isLocked = (!session || (session && !currentUserName.trim())) && !isResetMode;
   const t = TRANSLATIONS[language] || TRANSLATIONS.id;
+  const systemT = TRANSLATIONS[getDeviceSystemLanguage()] || TRANSLATIONS.id;
 
   const handleUnlockBiometric = async () => {
     if (isPromptingBio.current) return;
@@ -670,10 +671,10 @@ export default function App() {
                   v{CURRENT_APP_VERSION} → v{forcedUpdateInfo.latestVersion}
                 </span>
                 <h3 className="text-sm font-black tracking-wide text-gray-900 dark:text-white pt-1">
-                  {t.updateTitle}
+                  {systemT.updateTitle}
                 </h3>
                 <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
-                  {t.updateDesc}
+                  {systemT.updateDesc}
                 </p>
                 {forcedUpdateInfo.releaseNotes && (
                   <div className="mt-2 p-2.5 rounded-2xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60 text-[11px] text-gray-700 dark:text-gray-300 text-left max-h-24 overflow-y-auto">
@@ -684,16 +685,28 @@ export default function App() {
 
               <motion.button
                 whileTap={{ scale: 0.95 }}
-                onClick={() => window.open(forcedUpdateInfo.downloadUrl, '_system')}
+                onClick={() => {
+                  const targetUrl =
+                    forcedUpdateInfo.downloadUrl ||
+                    'https://github.com/zd-devp-w/wgen/releases/latest';
+                  // Paksa buka di browser eksternal Android (Chrome/System Browser)
+                  const link = document.createElement('a');
+                  link.href = targetUrl;
+                  link.target = '_blank';
+                  link.rel = 'noopener noreferrer';
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                }}
                 className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
               >
-                {t.updateBtn}
+                {systemT.updateBtn}
               </motion.button>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-
+      
       {/* GLOBAL CUSTOM MODAL (ALERT & CONFIRM) */}
       <AnimatePresence>
         {customDialog && (
