@@ -311,7 +311,7 @@ function extractOfferedPrincipal(ticketData) {
   return Number(digits) || 0;
 }
 
-// Ekstrak tenor final yang ditetapkan kreditur (non-lelang)
+// Ekstrak tenor final yang ditetapkan kreditur
 function extractApprovedTenor(ticketData) {
   if (!ticketData) return 0;
   const direct = Number(ticketData.approved_tenor_months || 0);
@@ -327,10 +327,46 @@ function extractApprovedTenor(ticketData) {
   return 0;
 }
 
+// Helper penghitung jumlah kesempatan lelang tenor yang sudah terpakai (maksimal 3x)
+function getTenorAuctionUsedCount(ticketData) {
+  if (!ticketData?.id) return 0;
+  const dbCount = Number(ticketData.tenor_auction_requests ?? ticketData.tenor_up_requests ?? 0);
+  let localCount = 0;
+  try {
+    localCount = Number(localStorage.getItem(`wgen_tenor_auction_count_${ticketData.id}`) || 0);
+  } catch {
+    localCount = 0;
+  }
+  return Math.max(dbCount, localCount);
+}
+
 export default function LoanApplyPage() {
   const params = new URLSearchParams(window.location.search);
   const tokenParam = params.get('token') || '';
   const ticketParam = params.get('ticket') || '';
+
+  // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleThemeChange = (e) => setIsDarkMode(e.matches);
+
+    setIsDarkMode(mediaQuery.matches);
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener('change', handleThemeChange);
+      return () => mediaQuery.removeEventListener('change', handleThemeChange);
+    } else {
+      mediaQuery.addListener(handleThemeChange);
+      return () => mediaQuery.removeListener(handleThemeChange);
+    }
+  }, []);
 
   // Ubah judul tab browser menjadi formadd (tanpa mengubah favicon/logo)
   useEffect(() => {
@@ -362,10 +398,12 @@ export default function LoanApplyPage() {
   const [paymentReportSuccess, setPaymentReportSuccess] = useState('');
   const [auctionSuccessMsg, setAuctionSuccessMsg] = useState('');
 
-  // State Sistem Lelang Multi-Opsi
+  // State Sistem Lelang Multi-Opsi + Toggle Persetujuan Bersama + Lelang Tenor (Maks 12 Bln, Maks 3x Minta Up)
+  const [agreedAuctionMutual, setAgreedAuctionMutual] = useState(false);
   const [showAuctionForm, setShowAuctionForm] = useState(false);
-  const [auctionMode, setAuctionMode] = useState('reward'); // 'reward' | 'principal' | 'collateral_value' | 'upgrade_collateral'
+  const [auctionMode, setAuctionMode] = useState('reward'); // 'reward' | 'tenor' | 'principal' | 'collateral_value' | 'upgrade_collateral'
   const [newRewardPercent, setNewRewardPercent] = useState('12.5');
+  const [newTenorMonths, setNewTenorMonths] = useState('1');
   const [newRequestedAmount, setNewRequestedAmount] = useState('');
   const [upgradeCollateralDesc, setUpgradeCollateralDesc] = useState('');
   const [upgradePhotoCollateral1, setUpgradePhotoCollateral1] = useState('');
@@ -375,7 +413,7 @@ export default function LoanApplyPage() {
   // State Respon Penawaran Pokok Kreditur (Oke / Tolak / Minta Tambah maks 5x)
   const [respondingRevisedPrincipal, setRespondingRevisedPrincipal] = useState(false);
 
-  // State Respon Persetujuan Tenor Final Kreditur (Setuju / Tolak - Non-Lelang)
+  // State Respon Persetujuan Tenor Final Kreditur (Setuju / Tolak)
   const [respondingTenorOffer, setRespondingTenorOffer] = useState(false);
 
   // State Form Upload Bukti Drop Barang Jaminan
@@ -394,6 +432,7 @@ export default function LoanApplyPage() {
     debtorAddress: '',
     borrowerPhone: '',
     emergencyPhone: '',
+    agreedIdentityTruth: false,
     requestedAmount: '',
     currency: 'IDR',
     rewardPercent: '12.5',
@@ -416,6 +455,65 @@ export default function LoanApplyPage() {
   const [submittedResult, setSubmittedResult] = useState(null);
   const [formError, setFormError] = useState('');
   const [copiedTicket, setCopiedTicket] = useState(false);
+
+  // =========================================================================
+  // PALET WARNA DINAMIS NIGHT MODE & LIGHT MODE (MENGIKUTI SISTEM HP)
+  // =========================================================================
+  const ui = isDarkMode
+    ? {
+        pageBg: 'bg-[#071510] text-emerald-50',
+        cardBg: 'bg-[#0c2119] border-emerald-800/80 shadow-xl',
+        innerBg: 'bg-[#071510] border-emerald-800/80',
+        subCardBg: 'bg-[#0c2119] border-emerald-800/80',
+        inputBg: 'bg-[#071510] border-emerald-800 text-white placeholder:text-emerald-500/40 focus:border-emerald-500',
+        headingText: 'text-white',
+        sectionTitle: 'text-emerald-400',
+        labelText: 'text-emerald-300',
+        mutedText: 'text-emerald-200/80',
+        softText: 'text-emerald-100/85',
+        borderDivider: 'border-emerald-800/70',
+        badgeMono: 'bg-emerald-900/70 border-emerald-700 text-emerald-300',
+        secondaryBtn: 'bg-[#071510] border-emerald-700 text-emerald-300 hover:bg-emerald-900/40',
+        dashedBox: 'bg-[#071510] border-emerald-700 hover:border-emerald-500',
+        dashedBoxAccent: 'bg-[#071510] border-emerald-600 hover:border-emerald-400',
+        contractSelected: 'bg-emerald-900/40 border-emerald-400',
+        contractDefault: 'bg-[#071510] border-emerald-800/80 hover:border-emerald-600',
+        hotlineBtn: 'bg-teal-900/60 hover:bg-teal-800/70 border-teal-500/60 text-teal-200',
+        modalCard: 'bg-[#0c2119] border-teal-500/70 text-emerald-50',
+        alertError: 'bg-red-950/80 border-red-600 text-red-200',
+        alertSuccess: 'bg-emerald-950/80 border-emerald-500 text-emerald-200',
+        alertInfo: 'bg-sky-950/80 border-sky-500 text-sky-200',
+        auctionBox: 'bg-amber-950/40 border-amber-600/70',
+        auctionTitle: 'text-amber-300',
+        auctionBody: 'text-amber-100/85'
+      }
+    : {
+        pageBg: 'bg-emerald-50/70 text-slate-900',
+        cardBg: 'bg-white border-emerald-200 shadow-lg',
+        innerBg: 'bg-emerald-50/60 border-emerald-200',
+        subCardBg: 'bg-white border-emerald-200',
+        inputBg: 'bg-white border-emerald-300 text-slate-900 placeholder:text-slate-400 focus:border-emerald-600',
+        headingText: 'text-slate-900',
+        sectionTitle: 'text-emerald-700',
+        labelText: 'text-emerald-800',
+        mutedText: 'text-slate-600',
+        softText: 'text-slate-700',
+        borderDivider: 'border-emerald-200',
+        badgeMono: 'bg-emerald-100 border-emerald-300 text-emerald-800',
+        secondaryBtn: 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100',
+        dashedBox: 'bg-emerald-50/50 border-emerald-300 hover:border-emerald-500',
+        dashedBoxAccent: 'bg-emerald-50/60 border-emerald-400 hover:border-emerald-600',
+        contractSelected: 'bg-emerald-100/80 border-emerald-600 shadow-xs',
+        contractDefault: 'bg-white border-emerald-200 hover:border-emerald-400',
+        hotlineBtn: 'bg-teal-50 hover:bg-teal-100 border-teal-400 text-teal-800',
+        modalCard: 'bg-white border-teal-500 text-slate-900',
+        alertError: 'bg-red-50 border-red-300 text-red-800',
+        alertSuccess: 'bg-emerald-50 border-emerald-400 text-emerald-900',
+        alertInfo: 'bg-sky-50 border-sky-300 text-sky-900',
+        auctionBox: 'bg-amber-50 border-amber-300',
+        auctionTitle: 'text-amber-900',
+        auctionBody: 'text-amber-800'
+      };
 
   // Load kurs live dari currencyService saat halaman dimuat
   useEffect(() => {
@@ -446,9 +544,10 @@ export default function LoanApplyPage() {
       } else {
         setTicketData(app);
         const appContractType = detectTicketContractType(app);
-        const maxReward = getContractMaxReward(appContractType);
         const initialReward = normalizeRewardPercent(app.reward_percent, appContractType);
+        const currentTenor = Math.min(12, Math.max(1, Number(app.approved_tenor_months || app.tenor_months || 1)));
         setNewRewardPercent(String(initialReward));
+        setNewTenorMonths(String(currentTenor));
         setNewRequestedAmount(String(app.requested_amount || ''));
         setUpgradeCollateralDesc(app.collateral_desc || '');
 
@@ -681,18 +780,25 @@ export default function LoanApplyPage() {
   const isTenorInvalid =
     form.tenorMonths === '' || isNaN(parsedTenorVal) || parsedTenorVal < 1 || parsedTenorVal > 12;
 
+  const isIdentityFieldsFilled = Boolean(
+    form.borrowerName.trim() &&
+      form.debtorId.trim() &&
+      form.debtorAddress.trim() &&
+      form.borrowerPhone.trim() &&
+      form.emergencyPhone.trim()
+  );
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
 
-    if (
-      !form.borrowerName.trim() ||
-      !form.debtorId.trim() ||
-      !form.debtorAddress.trim() ||
-      !form.borrowerPhone.trim() ||
-      !form.emergencyPhone.trim()
-    ) {
+    if (!isIdentityFieldsFilled) {
       setFormError('Seluruh data identitas (Nama, NIK, Alamat, No. HP, dan Kontak Darurat) wajib diisi.');
+      return;
+    }
+
+    if (!form.agreedIdentityTruth) {
+      setFormError('Anda wajib mencentang toggle konfirmasi bahwa seluruh data diri diisi dengan benar.');
       return;
     }
 
@@ -770,6 +876,11 @@ export default function LoanApplyPage() {
     e.preventDefault();
     if (!ticketData?.id) return;
 
+    if (!agreedAuctionMutual) {
+      setTicketError('Centang persetujuan bersama terlebih dahulu sebelum mengirim penawaran lelang.');
+      return;
+    }
+
     const ticketCurrency = (ticketData.currency || 'IDR').toUpperCase();
     const ticketContractType = detectTicketContractType(ticketData);
     const maxAllowedPct = getContractMaxReward(ticketContractType);
@@ -792,15 +903,64 @@ export default function LoanApplyPage() {
       try {
         await resubmitLoanCounterOffer(ticketData.id, pct, {
           auctionType: 'reward_percent',
-          rewardPercent: pct
+          rewardPercent: pct,
+          mutualAgreement: true
         });
         setAuctionSuccessMsg(
-          `Penawaran baru imbalan jasa (${pct}%) berhasil dikirim! Menunggu tinjauan ulang kreditur.`
+          `Penawaran baru imbalan jasa (${pct}%) atas dasar kesepakatan bersama berhasil dikirim! Menunggu tinjauan ulang kreditur.`
         );
         setShowAuctionForm(false);
         await fetchTicketStatus(ticketData.id);
       } catch (err) {
         setTicketError(err.message || 'Gagal mengirim ulang penawaran imbalan jasa.');
+      } finally {
+        setSubmittingAuction(false);
+      }
+      return;
+    }
+
+    if (auctionMode === 'tenor') {
+      const maxTenorUpRequests = 3;
+      const usedTenorUp = getTenorAuctionUsedCount(ticketData);
+      if (usedTenorUp >= maxTenorUpRequests) {
+        setTicketError('Batas maksimal 3x permintaan naik/ubah tenor sudah terpakai untuk tiket ini.');
+        return;
+      }
+
+      const parsedTenor = Number(newTenorMonths);
+      if (
+        newTenorMonths === '' ||
+        isNaN(parsedTenor) ||
+        !Number.isInteger(parsedTenor) ||
+        parsedTenor < 1 ||
+        parsedTenor > 12
+      ) {
+        setTicketError('Lelang tenor wajib diisi angka bulat antara 1 s.d. maksimal 12 bulan.');
+        return;
+      }
+
+      setSubmittingAuction(true);
+      try {
+        await resubmitLoanCounterOffer(ticketData.id, currentRewardPct, {
+          auctionType: 'tenor_months',
+          tenorMonths: parsedTenor,
+          rewardPercent: currentRewardPct,
+          mutualAgreement: true,
+          tenorAuctionAttempt: usedTenorUp + 1
+        });
+        try {
+          localStorage.setItem(
+            `wgen_tenor_auction_count_${ticketData.id}`,
+            String(usedTenorUp + 1)
+          );
+        } catch {}
+        setAuctionSuccessMsg(
+          `Penawaran lelang tenor baru (${parsedTenor} bulan — kesempatan ke-${usedTenorUp + 1} dari ${maxTenorUpRequests}) atas kesepakatan bersama berhasil dikirim!`
+        );
+        setShowAuctionForm(false);
+        await fetchTicketStatus(ticketData.id);
+      } catch (err) {
+        setTicketError(err.message || 'Gagal mengirim penawaran lelang tenor.');
       } finally {
         setSubmittingAuction(false);
       }
@@ -835,7 +995,8 @@ export default function LoanApplyPage() {
         await resubmitLoanCounterOffer(ticketData.id, currentRewardPct, {
           auctionType: 'principal_amount',
           requestedAmount: amt,
-          rewardPercent: currentRewardPct
+          rewardPercent: currentRewardPct,
+          mutualAgreement: true
         });
         setAuctionSuccessMsg(
           `Penawaran lelang nominal pokok pinjaman baru sebesar ${formatCurrencyAmount(
@@ -858,7 +1019,8 @@ export default function LoanApplyPage() {
       try {
         await resubmitLoanCounterOffer(ticketData.id, currentRewardPct, {
           auctionType: 'collateral_value',
-          collateralDesc: upgradeCollateralDesc.trim() || ticketData.collateral_desc || ''
+          collateralDesc: upgradeCollateralDesc.trim() || ticketData.collateral_desc || '',
+          mutualAgreement: true
         });
         setAuctionSuccessMsg(
           'Pembaruan rincian barang jaminan berhasil dikirim! Menunggu verifikasi & penaksiran harga oleh kreditur.'
@@ -891,7 +1053,8 @@ export default function LoanApplyPage() {
           hasCollateral: true,
           collateralDesc: upgradeCollateralDesc.trim(),
           photoCollateral1: upgradePhotoCollateral1,
-          photoCollateral2: upgradePhotoCollateral2
+          photoCollateral2: upgradePhotoCollateral2,
+          mutualAgreement: true
         });
         setAuctionSuccessMsg(
           'Permintaan Upgrade ke Kontrak 3 (Dengan Jaminan) beserta foto barang berhasil dikirim! Taksiran nilai akan ditentukan kreditur.'
@@ -976,7 +1139,7 @@ export default function LoanApplyPage() {
     }
   };
 
-  // Handler respon debitur atas Persetujuan Tenor Final dari kreditur (Setuju / Tolak - Non-Lelang)
+  // Handler respon debitur atas Persetujuan Tenor Final dari kreditur (Setuju / Tolak)
   const handleRespondTenorOffer = async (agreed, approvedTenor) => {
     if (!ticketData?.id) return;
     const currentRewardPct = normalizeRewardPercent(
@@ -1063,7 +1226,7 @@ export default function LoanApplyPage() {
   const identitySectionNumber = selectedContract.requiresCollateral ? 5 : 4;
   const signatureSectionNumber = identitySectionNumber + 1;
 
-  // Resolusi informasi Hotline (tombol SELALU muncul; jika belum diisi akan tampil status kosong)
+  // Resolusi informasi Hotline
   const hotlineInfo = resolveHotlineData(qrInfo, ticketData);
   const hotlineWaDigits = hotlineInfo.phone.replace(/\D/g, '').replace(/^0/, '62');
 
@@ -1071,11 +1234,11 @@ export default function LoanApplyPage() {
     <button
       type="button"
       onClick={() => setShowHotlineModal(true)}
-      className="shrink-0 text-[11px] px-2.5 py-1 rounded bg-teal-900/60 hover:bg-teal-800/70 border border-teal-500/60 text-teal-200 font-semibold inline-flex items-center gap-1.5 transition-colors"
+      className={`shrink-0 text-[11px] px-2.5 py-1 rounded border font-semibold inline-flex items-center gap-1.5 transition-colors ${ui.hotlineBtn}`}
     >
       <span
         className={`w-1.5 h-1.5 rounded-full ${
-          hotlineInfo.hasContent ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'
+          hotlineInfo.hasContent ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
         }`}
       />
       <span>Hotline</span>
@@ -1086,49 +1249,49 @@ export default function LoanApplyPage() {
     if (!showHotlineModal) return null;
     return (
       <div
-        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
         onClick={() => setShowHotlineModal(false)}
       >
         <div
-          className="max-w-md w-full bg-[#0c2119] border border-teal-500/70 rounded-2xl p-5 space-y-4 text-emerald-50 shadow-2xl"
+          className={`max-w-md w-full border rounded-2xl p-5 space-y-4 shadow-2xl ${ui.modalCard}`}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-start justify-between gap-2 border-b border-emerald-800/70 pb-3">
+          <div className={`flex items-start justify-between gap-2 border-b pb-3 ${ui.borderDivider}`}>
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-teal-300 font-bold">
+              <div className={`text-[10px] uppercase tracking-wider font-bold ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                 Layanan Bantuan & Konfirmasi
               </div>
-              <h3 className="text-base font-bold text-white mt-0.5">{hotlineInfo.label}</h3>
+              <h3 className={`text-base font-bold mt-0.5 ${ui.headingText}`}>{hotlineInfo.label}</h3>
             </div>
             <button
               type="button"
               onClick={() => setShowHotlineModal(false)}
-              className="px-2.5 py-1 rounded-lg bg-[#071510] border border-emerald-800 text-xs text-emerald-300 hover:text-white"
+              className={`px-2.5 py-1 rounded-lg border text-xs ${ui.secondaryBtn}`}
             >
               ✕
             </button>
           </div>
 
           {!hotlineInfo.hasContent ? (
-            <div className="p-4 rounded-xl bg-[#071510] border border-emerald-800/80 text-center space-y-1.5">
-              <div className="text-xs font-semibold text-emerald-200">
+            <div className={`p-4 rounded-xl border text-center space-y-1.5 ${ui.innerBg}`}>
+              <div className={`text-xs font-semibold ${ui.headingText}`}>
                 Status Hotline: Kosong
               </div>
-              <p className="text-[11px] text-emerald-300/70 leading-relaxed">
+              <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
                 Belum ada nomor atau informasi layanan Hotline yang diisi oleh pemberi pinjaman.
               </p>
             </div>
           ) : (
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#071510] border border-emerald-800/80 flex items-center justify-between gap-2">
+              <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${ui.innerBg}`}>
                 <div>
-                  <span className="text-[10px] text-emerald-400 block">Nomor Hotline / WhatsApp:</span>
+                  <span className={`text-[10px] block ${ui.sectionTitle}`}>Nomor Hotline / WhatsApp:</span>
                   {hotlineInfo.phone ? (
-                    <span className="font-mono font-bold text-sm text-white select-all">
+                    <span className={`font-mono font-bold text-sm select-all ${ui.headingText}`}>
                       {hotlineInfo.phone}
                     </span>
                   ) : (
-                    <span className="text-xs italic text-emerald-300/60">Belum diisi (Kosong)</span>
+                    <span className={`text-xs italic ${ui.mutedText}`}>Belum diisi (Kosong)</span>
                   )}
                 </div>
                 {hotlineInfo.phone && (
@@ -1139,7 +1302,7 @@ export default function LoanApplyPage() {
                       setCopiedHotline(true);
                       setTimeout(() => setCopiedHotline(false), 2000);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 text-[11px] font-semibold"
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
                   >
                     {copiedHotline ? '✓ Tersalin' : 'Salin Nomor'}
                   </button>
@@ -1147,21 +1310,21 @@ export default function LoanApplyPage() {
               </div>
 
               {hotlineInfo.hours && (
-                <div className="p-2.5 rounded-xl bg-[#071510] border border-emerald-800/70">
-                  <span className="text-[10px] text-emerald-400 block">Jam Layanan:</span>
-                  <span className="text-emerald-100 font-medium">{hotlineInfo.hours}</span>
+                <div className={`p-2.5 rounded-xl border ${ui.innerBg}`}>
+                  <span className={`text-[10px] block ${ui.sectionTitle}`}>Jam Layanan:</span>
+                  <span className={`font-medium ${ui.headingText}`}>{hotlineInfo.hours}</span>
                 </div>
               )}
 
               {hotlineInfo.note && (
-                <div className="p-3 rounded-xl bg-teal-950/40 border border-teal-800/60 text-emerald-100/90 leading-relaxed whitespace-pre-line">
+                <div className={`p-3 rounded-xl border leading-relaxed whitespace-pre-line ${ui.innerBg} ${ui.softText}`}>
                   {hotlineInfo.note}
                 </div>
               )}
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-emerald-800/70">
+          <div className={`flex flex-col sm:flex-row gap-2 pt-2 border-t ${ui.borderDivider}`}>
             {hotlineInfo.phone && (
               <a
                 href={`https://wa.me/${hotlineWaDigits}?text=${encodeURIComponent(
@@ -1179,7 +1342,7 @@ export default function LoanApplyPage() {
             <button
               type="button"
               onClick={() => setShowHotlineModal(false)}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-[#071510] border border-emerald-800 hover:bg-emerald-950 text-emerald-200 font-semibold text-xs"
+              className={`flex-1 py-2.5 px-4 rounded-xl border font-semibold text-xs ${ui.secondaryBtn}`}
             >
               Tutup
             </button>
@@ -1210,6 +1373,11 @@ export default function LoanApplyPage() {
     const isNegotiableStatus =
       status === 'counter_offer' || status === 'rejected' || status === 'pending';
 
+    // Batas maksimal 3x minta up untuk lelang tenor
+    const maxTenorUpRequests = 3;
+    const usedTenorUpRequests = getTenorAuctionUsedCount(ticketData);
+    const canRequestTenorUp = usedTenorUpRequests < maxTenorUpRequests;
+
     const progress = extractInstallmentProgress(ticketData);
     const creditorDestinationAccount = extractDestinationAccount(ticketData, qrInfo);
 
@@ -1232,18 +1400,23 @@ export default function LoanApplyPage() {
     const canRequestAdd = addRequestCount < maxAddRequests;
     const showCreditorPrincipalOffer = creditorOfferedPrincipal > 0 && status !== 'approved';
 
-    // Data Persetujuan Tenor Final Kreditur (Non-Lelang: Setuju / Tolak)
+    // Data Persetujuan Tenor Final Kreditur (Setuju / Tolak)
     const approvedTenorOffer = extractApprovedTenor(ticketData);
     const showCreditorTenorOffer = status === 'tenor_offer' && approvedTenorOffer > 0;
 
     return (
-      <div className="min-h-screen bg-[#071510] text-emerald-50 py-6 px-3 sm:px-4">
+      <div className={`min-h-screen py-6 px-3 sm:px-4 transition-colors duration-200 ${ui.pageBg}`}>
         {renderHotlineModal()}
-        <div className="max-w-lg mx-auto bg-[#0c2119] border border-emerald-800/80 rounded-2xl p-4 sm:p-6 space-y-5">
-          <div className="border-b border-emerald-800/70 pb-3 flex items-start justify-between gap-2">
+        <div className={`max-w-lg mx-auto border rounded-2xl p-4 sm:p-6 space-y-5 ${ui.cardBg}`}>
+          <div className={`border-b pb-3 flex items-start justify-between gap-2 ${ui.borderDivider}`}>
             <div>
-              <h1 className="text-lg font-bold text-white">Cek Status Pengajuan & Angsuran</h1>
-              <p className="text-xs text-emerald-200/75 mt-1">
+              <div className="flex items-center gap-2">
+                <h1 className={`text-lg font-bold ${ui.headingText}`}>Cek Status Pengajuan & Angsuran</h1>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${ui.badgeMono}`}>
+                  {isDarkMode ? '🌙 Dark' : '☀️ Light'}
+                </span>
+              </div>
+              <p className={`text-xs mt-1 ${ui.mutedText}`}>
                 Pantau status persetujuan (ACC), progres verifikasi cicilan, atau lakukan penawaran lelang / upgrade jaminan.
               </p>
             </div>
@@ -1253,7 +1426,7 @@ export default function LoanApplyPage() {
                 <button
                   type="button"
                   onClick={() => setTrackingMode(false)}
-                  className="shrink-0 text-[11px] px-2.5 py-1 rounded bg-[#071510] border border-emerald-700 text-emerald-300"
+                  className={`shrink-0 text-[11px] px-2.5 py-1 rounded border ${ui.secondaryBtn}`}
                 >
                   Kembali ke Form
                 </button>
@@ -1273,7 +1446,7 @@ export default function LoanApplyPage() {
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
               placeholder="Contoh: APP-1795250192"
-              className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+              className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
             />
             <button
               type="submit"
@@ -1285,41 +1458,51 @@ export default function LoanApplyPage() {
           </form>
 
           {ticketError && (
-            <div className="p-3 rounded-lg bg-red-950/70 border border-red-700 text-xs text-red-200">
+            <div className={`p-3 rounded-lg border text-xs ${ui.alertError}`}>
               {ticketError}
             </div>
           )}
 
           {auctionSuccessMsg && (
-            <div className="p-3 rounded-lg bg-emerald-950/80 border border-emerald-500 text-xs text-emerald-200">
+            <div className={`p-3 rounded-lg border text-xs ${ui.alertSuccess}`}>
               {auctionSuccessMsg}
             </div>
           )}
 
           {showPaymentReportBanner && (
-            <div className="p-3 rounded-lg bg-sky-950/80 border border-sky-500 text-xs text-sky-200 leading-relaxed">
+            <div className={`p-3 rounded-lg border text-xs leading-relaxed ${ui.alertInfo}`}>
               {paymentReportSuccess}
             </div>
           )}
 
           {ticketData && (
-            <div className="bg-[#071510] border border-emerald-800/80 rounded-xl p-3.5 sm:p-4 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/60 pb-3">
+            <div className={`border rounded-xl p-3.5 sm:p-4 space-y-4 text-xs ${ui.innerBg}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${ui.borderDivider}`}>
                 <div>
-                  <div className="text-emerald-400 text-[11px]">Pemohon</div>
-                  <div className="font-bold text-white text-sm">{ticketData.borrower_name}</div>
+                  <div className={`text-[11px] ${ui.sectionTitle}`}>Pemohon</div>
+                  <div className={`font-bold text-sm ${ui.headingText}`}>{ticketData.borrower_name}</div>
                 </div>
                 <span
-                  className={`px-3 py-1 rounded-full font-semibold text-[11px] ${
+                  className={`px-3 py-1 rounded-full font-semibold text-[11px] border ${
                     status === 'approved'
-                      ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500'
+                      ? isDarkMode
+                        ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-400'
                       : status === 'tenor_offer'
-                      ? 'bg-teal-600/20 text-teal-300 border border-teal-500'
+                      ? isDarkMode
+                        ? 'bg-teal-600/20 text-teal-300 border-teal-500'
+                        : 'bg-teal-100 text-teal-800 border-teal-400'
                       : status === 'borrower_agreed'
-                      ? 'bg-emerald-600/20 text-emerald-200 border border-emerald-400'
+                      ? isDarkMode
+                        ? 'bg-emerald-600/20 text-emerald-200 border-emerald-400'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-400'
                       : status === 'rejected' || status === 'counter_offer'
-                      ? 'bg-red-600/20 text-red-300 border border-red-500'
-                      : 'bg-amber-600/20 text-amber-300 border border-amber-500'
+                      ? isDarkMode
+                        ? 'bg-red-600/20 text-red-300 border-red-500'
+                        : 'bg-red-100 text-red-800 border-red-400'
+                      : isDarkMode
+                      ? 'bg-amber-600/20 text-amber-300 border-amber-500'
+                      : 'bg-amber-100 text-amber-800 border-amber-400'
                   }`}
                 >
                   {status === 'approved'
@@ -1336,29 +1519,29 @@ export default function LoanApplyPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-emerald-100/85">
+              <div className={`grid grid-cols-2 gap-2.5 ${ui.softText}`}>
                 <div>
-                  <span className="text-emerald-400/80 block">Pokok Pinjaman:</span>
-                  <span className="font-semibold text-white">
+                  <span className={`block ${ui.sectionTitle}`}>Pokok Pinjaman:</span>
+                  <span className={`font-semibold ${ui.headingText}`}>
                     {formatCurrencyAmount(ticketData.requested_amount, ticketData.currency)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-emerald-400/80 block">Imbalan Jasa:</span>
-                  <span className="font-semibold text-emerald-300">
+                  <span className={`block ${ui.sectionTitle}`}>Imbalan Jasa:</span>
+                  <span className={`font-semibold ${ui.labelText}`}>
                     {displayTicketReward}%
                   </span>
                 </div>
                 <div>
-                  <span className="text-emerald-400/80 block">Tenor & Skema:</span>
+                  <span className={`block ${ui.sectionTitle}`}>Tenor & Skema:</span>
                   <span>
                     {activeTicketTenor} Bulan (
                     {Number(ticketData.is_installment) === 1 ? 'Cicilan Bulanan' : 'Pelunasan Akhir'})
                   </span>
                 </div>
                 <div>
-                  <span className="text-emerald-400/80 block">Skema Kontrak:</span>
-                  <span className="font-semibold text-emerald-200">
+                  <span className={`block ${ui.sectionTitle}`}>Skema Kontrak:</span>
+                  <span className={`font-semibold ${ui.headingText}`}>
                     {ticketContractType === 'micro_unsecured'
                       ? 'Kontrak 1 (Mikro)'
                       : ticketContractType === 'secured_collateral'
@@ -1370,25 +1553,25 @@ export default function LoanApplyPage() {
 
               {/* FEEDBACK STATUS ANGSURAN & KONFIRMASI TRANSFER (JIKA SUDAH ACC) */}
               {status === 'approved' && progress && (
-                <div className="p-3.5 rounded-xl bg-[#0c2119] border border-emerald-700/80 space-y-3">
+                <div className={`p-3.5 rounded-xl border space-y-3 ${ui.subCardBg}`}>
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                    <span className="font-bold text-emerald-300">
+                    <span className={`font-bold ${ui.labelText}`}>
                       Status Pembayaran & Verifikasi Angsuran
                     </span>
-                    <span className="w-fit text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-900/80 border border-emerald-700/70 text-emerald-200">
+                    <span className={`w-fit text-[11px] font-mono px-2 py-0.5 rounded border ${ui.badgeMono}`}>
                       {progress.confirmedTermCount} / {progress.installmentCount} Termin ACC
                     </span>
                   </div>
 
                   {/* Progress Bar */}
                   <div className="space-y-1">
-                    <div className="w-full h-2 rounded-full bg-[#071510] overflow-hidden border border-emerald-800/70">
+                    <div className={`w-full h-2 rounded-full overflow-hidden border ${ui.innerBg}`}>
                       <div
                         className="h-full bg-emerald-500 transition-all"
                         style={{ width: `${progress.progressPercent}%` }}
                       />
                     </div>
-                    <div className="flex flex-wrap justify-between gap-1 text-[11px] text-emerald-200/80">
+                    <div className={`flex flex-wrap justify-between gap-1 text-[11px] ${ui.mutedText}`}>
                       <span>Terverifikasi Masuk: {progress.progressPercent}%</span>
                       <span className="font-mono">
                         {formatCurrencyAmount(progress.confirmedPaidAmount, ticketData.currency)} /{' '}
@@ -1398,16 +1581,16 @@ export default function LoanApplyPage() {
                   </div>
 
                   {/* Rincian Angka */}
-                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-[#071510] border border-emerald-800/60 text-[11px]">
+                  <div className={`grid grid-cols-2 gap-2 p-2.5 rounded-lg border text-[11px] ${ui.innerBg}`}>
                     <div>
-                      <span className="text-emerald-400/80 block">Nominal per Termin:</span>
-                      <span className="font-semibold text-white">
+                      <span className={`block ${ui.sectionTitle}`}>Nominal per Termin:</span>
+                      <span className={`font-semibold ${ui.headingText}`}>
                         {formatCurrencyAmount(progress.perTermAmount, ticketData.currency)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-emerald-400/80 block">Sisa Kewajiban:</span>
-                      <span className="font-semibold text-amber-300">
+                      <span className={`block ${ui.sectionTitle}`}>Sisa Kewajiban:</span>
+                      <span className={`font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                         {formatCurrencyAmount(progress.remainingAmount, ticketData.currency)}
                       </span>
                     </div>
@@ -1415,7 +1598,7 @@ export default function LoanApplyPage() {
 
                   {/* Rincian Status Tiap Angsuran ke-1 s.d. ke-N */}
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-emerald-300">
+                    <div className={`text-[11px] font-semibold ${ui.labelText}`}>
                       Rincian Status Angsuran:
                     </div>
                     {Array.from({ length: progress.installmentCount }).map((_, idx) => {
@@ -1432,27 +1615,39 @@ export default function LoanApplyPage() {
                       return (
                         <div
                           key={termNo}
-                          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 p-2.5 rounded-lg bg-[#071510] border border-emerald-800/60 text-[11px]"
+                          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 p-2.5 rounded-lg border text-[11px] ${ui.innerBg}`}
                         >
                           <div className="leading-snug">
-                            <span className="font-semibold text-white">
+                            <span className={`font-semibold ${ui.headingText}`}>
                               {progress.isInstallment ? `Angsuran ke-${termNo}` : 'Pelunasan Penuh'}
                             </span>
-                            <span className="text-emerald-300/80 ml-1.5">
+                            <span className={`ml-1.5 ${ui.mutedText}`}>
                               ({formatCurrencyAmount(progress.perTermAmount, ticketData.currency)})
                             </span>
                           </div>
 
                           {isVerified ? (
-                            <span className="w-fit px-2 py-0.5 rounded bg-emerald-900/70 border border-emerald-600 text-emerald-300 font-semibold text-[10px]">
+                            <span className={`w-fit px-2 py-0.5 rounded border font-semibold text-[10px] ${
+                              isDarkMode
+                                ? 'bg-emerald-900/70 border-emerald-600 text-emerald-300'
+                                : 'bg-emerald-100 border-emerald-400 text-emerald-800'
+                            }`}>
                               ✓ Masuk & Dikonfirmasi Kreditur
                             </span>
                           ) : pendingReport ? (
-                            <span className="w-fit px-2 py-0.5 rounded bg-sky-950 border border-sky-600 text-sky-300 font-semibold text-[10px]">
+                            <span className={`w-fit px-2 py-0.5 rounded border font-semibold text-[10px] ${
+                              isDarkMode
+                                ? 'bg-sky-950 border-sky-600 text-sky-300'
+                                : 'bg-sky-100 border-sky-400 text-sky-800'
+                            }`}>
                               ⏳ Sudah Transfer (Menunggu Cek Mutasi)
                             </span>
                           ) : (
-                            <span className="w-fit px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700/70 text-amber-300 text-[10px]">
+                            <span className={`w-fit px-2 py-0.5 rounded border text-[10px] ${
+                              isDarkMode
+                                ? 'bg-amber-950/60 border-amber-700/70 text-amber-300'
+                                : 'bg-amber-100 border-amber-400 text-amber-800'
+                            }`}>
                               Belum Dibayar
                             </span>
                           )}
@@ -1461,7 +1656,7 @@ export default function LoanApplyPage() {
                     })}
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-[#071510] border border-emerald-800/70 text-[11px] text-emerald-200/80 leading-relaxed">
+                  <div className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${ui.innerBg} ${ui.mutedText}`}>
                     <strong>Catatan Pembaruan Saldo:</strong> Pencatatan pembayaran masuk diverifikasi secara manual oleh kreditur setelah pengecekan mutasi rekening. Jika Anda sudah transfer namun status belum hijau, laporkan bukti transfer di bawah atau konfirmasi ke WhatsApp kreditur.
                   </div>
 
@@ -1496,7 +1691,7 @@ export default function LoanApplyPage() {
                             )}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="w-full py-2 px-3 rounded-lg bg-[#071510] border border-emerald-600 hover:bg-emerald-900/40 text-emerald-300 font-semibold text-[11px] text-center"
+                            className={`w-full py-2 px-3 rounded-lg border font-semibold text-[11px] text-center ${ui.secondaryBtn}`}
                           >
                             Kirim Bukti via WA
                           </a>
@@ -1506,14 +1701,14 @@ export default function LoanApplyPage() {
                       {showPaymentReportForm && (
                         <form
                           onSubmit={handleSubmitPaymentReport}
-                          className="p-3 rounded-lg bg-[#071510] border border-emerald-700 space-y-2.5 text-[11px]"
+                          className={`p-3 rounded-lg border space-y-2.5 text-[11px] ${ui.innerBg}`}
                         >
-                          <div className="font-semibold text-emerald-300">
+                          <div className={`font-semibold ${ui.labelText}`}>
                             Form Konfirmasi Transfer Angsuran
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-emerald-200/80 mb-1">Termin ke-</label>
+                              <label className={`block mb-1 ${ui.mutedText}`}>Termin ke-</label>
                               <input
                                 type="number"
                                 min="1"
@@ -1526,11 +1721,11 @@ export default function LoanApplyPage() {
                                     installmentNumber: e.target.value
                                   })
                                 }
-                                className="w-full px-2.5 py-1.5 rounded bg-[#0c2119] border border-emerald-800 text-white"
+                                className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
                               />
                             </div>
                             <div>
-                              <label className="block text-emerald-200/80 mb-1">
+                              <label className={`block mb-1 ${ui.mutedText}`}>
                                 Nominal Ditransfer ({ticketData.currency})
                               </label>
                               <input
@@ -1541,15 +1736,15 @@ export default function LoanApplyPage() {
                                 onChange={(e) =>
                                   setPaymentReport({ ...paymentReport, amount: e.target.value })
                                 }
-                                className="w-full px-2.5 py-1.5 rounded bg-[#0c2119] border border-emerald-800 text-white"
+                                className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
                               />
                             </div>
                           </div>
 
                           <div>
-                            <label className="block text-emerald-200/80 mb-1">
+                            <label className={`block mb-1 ${ui.mutedText}`}>
                               Bank / E-Wallet Tujuan & Nama Pengirim
-                              <span className="ml-1.5 text-[10px] text-emerald-400 font-semibold">
+                              <span className={`ml-1.5 text-[10px] font-semibold ${ui.sectionTitle}`}>
                                 (Terkunci dari Kreditur)
                               </span>
                             </label>
@@ -1558,17 +1753,17 @@ export default function LoanApplyPage() {
                               required
                               readOnly
                               value={creditorDestinationAccount || 'Belum diatur oleh kreditur'}
-                              className="w-full px-2.5 py-1.5 rounded border bg-[#071510] border-emerald-700/70 text-emerald-200 cursor-not-allowed opacity-90"
+                              className={`w-full px-2.5 py-1.5 rounded border cursor-not-allowed opacity-90 ${ui.inputBg}`}
                             />
                           </div>
 
-                          <label className="p-2.5 rounded-lg bg-[#0c2119] border border-dashed border-emerald-700 cursor-pointer flex items-center justify-between gap-2">
-                            <span className="text-emerald-200">
+                          <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer flex items-center justify-between gap-2 ${ui.dashedBox}`}>
+                            <span className={ui.softText}>
                               {paymentReport.proofImage
                                 ? '✓ Foto Struk Transfer Terlampir'
                                 : 'Lampirkan Foto Bukti Transfer (Opsional)'}
                             </span>
-                            <span className="shrink-0 text-emerald-400 underline">Pilih File</span>
+                            <span className={`shrink-0 underline ${ui.sectionTitle}`}>Pilih File</span>
                             <input
                               type="file"
                               accept="image/*"
@@ -1595,16 +1790,16 @@ export default function LoanApplyPage() {
 
               {dropProofSuccessMsg &&
                 !String(ticketData?.collateral_feedback || '').includes('[✓ BARANG JAMINAN DITERIMA]') && (
-                  <div className="p-3.5 rounded-xl bg-sky-950/60 border border-sky-700/70 text-xs text-sky-200">
+                  <div className={`p-3.5 rounded-xl border text-xs ${ui.alertInfo}`}>
                     {dropProofSuccessMsg}
                   </div>
                 )}
               {ticketData.collateral_feedback && (
-                <div className="p-3.5 rounded-xl bg-[#0c2119] border border-sky-600/70 space-y-2.5">
-                  <div className="font-semibold text-sky-300">
+                <div className={`p-3.5 rounded-xl border space-y-2.5 ${ui.subCardBg}`}>
+                  <div className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
                     Status & Instruksi Serah Terima Jaminan:
                   </div>
-                  <p className="text-emerald-100 leading-relaxed whitespace-pre-line">
+                  <p className={`leading-relaxed whitespace-pre-line ${ui.softText}`}>
                     {ticketData.collateral_feedback}
                   </p>
 
@@ -1637,19 +1832,19 @@ export default function LoanApplyPage() {
                     !ticketData.collateral_feedback.includes('BARANG JAMINAN DITERIMA') && (
                       <form
                         onSubmit={handleSubmitDropProof}
-                        className="p-3 rounded-lg bg-[#071510] border border-sky-700 space-y-2.5 text-[11px] mt-2"
+                        className={`p-3 rounded-lg border space-y-2.5 text-[11px] mt-2 ${ui.innerBg}`}
                       >
-                        <div className="font-semibold text-sky-300">
+                        <div className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
                           Form Upload Bukti Drop Barang Jaminan
                         </div>
 
-                        <label className="p-2.5 rounded-lg bg-[#0c2119] border border-dashed border-sky-600 cursor-pointer flex items-center justify-between">
-                          <span className="text-sky-100">
+                        <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer flex items-center justify-between ${ui.dashedBox}`}>
+                          <span className={ui.softText}>
                             {dropProofPhoto
                               ? '✓ Foto Bukti Drop Terlampir'
                               : 'Foto Bukti Barang Diantar / Drop *'}
                           </span>
-                          <span className="text-sky-400 underline">Pilih Foto</span>
+                          <span className={`underline ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>Pilih Foto</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -1659,7 +1854,7 @@ export default function LoanApplyPage() {
                         </label>
 
                         <div>
-                          <label className="block text-emerald-200/80 mb-1">
+                          <label className={`block mb-1 ${ui.mutedText}`}>
                             Catatan Tambahan (Jam antar, titip ke siapa, dll)
                           </label>
                           <input
@@ -1667,7 +1862,7 @@ export default function LoanApplyPage() {
                             value={dropProofNote}
                             onChange={(e) => setDropProofNote(e.target.value)}
                             placeholder="Contoh: Diantar jam 15.00 / dititip di pos..."
-                            className="w-full px-2.5 py-1.5 rounded bg-[#0c2119] border border-emerald-800 text-white"
+                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
                           />
                         </div>
 
@@ -1684,26 +1879,28 @@ export default function LoanApplyPage() {
               )}
 
               {ticketData.rejection_reason && (
-                <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/70 space-y-1">
-                  <div className="font-semibold text-red-300">Keterangan Kreditur:</div>
-                  <p className="text-red-100 leading-relaxed">{ticketData.rejection_reason}</p>
+                <div className={`p-3 rounded-lg border space-y-1 ${ui.alertError}`}>
+                  <div className="font-semibold">Keterangan Kreditur:</div>
+                  <p className="leading-relaxed">{ticketData.rejection_reason}</p>
                 </div>
               )}
 
-              {/* RESPON PERSETUJUAN TENOR FINAL DARI KREDITUR (NON-LELANG: SETUJU / TOLAK) */}
+              {/* RESPON PERSETUJUAN TENOR FINAL DARI KREDITUR (SETUJU / TOLAK) */}
               {showCreditorTenorOffer && (
-                <div className="p-3.5 rounded-xl bg-teal-950/50 border border-teal-500/70 space-y-3">
+                <div className={`p-3.5 rounded-xl border space-y-3 ${
+                  isDarkMode ? 'bg-teal-950/50 border-teal-500/70' : 'bg-teal-50 border-teal-400'
+                }`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-teal-200 text-xs">
+                    <span className={`font-bold text-xs ${isDarkMode ? 'text-teal-200' : 'text-teal-900'}`}>
                       Ketentuan Tenor Final Kreditur
                     </span>
-                    <span className="font-mono font-bold text-white text-xs px-2 py-0.5 rounded bg-teal-800/80">
+                    <span className="font-mono font-bold text-white text-xs px-2 py-0.5 rounded bg-teal-700">
                       {approvedTenorOffer} Bulan
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-teal-100/85 leading-relaxed">
-                    Kreditur menetapkan tenor final menjadi <strong>{approvedTenorOffer} bulan</strong> (ketentuan tetap / bukan lelang). Silakan pilih <strong>Setuju</strong> atau <strong>Tolak</strong>:
+                  <p className={`text-[11px] leading-relaxed ${isDarkMode ? 'text-teal-100/85' : 'text-teal-800'}`}>
+                    Kreditur menetapkan tenor final menjadi <strong>{approvedTenorOffer} bulan</strong>. Silakan pilih <strong>Setuju</strong> atau <strong>Tolak</strong>:
                   </p>
 
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -1720,7 +1917,7 @@ export default function LoanApplyPage() {
                       type="button"
                       disabled={respondingTenorOffer}
                       onClick={() => handleRespondTenorOffer(false, approvedTenorOffer)}
-                      className="py-2 px-3 rounded-lg bg-rose-600/80 hover:bg-rose-600 disabled:opacity-50 text-white font-bold"
+                      className="py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold"
                     >
                       Tolak
                     </button>
@@ -1730,17 +1927,19 @@ export default function LoanApplyPage() {
 
               {/* RESPON TAWARAN POKOK KREDITUR (OKE / TOLAK / MINTA TAMBAH MAKS 5X) */}
               {showCreditorPrincipalOffer && (
-                <div className="p-3.5 rounded-xl bg-indigo-950/45 border border-indigo-500/70 space-y-3">
+                <div className={`p-3.5 rounded-xl border space-y-3 ${
+                  isDarkMode ? 'bg-indigo-950/45 border-indigo-500/70' : 'bg-indigo-50 border-indigo-300'
+                }`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-indigo-200 text-xs">
+                    <span className={`font-bold text-xs ${isDarkMode ? 'text-indigo-200' : 'text-indigo-900'}`}>
                       Penawaran Pokok dari Kreditur
                     </span>
-                    <span className="font-mono font-bold text-white text-xs">
+                    <span className={`font-mono font-bold text-xs ${ui.headingText}`}>
                       {formatCurrencyAmount(creditorOfferedPrincipal, ticketCurrency)}
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-indigo-100/85 leading-relaxed">
+                  <p className={`text-[11px] leading-relaxed ${isDarkMode ? 'text-indigo-100/85' : 'text-indigo-800'}`}>
                     Pengajuan awal ({formatCurrencyAmount(ticketPrincipal, ticketCurrency)}) sudah tidak berlaku.
                     {canRequestAdd
                       ? ` Sisa kesempatan Minta Tambah: ${maxAddRequests - addRequestCount}/${maxAddRequests}.`
@@ -1761,7 +1960,7 @@ export default function LoanApplyPage() {
                       type="button"
                       disabled={respondingRevisedPrincipal}
                       onClick={() => handleRespondRevisedPrincipal(false, creditorOfferedPrincipal)}
-                      className="py-2 px-2 rounded-lg bg-rose-600/80 hover:bg-rose-600 disabled:opacity-50 text-white font-bold"
+                      className="py-2 px-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold"
                     >
                       Tolak
                     </button>
@@ -1780,27 +1979,48 @@ export default function LoanApplyPage() {
                 </div>
               )}
 
-              {/* SISTEM LELANG & NEGOSIASI DEBITUR */}
+              {/* SISTEM LELANG & NEGOSIASI DEBITUR (DENGAN TOGGLE CEKLIS PERSETUJUAN BERSAMA) */}
               {isNegotiableStatus && (
-                <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-600/70 space-y-3">
-                  <div className="font-semibold text-amber-300">
+                <div className={`p-3.5 rounded-xl border space-y-3 ${ui.auctionBox}`}>
+                  <div className={`font-semibold ${ui.auctionTitle}`}>
                     Sistem Lelang & Negosiasi Pengajuan
                   </div>
-                  <p className="text-[11px] text-amber-100/85 leading-relaxed">
-                    Ajukan penawaran ulang tanpa perlu mengisi ulang data KTP/selfie. Pilih opsi negosiasi yang tersedia untuk kontrak Anda di bawah ini:
+                  <p className={`text-[11px] leading-relaxed ${ui.auctionBody}`}>
+                    Ajukan penawaran ulang tanpa perlu mengisi ulang data KTP/selfie. Fitur lelang ini berlaku atas dasar <strong>persetujuan bersama</strong> antara peminjam dan pemberi pinjaman.
                   </p>
+
+                  {/* TOGGLE CEKLIS PERSETUJUAN BERSAMA UNTUK MEMBUKA FITUR LELANG */}
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer select-none ${ui.innerBg}`}>
+                    <input
+                      type="checkbox"
+                      checked={agreedAuctionMutual}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAgreedAuctionMutual(checked);
+                        if (!checked) setShowAuctionForm(false);
+                      }}
+                      className="mt-0.5 accent-amber-500"
+                    />
+                    <span className={`text-[11px] font-semibold leading-snug ${ui.headingText}`}>
+                      Saya menyetujui bahwa penawaran lelang (imbalan jasa, tenor, maupun jaminan) ini dilakukan atas persetujuan bersama dan mengikat apabila disetujui kreditur.
+                    </span>
+                  </label>
 
                   {!showAuctionForm ? (
                     <button
                       type="button"
+                      disabled={!agreedAuctionMutual}
                       onClick={() => {
                         setAuctionMode('reward');
                         setNewRewardPercent(String(displayTicketReward));
+                        setNewTenorMonths(String(Math.min(12, Math.max(1, activeTicketTenor))));
                         setShowAuctionForm(true);
                       }}
-                      className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs"
+                      className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs transition-opacity"
                     >
-                      Buka Menu Lelang & Negosiasi Penawaran
+                      {agreedAuctionMutual
+                        ? 'Buka Menu Lelang & Negosiasi Penawaran'
+                        : 'Centang Persetujuan Bersama di Atas untuk Membuka Lelang'}
                     </button>
                   ) : (
                     <div className="space-y-3 pt-1">
@@ -1811,11 +2031,30 @@ export default function LoanApplyPage() {
                           onClick={() => setAuctionMode('reward')}
                           className={`px-3 py-2 rounded-lg border text-left font-semibold w-full ${
                             auctionMode === 'reward'
-                              ? 'bg-amber-600/30 border-amber-400 text-amber-200'
-                              : 'bg-[#071510] border-emerald-800 text-emerald-200/80'
+                              ? isDarkMode
+                                ? 'bg-amber-600/30 border-amber-400 text-amber-200'
+                                : 'bg-amber-200/80 border-amber-500 text-amber-950'
+                              : `${ui.innerBg} ${ui.mutedText}`
                           }`}
                         >
-1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
+                          1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setAuctionMode('tenor')}
+                          className={`px-3 py-2 rounded-lg border text-left font-semibold w-full flex items-center justify-between gap-2 ${
+                            auctionMode === 'tenor'
+                              ? isDarkMode
+                                ? 'bg-teal-600/30 border-teal-400 text-teal-200'
+                                : 'bg-teal-100 border-teal-500 text-teal-950'
+                              : `${ui.innerBg} ${ui.mutedText}`
+                          }`}
+                        >
+                          <span>2. Lelang Tenor (Bulan) — Maks 12 Bulan</span>
+                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${ui.badgeMono}`}>
+                            Sisa Up: {Math.max(0, maxTenorUpRequests - usedTenorUpRequests)}/{maxTenorUpRequests}
+                          </span>
                         </button>
 
                         {canUpgradeToContract3 && (
@@ -1824,8 +2063,10 @@ export default function LoanApplyPage() {
                             onClick={() => setAuctionMode('upgrade_collateral')}
                             className={`px-3 py-2 rounded-lg border text-left font-semibold w-full ${
                               auctionMode === 'upgrade_collateral'
-                                ? 'bg-sky-600/30 border-sky-400 text-sky-200'
-                                : 'bg-[#071510] border-emerald-800 text-emerald-200/80'
+                                ? isDarkMode
+                                  ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                                  : 'bg-sky-100 border-sky-500 text-sky-950'
+                                : `${ui.innerBg} ${ui.mutedText}`
                             }`}
                           >
                             ★ Upgrade ke Kontrak 3 (Jaminan)
@@ -1836,7 +2077,7 @@ export default function LoanApplyPage() {
                       {/* FORM OPSI 1: LELANG IMBALAN JASA (KONTRAK 1 & 2 MAKS 20%, KONTRAK 3 MAKS 12,5%) */}
                       {auctionMode === 'reward' && (
                         <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
-                          <label className="block text-[11px] text-amber-200">
+                          <label className={`block text-[11px] font-medium ${ui.auctionTitle}`}>
                             Masukkan Penawaran Imbalan Jasa Baru (%) (Maks {maxAuctionReward}%):
                           </label>
                           <div className="flex gap-2">
@@ -1855,7 +2096,7 @@ export default function LoanApplyPage() {
                                 }
                                 setNewRewardPercent(val);
                               }}
-                              className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-[#071510] border border-amber-600 text-sm text-white"
+                              className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
                             />
                             <button
                               type="submit"
@@ -1865,7 +2106,7 @@ export default function LoanApplyPage() {
                               {submittingAuction ? 'Kirim...' : 'Kirim Penawaran'}
                             </button>
                           </div>
-                          <div className="text-[11px] text-emerald-300 break-all">
+                          <div className={`text-[11px] break-all font-medium ${ui.labelText}`}>
                             Estimasi Hadiah Baru:{' '}
                             {formatCurrencyAmount(
                               (ticketPrincipal *
@@ -1877,10 +2118,68 @@ export default function LoanApplyPage() {
                         </form>
                       )}
 
-                      {/* FORM OPSI 2: UPGRADE KONTRAK 1 / KONTRAK 2 -> KONTRAK 3 */}
+                      {/* FORM OPSI 2: LELANG TENOR (MAX 12 BULAN + KETIK ANGKA + MAX 3X MINTA UP) */}
+                      {auctionMode === 'tenor' && (
+                        <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className={`block text-[11px] font-medium ${ui.auctionTitle}`}>
+                              Masukkan Penawaran Tenor Baru (1 – 12 Bulan):
+                            </label>
+                            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${ui.badgeMono}`}>
+                              Kesempatan Up: {usedTenorUpRequests}/{maxTenorUpRequests}
+                            </span>
+                          </div>
+
+                          {!canRequestTenorUp ? (
+                            <div className={`p-2.5 rounded-lg border text-[11px] ${ui.alertError}`}>
+                              Batas maksimal <strong>3x Minta Up Tenor</strong> sudah habis terpakai untuk tiket ini.
+                            </div>
+                          ) : (
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                required
+                                value={newTenorMonths}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/[^0-9]/g, '');
+                                  if (digits === '') {
+                                    setNewTenorMonths('');
+                                    return;
+                                  }
+                                  const num = Number(digits);
+                                  if (num > 12) {
+                                    setNewTenorMonths('12');
+                                    return;
+                                  }
+                                  setNewTenorMonths(digits);
+                                }}
+                                placeholder="1 - 12"
+                                className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
+                              />
+                              <button
+                                type="submit"
+                                disabled={submittingAuction || !canRequestTenorUp}
+                                className="shrink-0 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs"
+                              >
+                                {submittingAuction
+                                  ? 'Kirim...'
+                                  : `Minta Up (${usedTenorUpRequests + 1}/${maxTenorUpRequests})`}
+                              </button>
+                            </div>
+                          )}
+
+                          <div className={`text-[11px] font-medium ${ui.labelText}`}>
+                            Tenor Saat Ini: <strong>{activeTicketTenor} Bulan</strong> → Penawaran Baru:{' '}
+                            <strong>{Math.min(12, Math.max(1, Number(newTenorMonths) || 1))} Bulan</strong>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* FORM OPSI 3: UPGRADE KONTRAK 1 / KONTRAK 2 -> KONTRAK 3 */}
                       {auctionMode === 'upgrade_collateral' && canUpgradeToContract3 && (
                         <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
-                          <div className="p-2 rounded-lg bg-sky-950/60 border border-sky-700/70 text-[11px] text-sky-200">
+                          <div className={`p-2 rounded-lg border text-[11px] ${ui.alertInfo}`}>
                             Upgrade pengajuan Anda dari{' '}
                             <strong>
                               {ticketContractType === 'micro_unsecured'
@@ -1890,7 +2189,7 @@ export default function LoanApplyPage() {
                             ke <strong>Kontrak 3 (Dengan Jaminan)</strong>. Taksiran nilai jaminan akan ditentukan kreditur.
                           </div>
                           <div>
-                            <label className="block text-[11px] text-amber-200 mb-1">
+                            <label className={`block text-[11px] mb-1 font-medium ${ui.auctionTitle}`}>
                               Rincian Barang Jaminan *
                             </label>
                             <input
@@ -1899,15 +2198,15 @@ export default function LoanApplyPage() {
                               value={upgradeCollateralDesc}
                               onChange={(e) => setUpgradeCollateralDesc(e.target.value)}
                               placeholder="Contoh: HP Xiaomi Redmi Note 13 Pro+ 5G Fullset..."
-                              className="w-full px-3 py-2 rounded-lg bg-[#071510] border border-emerald-800 text-xs text-white"
+                              className={`w-full px-3 py-2 rounded-lg border text-xs ${ui.inputBg}`}
                             />
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                            <label className="p-2.5 rounded-lg bg-[#071510] border border-dashed border-sky-600 cursor-pointer">
-                              <span className="block font-semibold text-sky-200">
+                            <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer ${ui.dashedBoxAccent}`}>
+                              <span className={`block font-semibold ${ui.headingText}`}>
                                 Foto Jaminan 1 (Utama) *
                               </span>
-                              <span className="text-[10px] text-emerald-400">
+                              <span className={`text-[10px] ${ui.sectionTitle}`}>
                                 {upgradePhotoCollateral1 ? '✓ Terlampir' : 'Pilih / ambil foto'}
                               </span>
                               <input
@@ -1917,11 +2216,11 @@ export default function LoanApplyPage() {
                                 className="hidden"
                               />
                             </label>
-                            <label className="p-2.5 rounded-lg bg-[#071510] border border-dashed border-sky-600 cursor-pointer">
-                              <span className="block font-semibold text-sky-200">
+                            <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer ${ui.dashedBoxAccent}`}>
+                              <span className={`block font-semibold ${ui.headingText}`}>
                                 Foto Jaminan 2 (Detail/Seri) *
                               </span>
-                              <span className="text-[10px] text-emerald-400">
+                              <span className={`text-[10px] ${ui.sectionTitle}`}>
                                 {upgradePhotoCollateral2 ? '✓ Terlampir' : 'Pilih / ambil foto'}
                               </span>
                               <input
@@ -1959,18 +2258,18 @@ export default function LoanApplyPage() {
   // =========================================================================
   if (loadingToken) {
     return (
-      <div className="min-h-screen bg-[#071510] text-emerald-100 flex items-center justify-center p-4">
-        <div className="text-sm text-emerald-300">Memverifikasi tautan pengajuan pinjaman...</div>
+      <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
+        <div className={`text-sm ${ui.labelText}`}>Memverifikasi tautan pengajuan pinjaman...</div>
       </div>
     );
   }
 
   if (tokenError) {
     return (
-      <div className="min-h-screen bg-[#071510] text-emerald-100 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-[#0c2119] border border-red-800/60 rounded-xl p-6 text-center space-y-3">
-          <div className="text-red-400 font-semibold text-base">Tautan Tidak Tersedia</div>
-          <p className="text-xs text-emerald-200/80">{tokenError}</p>
+      <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
+        <div className={`max-w-md w-full border rounded-xl p-6 text-center space-y-3 ${ui.cardBg}`}>
+          <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
+          <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
         </div>
       </div>
     );
@@ -1982,37 +2281,37 @@ export default function LoanApplyPage() {
   if (submittedResult) {
     const statusUrl = `${window.location.origin}/apply?ticket=${submittedResult.id}`;
     return (
-      <div className="min-h-screen bg-[#071510] text-emerald-100 flex items-center justify-center p-4">
+      <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
         {renderHotlineModal()}
-        <div className="max-w-md w-full bg-[#0c2119] border border-emerald-700 rounded-2xl p-6 text-center space-y-4">
+        <div className={`max-w-md w-full border rounded-2xl p-6 text-center space-y-4 ${ui.cardBg}`}>
           <div className="flex justify-end">{renderHotlineTriggerButton()}</div>
-          <div className="w-12 h-12 rounded-full bg-emerald-600/20 border border-emerald-500 text-emerald-400 flex items-center justify-center mx-auto text-xl font-bold">
+          <div className="w-12 h-12 rounded-full bg-emerald-600/20 border border-emerald-500 text-emerald-500 flex items-center justify-center mx-auto text-xl font-bold">
             ✓
           </div>
-          <h2 className="text-lg font-bold text-white">Pengajuan Berhasil Dikirim</h2>
-          <p className="text-xs text-emerald-200/80 leading-relaxed">
+          <h2 className={`text-lg font-bold ${ui.headingText}`}>Pengajuan Berhasil Dikirim</h2>
+          <p className={`text-xs leading-relaxed ${ui.mutedText}`}>
             Data pengajuan pinjaman Anda telah masuk ke sistem{' '}
-            <span className="font-semibold text-emerald-300">Pemberi Pinjaman Terverifikasi</span>.
+            <span className={`font-semibold ${ui.labelText}`}>Pemberi Pinjaman Terverifikasi</span>.
           </p>
 
-          <div className="bg-[#071510] border border-emerald-800/80 rounded-xl p-3.5 text-xs space-y-2 text-left">
+          <div className={`border rounded-xl p-3.5 text-xs space-y-2 text-left ${ui.innerBg}`}>
             <div>
-              <span className="text-emerald-400 block text-[11px]">Nomor Tiket Pengajuan:</span>
-              <span className="font-mono font-bold text-white text-sm">{submittedResult.id}</span>
+              <span className={`block text-[11px] ${ui.sectionTitle}`}>Nomor Tiket Pengajuan:</span>
+              <span className={`font-mono font-bold text-sm ${ui.headingText}`}>{submittedResult.id}</span>
             </div>
             <div>
-              <span className="text-emerald-400 block text-[11px]">Link Pantau Status / Angsuran / Lelang Jasa:</span>
-              <div className="mt-1 p-2 rounded bg-[#0c2119] border border-emerald-800 font-mono text-[11px] text-emerald-200 break-all">
+              <span className={`block text-[11px] ${ui.sectionTitle}`}>Link Pantau Status / Angsuran / Lelang Jasa:</span>
+              <div className={`mt-1 p-2 rounded border font-mono text-[11px] break-all ${ui.subCardBg} ${ui.softText}`}>
                 {statusUrl}
               </div>
             </div>
           </div>
 
-          <div className="bg-[#071510] border border-emerald-800/80 rounded-xl p-3.5 text-xs space-y-2.5 text-left">
+          <div className={`border rounded-xl p-3.5 text-xs space-y-2.5 text-left ${ui.innerBg}`}>
             <div>
-              <span className="text-emerald-400 block text-[11px] mb-1">Nomor Tiket Pengajuan:</span>
-              <div className="flex items-center justify-between gap-2 p-2 rounded bg-[#0c2119] border border-emerald-800">
-                <span className="font-mono font-bold text-white text-xs sm:text-sm select-all">
+              <span className={`block text-[11px] mb-1 ${ui.sectionTitle}`}>Nomor Tiket Pengajuan:</span>
+              <div className={`flex items-center justify-between gap-2 p-2 rounded border ${ui.subCardBg}`}>
+                <span className={`font-mono font-bold text-xs sm:text-sm select-all ${ui.headingText}`}>
                   {submittedResult.id}
                 </span>
                 <button
@@ -2022,7 +2321,7 @@ export default function LoanApplyPage() {
                     setCopiedTicket(true);
                     setTimeout(() => setCopiedTicket(false), 2000);
                   }}
-                  className="shrink-0 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold"
+                  className="shrink-0 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
                 >
                   {copiedTicket ? '✓ Tersalin' : 'Salin Tiket'}
                 </button>
@@ -2030,7 +2329,7 @@ export default function LoanApplyPage() {
             </div>
             <a
               href={statusUrl}
-              className="flex-1 py-2.5 rounded-xl bg-[#071510] border border-emerald-600 hover:bg-emerald-900/40 text-emerald-300 text-xs font-semibold flex items-center justify-center"
+              className={`flex-1 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center ${ui.secondaryBtn}`}
             >
               Buka Status Sekarang
             </a>
@@ -2044,116 +2343,146 @@ export default function LoanApplyPage() {
   // TAMPILAN 4: FORMULIR PENGAJUAN PINJAMAN PUBLIK LENGKAP
   // =========================================================================
   return (
-    <div className="min-h-screen bg-[#071510] text-emerald-50 py-6 px-4">
+    <div className={`min-h-screen py-6 px-4 transition-colors duration-200 ${ui.pageBg}`}>
       {renderHotlineModal()}
-      <div className="max-w-2xl mx-auto bg-[#0c2119] border border-emerald-800/80 rounded-2xl p-5 sm:p-7 space-y-6">
-        <div className="border-b border-emerald-800/70 pb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-white">Formulir Pengajuan Pinjaman</h1>
+      <div className={`max-w-2xl mx-auto border rounded-2xl p-5 sm:p-7 space-y-6 ${ui.cardBg}`}>
+        <div className={`border-b pb-4 flex flex-wrap items-center justify-between gap-2 ${ui.borderDivider}`}>
+          <div className="flex items-center gap-2">
+            <h1 className={`text-lg sm:text-xl font-bold ${ui.headingText}`}>Formulir Pengajuan Pinjaman</h1>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${ui.badgeMono}`}>
+              {isDarkMode ? '🌙 Dark' : '☀️ Light'}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             {renderHotlineTriggerButton()}
             <button
               type="button"
               onClick={() => setTrackingMode(true)}
-              className="text-[11px] px-2.5 py-1 rounded bg-[#071510] border border-emerald-700 text-emerald-300 hover:bg-emerald-900/40"
+              className={`text-[11px] px-2.5 py-1 rounded border ${ui.secondaryBtn}`}
             >
               Cek Status Tiket
             </button>
-            <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-emerald-900/70 border border-emerald-700 text-emerald-300">
+            <span className={`text-[11px] font-mono px-2.5 py-1 rounded border ${ui.badgeMono}`}>
               {qrInfo?.token}
             </span>
           </div>
         </div>
 
         {formError && (
-          <div className="p-3.5 rounded-xl bg-red-950/80 border border-red-600 text-xs text-red-200 leading-relaxed">
+          <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM */}
+          {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM + TOGGLE CEKLIS KEBENARAN DATA DIRI */}
           <div className="space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-1. Data Identitas Peminjam (Wajib Diisi Semua)
+            <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
+              1. Data Identitas Peminjam (Wajib Diisi Semua)
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">Nama Lengkap (Sesuai KTP) *</label>
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>Nama Lengkap (Sesuai KTP) *</label>
                 <input
                   type="text"
                   required
                   value={form.borrowerName}
                   onChange={(e) => setForm({ ...form, borrowerName: e.target.value })}
                   placeholder="Nama lengkap peminjam"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
               </div>
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">NIK / No. Identitas *</label>
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>NIK / No. Identitas *</label>
                 <input
                   type="text"
                   required
                   value={form.debtorId}
                   onChange={(e) => setForm({ ...form, debtorId: e.target.value })}
                   placeholder="16 digit NIK KTP / No. Paspor"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-emerald-300 mb-1">Alamat Lengkap Domisili / KTP *</label>
+              <label className={`block text-xs mb-1 ${ui.labelText}`}>Alamat Lengkap Domisili / KTP *</label>
               <textarea
                 rows={2}
                 required
                 value={form.debtorAddress}
                 onChange={(e) => setForm({ ...form, debtorAddress: e.target.value })}
                 placeholder="Jalan, No. Rumah, RT/RW, Kelurahan, Kecamatan, Kota..."
-                className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">No. HP / WhatsApp Aktif *</label>
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>No. HP / WhatsApp Aktif *</label>
                 <input
                   type="tel"
                   required
                   value={form.borrowerPhone}
                   onChange={(e) => setForm({ ...form, borrowerPhone: e.target.value })}
                   placeholder="08xxxxxxxxxx"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
               </div>
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">No. HP Kontak Darurat *</label>
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>No. HP Kontak Darurat *</label>
                 <input
                   type="tel"
                   required
                   value={form.emergencyPhone}
                   onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })}
                   placeholder="Nomor keluarga / kerabat aktif"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
               </div>
             </div>
+
+            {/* TOGGLE CEKLIS VERIFIKASI DATA DIRI DIISI DENGAN BENAR */}
+            <label
+              className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer select-none transition-colors ${
+                form.agreedIdentityTruth
+                  ? isDarkMode
+                    ? 'bg-emerald-900/35 border-emerald-500'
+                    : 'bg-emerald-100/80 border-emerald-500'
+                  : ui.innerBg
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={form.agreedIdentityTruth}
+                disabled={!isIdentityFieldsFilled}
+                onChange={(e) => setForm({ ...form, agreedIdentityTruth: e.target.checked })}
+                className="mt-0.5 accent-emerald-500 disabled:opacity-40"
+              />
+              <span className={`text-xs font-semibold leading-snug ${ui.headingText}`}>
+                Saya menyatakan bahwa seluruh data diri di atas (Nama Lengkap, NIK, Alamat, No. HP, dan Kontak Darurat) telah diisi dengan benar dan sesuai identitas asli. *
+                {!isIdentityFieldsFilled && (
+                  <span className={`block text-[10px] font-normal mt-0.5 ${ui.mutedText}`}>
+                    (Lengkapi semua kolom data diri di atas terlebih dahulu untuk mengaktifkan centang ini)
+                  </span>
+                )}
+              </span>
+            </label>
           </div>
 
           {/* BAGIAN 2: PILIHAN 3 KONTRAK & BACA PASAL 1-5 */}
-          <div className="space-y-3 pt-4 border-t border-emerald-800/70">
+          <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
+              <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
+                2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-emerald-300">Mata Uang Kontrak:</span>
+                <span className={`text-[11px] ${ui.labelText}`}>Mata Uang Kontrak:</span>
                 <select
                   value={form.currency}
                   onChange={(e) => handleCurrencyChange(e.target.value)}
-                  className="px-2 py-1 rounded bg-[#071510] border border-emerald-700 text-xs text-white font-semibold"
+                  className={`px-2 py-1 rounded border text-xs font-semibold ${ui.inputBg}`}
                 >
                   {CURRENCY_CODES.map((code) => (
                     <option key={code} value={code}>
@@ -2163,7 +2492,7 @@ export default function LoanApplyPage() {
                 </select>
               </div>
             </div>
-            <p className="text-[11px] text-emerald-200/80">
+            <p className={`text-[11px] ${ui.mutedText}`}>
               Pilih salah satu dari 3 skema kontrak di bawah ini (batas nominal & ketentuan pasal otomatis menyesuaikan mata uang <strong>{form.currency}</strong>), baca seluruh Pasal 1 s.d. Pasal 5, lalu centang kotak persetujuan.
             </p>
 
@@ -2177,9 +2506,7 @@ export default function LoanApplyPage() {
                   <label
                     key={ct.id}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-colors flex items-start gap-3 ${
-                      isSelected
-                        ? 'bg-emerald-900/40 border-emerald-400'
-                        : 'bg-[#071510] border-emerald-800/80 hover:border-emerald-600'
+                      isSelected ? ui.contractSelected : ui.contractDefault
                     }`}
                   >
                     <input
@@ -2192,10 +2519,10 @@ export default function LoanApplyPage() {
                     <div className="flex-1 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-800 text-emerald-200">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-700 text-white">
                             {ct.badge}
                           </span>
-                          <span className="text-xs font-bold text-white">{ct.title}</span>
+                          <span className={`text-xs font-bold ${ui.headingText}`}>{ct.title}</span>
                         </div>
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${ct.approvalBadgeClass}`}
@@ -2203,8 +2530,8 @@ export default function LoanApplyPage() {
                           {ct.approvalBadge}
                         </span>
                       </div>
-                      <p className="text-[11px] text-emerald-200/80">{ct.subtitle}</p>
-                      <div className="text-[10px] text-emerald-300/90 font-mono">
+                      <p className={`text-[11px] ${ui.mutedText}`}>{ct.subtitle}</p>
+                      <div className={`text-[10px] font-mono ${ui.labelText}`}>
                         Limit Nominal ({form.currency}): {formatMoney(ctMin)} – {formatMoney(ctMax)}
                       </div>
                     </div>
@@ -2214,22 +2541,22 @@ export default function LoanApplyPage() {
             </div>
 
             {/* Kotak Baca Full Pasal 1 - 5 dari Kontrak Terpilih */}
-            <div className="bg-[#071510] border border-emerald-700/80 rounded-xl p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/70 pb-2">
-                <span className="text-xs font-bold text-emerald-300">{selectedContract.title}</span>
-                <span className="text-[10px] text-emerald-400">Pasal 1 – 5 [{form.currency}]</span>
+            <div className={`border rounded-xl p-4 space-y-3 ${ui.innerBg}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-2 ${ui.borderDivider}`}>
+                <span className={`text-xs font-bold ${ui.labelText}`}>{selectedContract.title}</span>
+                <span className={`text-[10px] ${ui.sectionTitle}`}>Pasal 1 – 5 [{form.currency}]</span>
               </div>
 
-              <div className="max-h-72 overflow-y-auto pr-2 space-y-3 text-[11px] text-emerald-100/85 leading-relaxed">
+              <div className={`max-h-72 overflow-y-auto pr-2 space-y-3 text-[11px] leading-relaxed ${ui.softText}`}>
                 <div className="space-y-1">
-                  <div className="font-bold text-emerald-300">PASAL 1 - POKOK PINJAMAN & IMBALAN JASA</div>
+                  <div className={`font-bold ${ui.labelText}`}>PASAL 1 - POKOK PINJAMAN & IMBALAN JASA</div>
                   {selectedContract.pasal1Items.map((item, idx) => (
                     <p key={idx}>{item}</p>
                   ))}
                 </div>
 
                 <div className="space-y-1">
-                  <div className="font-bold text-emerald-300">PASAL 2 - DENDA KETERLAMBATAN</div>
+                  <div className={`font-bold ${ui.labelText}`}>PASAL 2 - DENDA KETERLAMBATAN</div>
                   <p>{selectedContract.pasal2Intro}</p>
                   {selectedContract.pasal2Items.map((item, idx) => (
                     <p key={idx}>{item}</p>
@@ -2237,35 +2564,35 @@ export default function LoanApplyPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <div className="font-bold text-emerald-300">{selectedContract.pasal3Title}</div>
+                  <div className={`font-bold ${ui.labelText}`}>{selectedContract.pasal3Title}</div>
                   {selectedContract.pasal3Items.map((item, idx) => (
                     <p key={idx}>{item}</p>
                   ))}
                 </div>
 
                 <div className="space-y-1">
-                  <div className="font-bold text-emerald-300">{selectedContract.pasal4Title}</div>
+                  <div className={`font-bold ${ui.labelText}`}>{selectedContract.pasal4Title}</div>
                   {selectedContract.pasal4Items.map((item, idx) => (
                     <p key={idx}>{item}</p>
                   ))}
                 </div>
 
                 <div className="space-y-1">
-                  <div className="font-bold text-emerald-300">PASAL 5 - PENUTUP & PERSETUJUAN</div>
+                  <div className={`font-bold ${ui.labelText}`}>PASAL 5 - PENUTUP & PERSETUJUAN</div>
                   {selectedContract.pasal5Items.map((item, idx) => (
                     <p key={idx}>{item}</p>
                   ))}
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 pt-2.5 border-t border-emerald-800/70 cursor-pointer select-none">
+              <label className={`flex items-start gap-2.5 pt-2.5 border-t cursor-pointer select-none ${ui.borderDivider}`}>
                 <input
                   type="checkbox"
                   checked={form.agreedAllClauses}
                   onChange={(e) => setForm({ ...form, agreedAllClauses: e.target.checked })}
                   className="mt-0.5 accent-emerald-500"
                 />
-                <span className="text-xs font-semibold text-emerald-200">
+                <span className={`text-xs font-semibold ${ui.headingText}`}>
                   Saya telah membaca seluruh isi {selectedContract.title} (Pasal 1 s.d. Pasal 5 beserta seluruh ayatnya) dan menyetujui ketentuan tersebut. *
                 </span>
               </label>
@@ -2273,19 +2600,19 @@ export default function LoanApplyPage() {
           </div>
 
           {/* BAGIAN 3: NOMINAL & TENOR */}
-          <div className="space-y-3 pt-4 border-t border-emerald-800/70">
+          <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-3. Rincian Pinjaman & Penawaran Imbalan Jasa
+              <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
+                3. Rincian Pinjaman & Penawaran Imbalan Jasa
               </span>
-              <span className="text-[11px] font-mono text-amber-300">
+              <span className={`text-[11px] font-mono ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                 Batas {selectedContract.badge}: {formatMoney(contractLimits.min)} – {formatMoney(contractLimits.max)}
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-8">
-                <label className="block text-xs text-emerald-300 mb-1">
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>
                   Nominal Pokok ({form.currency} — Maks {formatMoney(contractLimits.max)}) *
                 </label>
                 <input
@@ -2295,12 +2622,12 @@ export default function LoanApplyPage() {
                   value={formatNumberInputDisplay(form.requestedAmount, form.currency)}
                   onChange={(e) => handleAmountChange(e.target.value)}
                   placeholder={`Min ${formatNumberInputDisplay(contractLimits.min, form.currency)} – Maks ${formatNumberInputDisplay(contractLimits.max, form.currency)}`}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
                 />
               </div>
 
               <div className="sm:col-span-4">
-                <label className="block text-xs text-emerald-300 mb-1">Tenor (Bulan) *</label>
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>Tenor (Bulan) *</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -2308,24 +2635,24 @@ export default function LoanApplyPage() {
                   placeholder="Bulan"
                   value={form.tenorMonths}
                   onChange={(e) => handleTenorChange(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-lg bg-[#071510] border text-sm text-white focus:outline-none ${
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${
                     showUnrealisticTenorWarning
                       ? 'border-red-500 focus:border-red-400'
-                      : 'border-emerald-800 focus:border-emerald-500'
-                  }`}
+                      : ''
+                  } ${ui.inputBg}`}
                 />
               </div>
             </div>
 
             {showUnrealisticTenorWarning && (
-              <div className="p-2.5 rounded-lg bg-red-950/80 border border-red-600 text-[11px] text-red-200 font-medium">
+              <div className={`p-2.5 rounded-lg border text-[11px] font-medium ${ui.alertError}`}>
                 ⚠ Masukan Tenor realistis!
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>
                   Penawaran Imbalan Jasa / Hadiah (%) *
                 </label>
                 <input
@@ -2344,16 +2671,16 @@ export default function LoanApplyPage() {
                     }
                     setForm({ ...form, rewardPercent: val });
                   }}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
-                <span className="text-[10px] text-emerald-300/75">
+                <span className={`text-[10px] ${ui.mutedText}`}>
                   {form.contractType === 'secured_collateral'
                     ? 'Khusus Kontrak 3 (Jaminan): Maksimal 12,5% (dapat dinegosiasikan/lelang)'
                     : 'Kontrak 1 & 2 (Tanpa Jaminan): Maksimal 20% (dapat dinegosiasikan/lelang)'}
                 </span>
               </div>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-lg bg-[#071510] border border-emerald-800/80 cursor-pointer text-xs mt-1 sm:mt-4">
+              <label className={`flex items-center gap-2.5 p-3 rounded-lg border cursor-pointer text-xs mt-1 sm:mt-4 ${ui.innerBg}`}>
                 <input
                   type="checkbox"
                   checked={form.isInstallment}
@@ -2365,49 +2692,57 @@ export default function LoanApplyPage() {
             </div>
 
             {/* SIMULASI REAL-TIME LENGKAP */}
-            <div className="bg-[#071510] border border-emerald-600/70 rounded-xl p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b border-emerald-800/70 pb-2">
-                <span className="font-bold text-emerald-300">Simulasi Kewajiban & Ketentuan Denda Real-Time</span>
-                <span className="px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-200 font-mono text-[11px]">
+            <div className={`border rounded-xl p-4 space-y-3 text-xs ${ui.innerBg}`}>
+              <div className={`flex items-center justify-between border-b pb-2 ${ui.borderDivider}`}>
+                <span className={`font-bold ${ui.labelText}`}>Simulasi Kewajiban & Ketentuan Denda Real-Time</span>
+                <span className={`px-2 py-0.5 rounded font-mono text-[11px] border ${ui.badgeMono}`}>
                   {form.currency}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="text-emerald-200/80">Pinjaman Pokok:</div>
-                <div className="text-right font-semibold text-white">{formatMoney(numericAmount)}</div>
+                <div className={ui.mutedText}>Pinjaman Pokok:</div>
+                <div className={`text-right font-semibold ${ui.headingText}`}>{formatMoney(numericAmount)}</div>
 
-                <div className="text-emerald-200/80">Imbalan Jasa ({rewardPct}%):</div>
-                <div className="text-right font-semibold text-emerald-300">+ {formatMoney(rewardAmount)}</div>
+                <div className={ui.mutedText}>Imbalan Jasa ({rewardPct}%):</div>
+                <div className={`text-right font-semibold ${ui.labelText}`}>+ {formatMoney(rewardAmount)}</div>
 
-                <div className="text-emerald-200/80 border-t border-emerald-800/60 pt-1.5 font-semibold">
+                <div className={`border-t pt-1.5 font-semibold ${ui.mutedText} ${ui.borderDivider}`}>
                   Total Pengembalian (Pokok + Jasa):
                 </div>
-                <div className="text-right font-bold text-emerald-400 border-t border-emerald-800/60 pt-1.5 text-sm">
+                <div className={`text-right font-bold border-t pt-1.5 text-sm ${ui.sectionTitle} ${ui.borderDivider}`}>
                   {formatMoney(totalPayable)}
                 </div>
 
-                <div className="text-emerald-200/80">
+                <div className={ui.mutedText}>
                   {form.isInstallment ? `Estimasi Cicilan (${tenorCount} Bulan):` : `Pelunasan Akhir (${tenorCount} Bulan):`}
                 </div>
-                <div className="text-right font-semibold text-white">
+                <div className={`text-right font-semibold ${ui.headingText}`}>
                   {formatMoney(perMonthEstimate)} {form.isInstallment ? '/ bulan' : ''}
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#0c2119] border border-emerald-800/80 space-y-1 text-[11px]">
-                <div className="font-semibold text-amber-300">
+              <div className={`p-3 rounded-lg border space-y-1 text-[11px] ${ui.subCardBg}`}>
+                <div className={`font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                   Skema Denda Berlaku: {penaltyInfo.tierName}
                 </div>
-                <div className="text-emerald-100/80">• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
-                <div className="text-emerald-100/80">
-- Periode Awal: {penaltyInfo.firstPeriod}{' '}
-                  {numericAmount > 0 && <strong className="text-amber-200">({formatMoney(penaltyInfo.estFirstPenalty)})</strong>}
+                <div className={ui.softText}>• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
+                <div className={ui.softText}>
+                  - Periode Awal: {penaltyInfo.firstPeriod}{' '}
+                  {numericAmount > 0 && (
+                    <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
+                      ({formatMoney(penaltyInfo.estFirstPenalty)})
+                    </strong>
+                  )}
                 </div>
-                <div className="text-emerald-100/80">• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
-                <div className="text-emerald-100/80">
-- Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
-                  {numericAmount > 0 && <strong className="text-amber-200">(Maks {formatMoney(penaltyInfo.estMaxPenalty)})</strong>}
+                <div className={ui.softText}>• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
+                <div className={ui.softText}>
+                  - Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
+                  {numericAmount > 0 && (
+                    <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
+                      (Maks {formatMoney(penaltyInfo.estMaxPenalty)})
+                    </strong>
+                  )}
                 </div>
               </div>
             </div>
@@ -2415,13 +2750,13 @@ export default function LoanApplyPage() {
 
           {/* BAGIAN 4: JAMINAN (HANYA MUNCUL JIKA KONTRAK 3 DIPILIH) */}
           {selectedContract.requiresCollateral && (
-            <div className="space-y-3 pt-4 border-t border-emerald-800/70">
-              <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
+            <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
+              <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
+                4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
               </div>
 
               <div>
-                <label className="block text-xs text-emerald-300 mb-1">
+                <label className={`block text-xs mb-1 ${ui.labelText}`}>
                   Rincian / Keterangan Barang Jaminan (Nilai Jaminan Wajib &gt; Pokok Pinjaman) *
                 </label>
                 <input
@@ -2430,14 +2765,14 @@ export default function LoanApplyPage() {
                   value={form.collateralDesc}
                   onChange={(e) => setForm({ ...form, collateralDesc: e.target.value })}
                   placeholder="Contoh: HP Xiaomi Redmi Note 13 Pro+ 5G Fullset / BPKB Motor..."
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-600 hover:border-emerald-400 cursor-pointer flex flex-col gap-1">
-                  <span className="text-emerald-200 font-semibold">Foto Barang Jaminan 1 (Tampak Depan/Utama) *</span>
-                  <span className="text-[11px] text-emerald-400">
+                <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBoxAccent}`}>
+                  <span className={`font-semibold ${ui.headingText}`}>Foto Barang Jaminan 1 (Tampak Depan/Utama) *</span>
+                  <span className={`text-[11px] ${ui.sectionTitle}`}>
                     {form.photoCollateral1 ? '✓ Foto Jaminan 1 terlampir' : 'Klik untuk pilih / ambil foto'}
                   </span>
                   <input
@@ -2448,9 +2783,9 @@ export default function LoanApplyPage() {
                   />
                 </label>
 
-                <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-600 hover:border-emerald-400 cursor-pointer flex flex-col gap-1">
-                  <span className="text-emerald-200 font-semibold">Foto Barang Jaminan 2 (Nomor Seri/Detail) *</span>
-                  <span className="text-[11px] text-emerald-400">
+                <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBoxAccent}`}>
+                  <span className={`font-semibold ${ui.headingText}`}>Foto Barang Jaminan 2 (Nomor Seri/Detail) *</span>
+                  <span className={`text-[11px] ${ui.sectionTitle}`}>
                     {form.photoCollateral2 ? '✓ Foto Jaminan 2 terlampir' : 'Klik untuk pilih / ambil foto'}
                   </span>
                   <input
@@ -2465,15 +2800,15 @@ export default function LoanApplyPage() {
           )}
 
           {/* BAGIAN 5 (ATAU 4): 3 FOTO VERIFIKASI IDENTITAS WAJIB */}
-          <div className="space-y-3 pt-4 border-t border-emerald-800/70">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+          <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
+            <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
               {identitySectionNumber}. Lampiran Verifikasi Identitas Wajib (Otomatis &lt; 800 KB)
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-700 hover:border-emerald-500 cursor-pointer flex flex-col gap-1">
-                <span className="text-emerald-200 font-semibold">1. Foto KTP / Identitas *</span>
-                <span className="text-[11px] text-emerald-400">
+              <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
+                <span className={`font-semibold ${ui.headingText}`}>1. Foto KTP / Identitas *</span>
+                <span className={`text-[11px] ${ui.sectionTitle}`}>
                   {form.photoId ? '✓ Terlampir' : 'Pilih / ambil foto'}
                 </span>
                 <input
@@ -2484,9 +2819,9 @@ export default function LoanApplyPage() {
                 />
               </label>
 
-              <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-700 hover:border-emerald-500 cursor-pointer flex flex-col gap-1">
-                <span className="text-emerald-200 font-semibold">2. Foto Wajah / Selfie *</span>
-                <span className="text-[11px] text-emerald-400">
+              <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
+                <span className={`font-semibold ${ui.headingText}`}>2. Foto Wajah / Selfie *</span>
+                <span className={`text-[11px] ${ui.sectionTitle}`}>
                   {form.photoSelfie ? '✓ Terlampir' : 'Pilih / ambil foto'}
                 </span>
                 <input
@@ -2497,14 +2832,14 @@ export default function LoanApplyPage() {
                 />
               </label>
 
-              <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-700 hover:border-emerald-500 cursor-pointer flex flex-col gap-1">
-                <span className="text-emerald-200 font-semibold">
-3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
+              <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
+                <span className={`font-semibold ${ui.headingText}`}>
+                  3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
                 </span>
-                <span className="text-[10px] text-emerald-100/70 leading-snug">
+                <span className={`text-[10px] leading-snug ${ui.mutedText}`}>
                   Selfie memegang KTP beserta kertas berisi cap sidik jari &amp; nama lengkap.
                 </span>
-                <span className="text-[11px] text-emerald-400 mt-auto pt-1">
+                <span className={`text-[11px] mt-auto pt-1 ${ui.sectionTitle}`}>
                   {form.photoSelfieId ? '✓ Terlampir' : 'Pilih / ambil foto'}
                 </span>
                 <input
@@ -2518,25 +2853,25 @@ export default function LoanApplyPage() {
           </div>
 
           {/* BAGIAN 6 (ATAU 5): TANDA TANGAN & CAP SIDIK JARI DEBITUR (OTOMATIS MASUK DOKUMEN KONTRAK) */}
-          <div className="space-y-3 pt-4 border-t border-emerald-800/70">
+          <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+              <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
                 {signatureSectionNumber}. Tanda Tangan &amp; Cap Sidik Jari Debitur (Wajib — Otomatis Terlampir di Kontrak)
               </div>
-              <p className="text-[11px] text-emerald-200/80 mt-1">
+              <p className={`text-[11px] mt-1 ${ui.mutedText}`}>
                 Kedua lampiran di bawah wajib diunggah dan akan otomatis disisipkan pada dokumen perjanjian pinjaman Anda:
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-600 hover:border-emerald-400 cursor-pointer flex flex-col gap-1.5">
-                <span className="text-emerald-200 font-semibold">
+              <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1.5 ${ui.dashedBoxAccent}`}>
+                <span className={`font-semibold ${ui.headingText}`}>
                   Debtor Fingerprint (Cap Sidik Jari Debitur) *
                 </span>
-                <span className="text-[11px] text-emerald-100/75 leading-relaxed">
+                <span className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
                   Buat <strong>cap sidik jari</strong> di atas kertas putih kosong, lalu foto dengan jelas dan unggah di sini.
                 </span>
-                <span className="text-[11px] text-emerald-400 font-medium mt-auto pt-1">
+                <span className={`text-[11px] font-medium mt-auto pt-1 ${ui.sectionTitle}`}>
                   {form.debtorFingerprint
                     ? '✓ Foto Cap Sidik Jari terlampir'
                     : 'Pilih / ambil foto cap sidik jari'}
@@ -2549,14 +2884,14 @@ export default function LoanApplyPage() {
                 />
               </label>
 
-              <label className="p-3.5 rounded-xl bg-[#071510] border border-dashed border-emerald-600 hover:border-emerald-400 cursor-pointer flex flex-col gap-1.5">
-                <span className="text-emerald-200 font-semibold">
+              <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1.5 ${ui.dashedBoxAccent}`}>
+                <span className={`font-semibold ${ui.headingText}`}>
                   Debtor Signature (Tanda Tangan / Nama Lengkap Debitur) *
                 </span>
-                <span className="text-[11px] text-emerald-100/75 leading-relaxed">
+                <span className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
                   Tulis <strong>tanda tangan &amp; nama lengkap</strong> Anda di atas kertas putih kosong, lalu foto dengan jelas dan unggah di sini.
                 </span>
-                <span className="text-[11px] text-emerald-400 font-medium mt-auto pt-1">
+                <span className={`text-[11px] font-medium mt-auto pt-1 ${ui.sectionTitle}`}>
                   {form.debtorSignature
                     ? '✓ Foto Tanda Tangan / Nama terlampir'
                     : 'Pilih / ambil foto tanda tangan'}
@@ -2573,7 +2908,7 @@ export default function LoanApplyPage() {
 
           {/* Catatan Opsional */}
           <div>
-            <label className="block text-xs text-emerald-300 mb-1">
+            <label className={`block text-xs mb-1 ${ui.labelText}`}>
               Catatan Tambahan / Bukti Pendukung Lainnya (Opsional)
             </label>
             <input
@@ -2581,19 +2916,26 @@ export default function LoanApplyPage() {
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
               placeholder="Keterangan singkat kebutuhan pinjaman (opsional)..."
-              className="w-full px-3 py-2.5 rounded-lg bg-[#071510] border border-emerald-800 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
             />
           </div>
 
           <button
             type="submit"
-            disabled={submitting || !form.agreedAllClauses || isTenorInvalid}
+            disabled={
+              submitting ||
+              !form.agreedIdentityTruth ||
+              !form.agreedAllClauses ||
+              isTenorInvalid
+            }
             className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm transition-colors"
           >
             {submitting
               ? 'Mengirim Pengajuan...'
               : isTenorOverLimit
               ? 'Masukan Tenor realistis!'
+              : !form.agreedIdentityTruth
+              ? 'Centang Kebenaran Data Diri Terlebih Dahulu'
               : !form.agreedAllClauses
               ? 'Centang Persetujuan Pasal 1–5 Terlebih Dahulu'
               : 'Kirim Pengajuan Pinjaman'}
