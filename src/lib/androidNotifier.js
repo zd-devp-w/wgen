@@ -1,12 +1,33 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import packageJson from '../../package.json';
 
-// Ganti dengan versi APK kamu saat ini setiap kali mau build APK baru
-export const CURRENT_APP_VERSION = '1.0.1';
+// Otomatis mengambil versi langsung dari package.json (tidak perlu ubah manual lagi)
+export const CURRENT_APP_VERSION = packageJson.version;
 
 // Endpoint GitHub Releases API milikmu
 const GITHUB_RELEASES_API_URL =
   'https://api.github.com/repos/zd-devp-w/wgen/releases/latest';
+
+// URL Portal Download Resmi
+const WEB_PORTAL_URL = 'https://wgen-psi.vercel.app/';
+
+const DEFAULT_RELEASE_NOTES = {
+  id: 'Pembaruan sistem dan perbaikan bug terbaru telah tersedia.',
+  jp: '最新のシステムアップデートと不具合修正が利用可能です。',
+  en: 'Latest system updates and bug fixes are now available.',
+  ar: 'تتوفر الآن أحدث تحديثات النظام وإصلاحات الأخطاء.',
+  cn: '最新的系统更新和错误修复现已推出。'
+};
+
+function getSystemReleaseNote() {
+  const sysLang = (navigator.language || navigator.userLanguage || 'id').toLowerCase();
+  if (sysLang.startsWith('ja')) return DEFAULT_RELEASE_NOTES.jp;
+  if (sysLang.startsWith('en')) return DEFAULT_RELEASE_NOTES.en;
+  if (sysLang.startsWith('ar')) return DEFAULT_RELEASE_NOTES.ar;
+  if (sysLang.startsWith('zh') || sysLang.startsWith('cn')) return DEFAULT_RELEASE_NOTES.cn;
+  return DEFAULT_RELEASE_NOTES.id;
+}
 
 export async function initAndroidNotifications() {
   if (!Capacitor.isNativePlatform()) return false;
@@ -47,7 +68,6 @@ export async function sendAndroidLocalNotif({ id, title, body, route = 'debtmana
 
 // === CEK WAJIB UPDATE LANGSUNG DARI GITHUB RELEASES ===
 function isVersionOlder(current, latest) {
-  // Hapus huruf 'v' di depan jika tag GitHub memakai format v1.0.6
   const cleanCurrent = String(current).replace(/^v/i, '').trim();
   const cleanLatest = String(latest).replace(/^v/i, '').trim();
 
@@ -75,22 +95,12 @@ export async function checkForcedAppUpdate() {
     if (!res.ok) return null;
     const data = await res.json();
 
-    // GitHub Releases menyimpan nomor versi di field `tag_name` (misal "v1.0.6")
     const latestTag = data?.tag_name;
     if (latestTag && isVersionOlder(CURRENT_APP_VERSION, latestTag)) {
-      // Cari otomatis file .apk di dalam assets release; jika tidak ada, buka halaman release-nya
-      const apkAsset = Array.isArray(data.assets)
-        ? data.assets.find((asset) => String(asset.name || '').toLowerCase().endsWith('.apk'))
-        : null;
-
       return {
         latestVersion: String(latestTag).replace(/^v/i, ''),
-        downloadUrl:
-          apkAsset?.browser_download_url ||
-          data.html_url ||
-          'https://github.com/zd-devp-w/wgen/releases/latest',
-        releaseNotes:
-          data.body?.trim() || 'Pembaruan sistem dan perbaikan bug terbaru telah tersedia.',
+        downloadUrl: WEB_PORTAL_URL,
+        releaseNotes: data.body?.trim() || getSystemReleaseNote(),
         forceUpdate: true
       };
     }

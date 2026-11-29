@@ -650,8 +650,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-20 relative transition-colors duration-300 overflow-x-hidden select-none">
       <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-
-      {/* GLOBAL MANDATORY UPDATE MODAL (DARI GITHUB RELEASES) */}
+{/* GLOBAL MANDATORY UPDATE MODAL */}
       <AnimatePresence>
         {forcedUpdateInfo && (
           <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
@@ -676,20 +675,18 @@ export default function App() {
                 <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
                   {systemT.updateDesc}
                 </p>
-                {forcedUpdateInfo.releaseNotes && (
-                  <div className="mt-2 p-2.5 rounded-2xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60 text-[11px] text-gray-700 dark:text-gray-300 text-left max-h-24 overflow-y-auto">
-                    {forcedUpdateInfo.releaseNotes}
-                  </div>
-                )}
+                <div className="mt-2 p-2.5 rounded-2xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60 text-[11px] text-gray-700 dark:text-gray-300 text-left max-h-24 overflow-y-auto">
+                  {!forcedUpdateInfo.releaseNotes ||
+                  forcedUpdateInfo.releaseNotes.includes('Pembaruan sistem dan perbaikan bug')
+                    ? systemT.defaultReleaseNotes
+                    : forcedUpdateInfo.releaseNotes}
+                </div>
               </div>
 
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={() => {
-                  const targetUrl =
-                    forcedUpdateInfo.downloadUrl ||
-                    'https://github.com/zd-devp-w/wgen/releases/latest';
-                  // Paksa buka di browser eksternal Android (Chrome/System Browser)
+                  const targetUrl = 'https://wgen-psi.vercel.app/';
                   const link = document.createElement('a');
                   link.href = targetUrl;
                   link.target = '_blank';
@@ -706,7 +703,7 @@ export default function App() {
           </div>
         )}
       </AnimatePresence>
-      
+
       {/* GLOBAL CUSTOM MODAL (ALERT & CONFIRM) */}
       <AnimatePresence>
         {customDialog && (
