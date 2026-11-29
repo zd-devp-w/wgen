@@ -730,7 +730,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
               <TrendingDown className="w-3 h-3 shrink-0"/> {t.expense}
             </span>
             <span className="text-sm sm:text-base font-black text-rose-400 truncate">
-              {showBalance ? `-${sym} ${Math.round(totalExpense).toLocaleString()}` : '••••••••'}
+              {showBalance ? `-${sym} ${totalExpense.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
             </span>
           </div>
 
@@ -740,7 +740,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
               <TrendingUp className="w-3 h-3 shrink-0"/> {t.income}
             </span>
             <span className="text-sm sm:text-base font-black text-emerald-400 truncate">
-              {showBalance ? `+${sym} ${Math.round(totalIncome).toLocaleString()}` : '••••••••'}
+              {showBalance ? `+${sym} ${totalIncome.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
             </span>
           </div>
 
@@ -751,12 +751,11 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
           <div className="flex flex-col min-w-0">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">{t.balance}</span>
             <h3 className="text-sm sm:text-xl font-black tracking-tight text-amber-300 truncate">
-              {showBalance ? `${sym} ${Math.round(totalBalance).toLocaleString()}` : '••••••••'}
+              {showBalance ? `${sym} ${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
             </h3>
           </div>
         </div>
       </div>
-
       {/* KARTU RASIO ARUS KAS */}
       <div className={cardStyles}>
         <div className="flex justify-between items-center">
