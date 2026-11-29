@@ -957,14 +957,31 @@ export default function QrLoanHub({
         }
       }
 
+      // Buat Set dari semua application_id yang sudah ditandai [DROP_DELETED] di database
+      const dbDeletedAppIds = new Set(
+        allRows
+          .filter((a) => String(a.collateral_feedback || '').includes('[DROP_DELETED]'))
+          .map((a) => a.id)
+      );
+
       if (Array.isArray(dbDropRows)) {
         for (const item of dbDropRows) {
-          const key = item.application_id || item.id;
-          if (!key || deletedSet.has(key) || deletedSet.has(item.id)) continue;
+          const cleanAppId = item.application_id || String(item.id || '').replace(/^DROP-/, '');
+          const key = cleanAppId || item.id;
+          if (
+            !key ||
+            deletedSet.has(key) ||
+            deletedSet.has(item.id) ||
+            dbDeletedAppIds.has(cleanAppId) ||
+            String(item.drop_note || '').includes('[DROP_DELETED]')
+          ) {
+            continue;
+          }
           const existing = dropMap.get(key);
           dropMap.set(key, {
             ...existing,
             ...item,
+            application_id: cleanAppId,
             status:
               existing?.status === 'verified' || item.status === 'verified'
                 ? 'verified'
@@ -972,7 +989,6 @@ export default function QrLoanHub({
           });
         }
       }
-
       for (const app of allRows) {
         const fb = String(app.collateral_feedback || '');
         // Abaikan permanen jika sudah pernah ditandai dihapus
@@ -1294,31 +1310,49 @@ export default function QrLoanHub({
   const handleDeleteSingleDropProof = async (dropItem) => {
     if (!(await showConfirm(t.confirmDeleteSingleDrop))) return;
 
-    const targetAppId = dropItem.application_id;
+    const targetAppId = dropItem.application_id || String(dropItem.id || '').replace(/^DROP-/, '');
     const targetDropId = dropItem.id;
 
-    // 1. Catat ke blacklist lokal agar tidak direkonstruksi ulang dari polling
+    // 1. Catat semua variasi ID ke blacklist lokal
     const nextDeletedIds = Array.from(
-      new Set([...deletedDropIds, targetAppId, targetDropId].filter(Boolean))
+      new Set(
+        [
+          ...deletedDropIds,
+          targetAppId,
+          targetDropId,
+          targetAppId ? `DROP-${targetAppId}` : null
+        ].filter(Boolean)
+      )
     );
     setDeletedDropIds(nextDeletedIds);
     persistDeletedDropIds(nextDeletedIds);
 
-    // 2. Hapus dari state & cache lokal
+    // 2. Hapus langsung dari state UI & cache lokal
     setDropProofList((prev) => {
-      const updated = prev.filter(
-        (item) => item.id !== targetDropId && item.application_id !== targetAppId
-      );
+      const updated = prev.filter((item) => {
+        const itemAppId = item.application_id || String(item.id || '').replace(/^DROP-/, '');
+        return item.id !== targetDropId && itemAppId !== targetAppId;
+      });
       persistDropProofCache(updated);
       return updated;
     });
 
-    // 3. Tandai permanen [DROP_DELETED] di DB aplikasi agar tidak muncul lagi
+    // 3. Tandai permanen [DROP_DELETED] di database Turso (tabel applications & drop_proofs)
     if (targetAppId && typeof updateApplicationFeedback === 'function') {
-      updateApplicationFeedback({
+      const matchedApp = incomingApps.find((a) => a.id === targetAppId);
+      await updateApplicationFeedback({
         applicationId: targetAppId,
+        status: matchedApp?.status || 'approved',
         collateralFeedback: '[DROP_DELETED]'
-      }).catch(() => {});
+      }).catch((err) => console.warn('Gagal update feedback hapus drop:', err));
+    }
+
+    if (targetDropId && typeof verifyCollateralDropProof === 'function') {
+      await verifyCollateralDropProof(
+        targetDropId,
+        targetAppId,
+        '[DROP_DELETED]'
+      ).catch(() => {});
     }
 
     if (showToast) {
@@ -1330,9 +1364,14 @@ export default function QrLoanHub({
     if (dropProofList.length === 0) return;
     if (!(await showConfirm(t.confirmDeleteAllDrops))) return;
 
+    const itemsSnapshot = [...dropProofList];
     const allIdsToBlock = [];
-    for (const item of dropProofList) {
-      if (item.application_id) allIdsToBlock.push(item.application_id);
+
+    for (const item of itemsSnapshot) {
+      const appId = item.application_id || String(item.id || '').replace(/^DROP-/, '');
+      if (appId) {
+        allIdsToBlock.push(appId, `DROP-${appId}`);
+      }
       if (item.id) allIdsToBlock.push(item.id);
     }
 
@@ -1340,17 +1379,22 @@ export default function QrLoanHub({
     setDeletedDropIds(nextDeletedIds);
     persistDeletedDropIds(nextDeletedIds);
 
-    const itemsSnapshot = [...dropProofList];
     setDropProofList([]);
     persistDropProofCache([]);
     setMinimizedDropCards({});
 
     for (const item of itemsSnapshot) {
-      if (item.application_id && typeof updateApplicationFeedback === 'function') {
-        updateApplicationFeedback({
-          applicationId: item.application_id,
+      const appId = item.application_id || String(item.id || '').replace(/^DROP-/, '');
+      if (appId && typeof updateApplicationFeedback === 'function') {
+        const matchedApp = incomingApps.find((a) => a.id === appId);
+        await updateApplicationFeedback({
+          applicationId: appId,
+          status: matchedApp?.status || 'approved',
           collateralFeedback: '[DROP_DELETED]'
         }).catch(() => {});
+      }
+      if (item.id && typeof verifyCollateralDropProof === 'function') {
+        await verifyCollateralDropProof(item.id, appId, '[DROP_DELETED]').catch(() => {});
       }
     }
 
@@ -1358,7 +1402,6 @@ export default function QrLoanHub({
       showToast(t.deletedAllDropsToast, 'info');
     }
   };
-
   const toggleMinimizeDropCard = (cardKey) => {
     setMinimizedDropCards((prev) => ({
       ...prev,
