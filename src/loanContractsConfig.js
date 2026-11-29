@@ -70,7 +70,7 @@ export function buildDynamicContracts(currencyCode, rates) {
         '2. Tanggal pencairan dana dan tanggal jatuh tempo pelunasan akhir dihitung sesuai tenor yang disetujui.',
         '3. Toleransi pembayaran (Grace Period): 1 (satu) hari kalender setelah tanggal jatuh tempo.',
         '4. Denda keterlambatan mulai berlaku pada hari berikutnya (H+2) setelah masa toleransi berakhir.',
-        '5. Imbalan jasa / hadiah pinjaman yang disepakati (standar 12,5% atau hasil kesepakatan penawaran) merupakan kewajiban Pihak Kedua untuk dibayarkan kepada Pihak Pertama.'
+        '5. Imbalan jasa / hadiah pinjaman yang disepakati (standar 20% atau hasil kesepakatan penawaran) merupakan kewajiban Pihak Kedua untuk dibayarkan kepada Pihak Pertama.'
       ],
       pasal2Intro:
         'Denda dihitung berdasarkan pokok pinjaman awal, bukan berdasarkan sisa angsuran, dan tidak menggunakan sistem bunga majemuk.',
