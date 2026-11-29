@@ -16,6 +16,7 @@ import {
   Download
 } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import {
@@ -685,15 +686,13 @@ export default function App() {
 
               <motion.button
                 whileTap={{ scale: 0.95 }}
-                onClick={() => {
+                onClick={async () => {
                   const targetUrl = 'https://wgen-psi.vercel.app/';
-                  const link = document.createElement('a');
-                  link.href = targetUrl;
-                  link.target = '_blank';
-                  link.rel = 'noopener noreferrer';
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
+                  if (Capacitor.isNativePlatform()) {
+                    await Browser.open({ url: targetUrl });
+                  } else {
+                    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                  }
                 }}
                 className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
               >
