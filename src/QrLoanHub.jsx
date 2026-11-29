@@ -75,6 +75,8 @@ const QR_HUB_I18N = {
     btnDropProof: 'Bukti Drop Jaminan',
     btnHotline: 'Hotline',
     offBadge: 'Off',
+    toastFeatureOn: 'Fitur aktif',
+    toastFeatureOff: 'Fitur dimatikan',
     idNoticeTitle: 'Fitur Khusus Pengguna di Indonesia',
     idNoticeSub: 'QR Pengajuan, Kotak Masuk, Bukti Drop & Hotline',
     idNoticeBody1:
@@ -160,6 +162,8 @@ const QR_HUB_I18N = {
     btnDropProof: 'Collateral Drop Proofs',
     btnHotline: 'Hotline',
     offBadge: 'Off',
+    toastFeatureOn: 'Feature enabled',
+    toastFeatureOff: 'Feature disabled',
     idNoticeTitle: 'Indonesia Region Feature',
     idNoticeSub: 'Loan QR, Inbox, Collateral Drop Proofs & Hotline',
     idNoticeBody1:
@@ -174,6 +178,7 @@ const QR_HUB_I18N = {
     posterSectionTitle: 'QR Poster Text (Included When Downloading PNG):',
     posterTopLabel: 'QR Top Title:',
     posterBottomLabel: 'QR Bottom Note / Subtitle:',
+    posterLinkLabel: 'Manual Link Instruction Text (Included + URL):',
     paymentAccLabel: 'Destination Account / E-Wallet (Auto-Saved & Filled on Approval):',
     save: 'Save',
     copyLink: 'Copy Link',
@@ -244,6 +249,8 @@ const QR_HUB_I18N = {
     btnDropProof: '担保受渡証明',
     btnHotline: 'ホットライン',
     offBadge: 'オフ',
+    toastFeatureOn: '機能を有効にしました',
+    toastFeatureOff: '機能を無効にしました',
     idNoticeTitle: 'インドネシア地域専用機能',
     idNoticeSub: '申請用QR・受信トレイ・担保受渡証明・ホットライン',
     idNoticeBody1:
@@ -258,6 +265,7 @@ const QR_HUB_I18N = {
     posterSectionTitle: 'QRポスターテキスト（PNG保存時に印刷されます）:',
     posterTopLabel: 'QR上部タイトル:',
     posterBottomLabel: 'QR下部メモ・説明文:',
+    posterLinkLabel: '手動リンク案内文（URLと共に印刷されます）:',
     paymentAccLabel: '返済先口座 / Eウォレット（承認時に自動保存・入力）:',
     save: '保存',
     copyLink: 'リンクをコピー',
@@ -328,6 +336,8 @@ const QR_HUB_I18N = {
     btnDropProof: '抵押物交付凭证',
     btnHotline: '客服热线',
     offBadge: '关闭',
+    toastFeatureOn: '功能已启用',
+    toastFeatureOff: '功能已关闭',
     idNoticeTitle: '印度尼西亚地区专用功能',
     idNoticeSub: '申请二维码、收件箱、抵押物交付凭证与热线',
     idNoticeBody1:
@@ -342,6 +352,7 @@ const QR_HUB_I18N = {
     posterSectionTitle: '二维码海报文字（下载PNG时一并打印）:',
     posterTopLabel: '二维码顶部标题:',
     posterBottomLabel: '二维码底部备注/说明:',
+    posterLinkLabel: '手动输入链接提示文字（随网址一并打印）:',
     paymentAccLabel: '收款账户 / 电子钱包（审批通过时自动保存并填充）:',
     save: '保存',
     copyLink: '复制链接',
@@ -411,6 +422,8 @@ const QR_HUB_I18N = {
     btnDropProof: 'إثبات تسليم الضمان',
     btnHotline: 'الخط الساخن',
     offBadge: 'متوقف',
+    toastFeatureOn: 'تم تفعيل الميزة',
+    toastFeatureOff: 'تم إيقاف الميزة',
     idNoticeTitle: 'ميزة مخصصة للمستخدمين في إندونيسيا',
     idNoticeSub: 'رمز QR، صندوق الوارد، إثبات الضمان والخط الساخن',
     idNoticeBody1:
@@ -425,6 +438,7 @@ const QR_HUB_I18N = {
     posterSectionTitle: 'نص ملصق QR (يُطبع تلقائياً عند تنزيل PNG):',
     posterTopLabel: 'العنوان العلوي لرمز QR:',
     posterBottomLabel: 'الملاحظة السفلية لرمز QR:',
+    posterLinkLabel: 'نص تعليمات الرابط اليدوي (يُطبع مع الرابط):',
     paymentAccLabel: 'حساب / محفظة السداد (يُحفظ ويُملأ تلقائياً عند الموافقة):',
     save: 'حفظ',
     copyLink: 'نسخ الرابط',
@@ -490,7 +504,6 @@ const QR_HUB_I18N = {
     openWaAcc: 'فتح واتساب وإرسال الموافقة'
   }
 };
-
 export default function QrLoanHub({
   isDarkMode = true,
   lang,
@@ -1186,9 +1199,8 @@ export default function QrLoanHub({
     }
 
     if (showToast) {
-      showToast('Fitur QR Pengajuan, Inbox, Bukti Drop & Hotline (Indonesia) diaktifkan.', 'success');
+      showToast(t.toastFeatureOn, 'success');
     }
-
     const nextAction = pendingActionAfterConsent;
     setPendingActionAfterConsent(null);
     if (nextAction) {
@@ -1212,7 +1224,7 @@ export default function QrLoanHub({
       }
 
       if (showToast) {
-        showToast('Fitur QR Pengajuan, Inbox, Bukti Drop & Hotline telah dinonaktifkan.', 'info');
+        showToast(t.toastFeatureOff, 'info');
       }
     } else {
       localStorage.setItem('wgen_qr_id_notice_accepted', 'true');
@@ -1229,8 +1241,8 @@ export default function QrLoanHub({
         }).catch(() => {});
       }
 
-      if (showToast) {
-        showToast('Fitur QR Pengajuan, Inbox, Bukti Drop & Hotline kembali aktif.', 'success');
+     if (showToast) {
+        showToast(t.toastFeatureOn, 'success');
       }
     }
   };
