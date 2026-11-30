@@ -283,6 +283,20 @@ export default function App() {
 
   // --- STATE WAJIB UPDATE DARI GITHUB RELEASES ---
   const [forcedUpdateInfo, setForcedUpdateInfo] = useState(null);
+  const openExternalChrome = () => {
+    const targetUrl = 'https://wgen-psi.vercel.app/';
+    const isAndroid = /android/i.test(navigator.userAgent);
+
+    if (isAndroid) {
+      // Paksa Android langsung melempar ke aplikasi Google Chrome eksternal
+      window.location.href =
+        'intent://wgen-psi.vercel.app/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' +
+        encodeURIComponent(targetUrl) +
+        ';end';
+    } else {
+      window.open(targetUrl, '_system');
+    }
+  };
 
   useEffect(() => {
     const originalAlert = window.alert;
@@ -315,13 +329,13 @@ export default function App() {
     // 1. Minta izin notifikasi Android (Android 13+ POST_NOTIFICATIONS)
     initAndroidNotifications();
 
-    // 2. Cek apakah ada rilis terbaru di GitHub (zd-devp-w/wgen)
+   // 2. Cek apakah ada rilis terbaru di GitHub (zd-devp-w/wgen)
     checkForcedAppUpdate().then((updateData) => {
       if (updateData) {
         setForcedUpdateInfo(updateData);
+        openExternalChrome(); // Langsung otomatis loncat ke Chrome!
       }
     });
-
     // 3. Saat user mengetuk notifikasi Pengajuan Masuk / Bukti Drop di bar Android,
     //    langsung buka halaman Transaksi -> Hutang / Piutang (DebtManager)
     let notifListener;
@@ -457,6 +471,7 @@ export default function App() {
           checkForcedAppUpdate().then((updateData) => {
             if (isMounted && updateData) {
               setForcedUpdateInfo(updateData);
+              openExternalChrome();
             }
           });
         }
@@ -684,15 +699,13 @@ export default function App() {
                 </div>
               </div>
 
-              <motion.a
-             whileTap={{ scale: 0.95 }}
-             href="https://wgen-psi.vercel.app/"
-             target="_blank"
-             rel="noopener noreferrer"
-             className={`block w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
-           >
-             {systemT.updateBtn}
-           </motion.a>
+              <motion.button
+                whileTap={{ scale: 0.95 }}
+                onClick={openExternalChrome}
+                className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
+              >
+                {systemT.updateBtn}
+              </motion.button> 
             </motion.div>
           </div>
         )}
