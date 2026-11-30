@@ -285,19 +285,13 @@ export default function App() {
   const [forcedUpdateInfo, setForcedUpdateInfo] = useState(null);
   const openExternalChrome = () => {
     const targetUrl = 'https://wgen-psi.vercel.app/';
-    const isAndroid = /android/i.test(navigator.userAgent);
 
-    if (isAndroid) {
-      // Paksa Android langsung melempar ke aplikasi Google Chrome eksternal
-      window.location.href =
-        'intent://wgen-psi.vercel.app/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' +
-        encodeURIComponent(targetUrl) +
-        ';end';
+    if (window.AndroidNative && typeof window.AndroidNative.openUrl === 'function') {
+      window.AndroidNative.openUrl(targetUrl);
     } else {
-      window.open(targetUrl, '_system');
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
   };
-
   useEffect(() => {
     const originalAlert = window.alert;
 

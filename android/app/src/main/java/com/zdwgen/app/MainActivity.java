@@ -65,6 +65,23 @@ public class MainActivity extends BridgeActivity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         // =========================================================================
 
+        // 0. JEMBATAN BUKA GOOGLE CHROME EKSTERNAL (AUTO UPDATE / LINK LUAR)
+        webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void openUrl(String url) {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                intent.setPackage("com.android.chrome");
+                try {
+                    startActivity(intent);
+                } catch (Exception e) {
+                    // Fallback kalau Chrome tidak terpasang (pakai browser default HP)
+                    intent.setPackage(null);
+                    startActivity(intent);
+                }
+            }
+        }, "AndroidNative");
+
         // 1. JEMBATAN DOWNLOAD LANGSUNG KE JAVASCRIPT (SUB-FOLDER WGen Note)
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface
