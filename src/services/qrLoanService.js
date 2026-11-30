@@ -9,8 +9,15 @@ function generateRandomToken(prefix = 'WGN') {
   return `${prefix}-${code}`;
 }
 
+// Format Kode Unik tepat 17 karakter: "APP-12345670-ASWas2"
 function generateAppId() {
-  return `APP-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+  const digits = Math.floor(10000000 + Math.random() * 90000000).toString(); // 8 digit
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `APP-${digits}-${suffix}`; // Total: 4 + 8 + 1 + 6 = 17 karakter
 }
 
 // 0a. Migrasi aman: Pastikan kolom tambahan & kolom Hotline tersedia di tabel lender_qr_links
@@ -35,7 +42,7 @@ export async function ensureQrLinkExtraColumns() {
   qrColumnsEnsured = true;
 }
 
-// 0b. Migrasi aman: Pastikan seluruh kolom tambahan tersedia di tabel loan_applications
+// 0b. Migrasi aman: Pastikan seluruh kolom tambahan & tabel arsip tiket terhapus tersedia di Turso
 let columnsEnsured = false;
 export async function ensureApplicationExtraColumns() {
   if (columnsEnsured) return;
@@ -64,6 +71,15 @@ export async function ensureApplicationExtraColumns() {
       // Abaikan jika kolom sudah ada di database
     }
   }
+
+  // Tabel ringan hanya mencatat ID tiket yang sudah selesai & dihapus permanen (tanpa data pribadi)
+  await turso.execute(`
+    CREATE TABLE IF NOT EXISTS deleted_loan_tickets (
+      id TEXT PRIMARY KEY,
+      deleted_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   columnsEnsured = true;
 }
 
@@ -141,7 +157,7 @@ export async function getOrCreateLenderQrLink({
   return created.rows[0];
 }
 
-// 2. Update pengaturan QR Link (nama default, mata uang, mode mikro, rekening tujuan, Hotline, status aktif)
+// 2. Update pengaturan QR Link
 export async function updateLenderQrSettings(
   token,
   {
@@ -224,7 +240,7 @@ export async function updateLenderQrSettings(
   }
 }
 
-// 3. Buat ulang token baru (mewarisi rekening tujuan & pengaturan Hotline sebelumnya)
+// 3. Buat ulang token baru
 export async function regenerateLenderQrLink({
   lenderUid,
   lenderName = '',
@@ -300,7 +316,7 @@ export async function regenerateLenderQrLink({
   return created.rows[0];
 }
 
-// 4. Validasi token saat calon peminjam membuka link /apply?token=... (otomatis membawa data Hotline)
+// 4. Validasi token saat calon peminjam membuka link /apply?token=...
 export async function getQrLinkByToken(token) {
   if (!token) return null;
   await ensureQrLinkExtraColumns();
@@ -324,7 +340,7 @@ export async function submitLoanApplication(payload) {
     throw new Error('Link pengajuan tidak valid atau sudah dinonaktifkan oleh pemberi pinjaman.');
   }
 
-  const id = generateAppId();
+  const id = generateAppId(); // 17 karakter: APP-12345670-ASWas2
   const nowIso = new Date().toISOString();
   const isWithCollateral =
     payload.contractType === 'secured_collateral' || Boolean(payload.hasCollateral);
@@ -395,7 +411,7 @@ export async function submitLoanApplication(payload) {
   };
 }
 
-// Helper internal: lengkapi payment_destination, hotline_*, & alias field tanda tangan/sidik jari
+// Helper internal
 async function hydrateApplicationRecord(row) {
   if (!row) return null;
 
@@ -466,7 +482,7 @@ export async function getIncomingApplications(lenderUid, statusFilter = 'pending
   return Promise.all(res.rows.map((r) => hydrateApplicationRecord(r)));
 }
 
-// 7. Ubah status pengajuan sederhana ('approved' atau 'rejected')
+// 7. Ubah status pengajuan sederhana
 export async function updateApplicationStatus(applicationId, status) {
   await ensureApplicationExtraColumns();
   const nowIso = new Date().toISOString();
@@ -476,19 +492,38 @@ export async function updateApplicationStatus(applicationId, status) {
   });
 }
 
-// 8. Ambil status pengajuan berdasarkan ID Tiket (untuk halaman publik ?ticket=...)
+// 8. Ambil status pengajuan berdasarkan ID Tiket (mendukung deteksi tiket yang sudah selesai & dihapus)
 export async function getLoanApplicationById(applicationId) {
   if (!applicationId) return null;
   await ensureApplicationExtraColumns();
+  const cleanId = applicationId.trim();
+
   const res = await turso.execute({
     sql: `SELECT * FROM loan_applications WHERE id = ? LIMIT 1`,
-    args: [applicationId.trim()]
+    args: [cleanId]
   });
   const row = res.rows?.[0] || null;
-  return hydrateApplicationRecord(row);
+  if (row) {
+    return hydrateApplicationRecord(row);
+  }
+
+  // Cek apakah tiket ini pernah ada dan sudah dihapus permanen setelah transaksi selesai
+  const delRes = await turso.execute({
+    sql: `SELECT id, deleted_at FROM deleted_loan_tickets WHERE id = ? LIMIT 1`,
+    args: [cleanId]
+  });
+  if (delRes.rows.length > 0) {
+    return {
+      id: delRes.rows[0].id,
+      status: 'deleted_settled',
+      deleted_at: delRes.rows[0].deleted_at
+    };
+  }
+
+  return null;
 }
 
-// 9. Sistem Lelang, Persetujuan Tenor & Upgrade Multi-Opsi
+// 9. Sistem Lelang, Persetujuan Tenor, Upgrade Multi-Opsi & Pengajuan Pengambilan Jaminan
 export async function resubmitLoanCounterOffer(
   applicationId,
   newRewardPercent,
@@ -496,7 +531,9 @@ export async function resubmitLoanCounterOffer(
 ) {
   await ensureApplicationExtraColumns();
   const existing = await getLoanApplicationById(applicationId);
-  if (!existing) throw new Error('Tiket pengajuan tidak ditemukan.');
+  if (!existing || existing.status === 'deleted_settled') {
+    throw new Error('Tiket pengajuan tidak ditemukan.');
+  }
 
   const nowIso = new Date().toISOString();
   const auctionType = extraPayload.auctionType || 'reward_percent';
@@ -504,6 +541,25 @@ export async function resubmitLoanCounterOffer(
     newRewardPercent !== undefined && newRewardPercent !== null && newRewardPercent !== ''
       ? Number(newRewardPercent)
       : Number(existing.reward_percent ?? 12.5);
+
+  // Debitur mengajukan permintaan pengambilan jaminan setelah pinjaman lunas
+  if (auctionType === 'request_collateral_pickup') {
+    const pickupDate = (extraPayload.pickupDate || '').trim();
+    const pickupNote = (extraPayload.pickupNote || '').trim();
+    const infoMsg = `[PERMINTAAN PENGAMBILAN JAMINAN DIAJUKAN DEBITUR]\nJadwal Pengambilan: ${
+      pickupDate || '-'
+    }${pickupNote ? `\nCatatan Debitur: ${pickupNote}` : ''}`;
+
+    await turso.execute({
+      sql: `UPDATE loan_applications
+            SET status = 'collateral_pickup_requested',
+                collateral_feedback = ?,
+                updated_at = ?
+            WHERE id = ?`,
+      args: [infoMsg, nowIso, applicationId]
+    });
+    return { status: 'collateral_pickup_requested' };
+  }
 
   if (auctionType === 'accept_tenor_offer') {
     const agreedTenor = Math.max(
@@ -691,7 +747,7 @@ export async function resubmitLoanCounterOffer(
   });
 }
 
-// 10. Kreditur memberi feedback jaminan, lelang pokok, tenor final, atau menolak dengan alasan lelang imbalan jasa
+// 10. Kreditur memberi feedback
 export async function updateApplicationFeedback({
   applicationId,
   status,
@@ -733,14 +789,14 @@ export async function updateApplicationFeedback({
   });
 }
 
-// 11. Peminjam melapor sudah transfer cicilan di halaman tiket (tersimpan ke Turso)
+// 11. Peminjam melapor sudah transfer cicilan
 export async function submitInstallmentPaymentReport(
   applicationId,
   { installmentNumber, amount, transferMethod, notes = '', proofImage = '' }
 ) {
   await ensureApplicationExtraColumns();
   const app = await getLoanApplicationById(applicationId);
-  if (!app) throw new Error('Tiket pengajuan tidak ditemukan.');
+  if (!app || app.status === 'deleted_settled') throw new Error('Tiket pengajuan tidak ditemukan.');
 
   const lockedMethod = (app.payment_destination || transferMethod || '').trim();
 
@@ -784,7 +840,7 @@ export async function submitInstallmentPaymentReport(
   return updatedHistory;
 }
 
-// 12. Kreditur mengonfirmasi cicilan masuk (menambah paid_amount & paid_installments di Turso)
+// 12. Kreditur mengonfirmasi cicilan masuk
 export async function recordVerifiedInstallmentPayment({
   applicationId,
   amountReceived,
@@ -793,7 +849,7 @@ export async function recordVerifiedInstallmentPayment({
 }) {
   await ensureApplicationExtraColumns();
   const app = await getLoanApplicationById(applicationId);
-  if (!app) throw new Error('Tiket pengajuan tidak ditemukan.');
+  if (!app || app.status === 'deleted_settled') throw new Error('Tiket pengajuan tidak ditemukan.');
 
   const principal = Number(app.requested_amount || 0);
   const rewardPct = Number(app.reward_percent ?? 12.5);
@@ -870,7 +926,7 @@ export async function recordVerifiedInstallmentPayment({
   };
 }
 
-// 13. Sinkronisasi langsung total terbayar dari catatan hutang-piutang aplikasi utama ke tiket
+// 13. Sinkronisasi langsung total terbayar
 export async function syncInstallmentStatusFromLoan({
   applicationId,
   totalPaidAmount,
@@ -889,7 +945,7 @@ export async function syncInstallmentStatusFromLoan({
   });
 }
 
-// 14. Simpan bukti pengiriman / drop jaminan dari debitur ke tabel khusus collateral_drop_proofs
+// 14. Simpan bukti pengiriman / drop jaminan dari debitur
 export async function submitCollateralDropProof({
   applicationId,
   lenderUid,
@@ -942,7 +998,7 @@ export async function submitCollateralDropProof({
   return { id, status: 'pending' };
 }
 
-// 15. Ambil semua daftar bukti drop jaminan milik lender untuk tombol "Bukti Drop Jaminan"
+// 15. Ambil semua daftar bukti drop jaminan milik lender
 export async function getCollateralDropProofs(lenderUid) {
   if (!lenderUid) return [];
   await ensureCollateralDropTable();
@@ -981,4 +1037,70 @@ export async function verifyCollateralDropProof(proofId, applicationId, customNo
       args: [`[✓ BARANG JAMINAN DITERIMA] ${noteText}`, nowIso, applicationId]
     });
   }
+}
+
+// 17. Hapus data pinjaman lunas dari apps kreditur (Dengan Peringatan & Alur Pengambilan Jaminan untuk Kontrak 3)
+export async function deleteSettledLoanApplication(
+  applicationId,
+  { forceDeleteAfterPickup = false, pickupInstruction = '' } = {}
+) {
+  await ensureApplicationExtraColumns();
+  await ensureCollateralDropTable();
+
+  const app = await getLoanApplicationById(applicationId);
+  if (!app || app.status === 'deleted_settled') {
+    return { action: 'already_deleted' };
+  }
+
+  const hasCollateral =
+    app.contract_type === 'secured_collateral' ||
+    Number(app.has_collateral) === 1 ||
+    Boolean(app.collateral_desc);
+
+  // KONTRAK 3 (ADA JAMINAN): Jika belum dipaksa hapus setelah serah terima, kirim peringatan & buka menu klaim jaminan di debitur
+  if (hasCollateral && !forceDeleteAfterPickup) {
+    const nowIso = new Date().toISOString();
+    const defaultNotice =
+      pickupInstruction.trim() ||
+      'Pinjaman Anda telah dinyatakan LUNAS. Silakan isi Form Pengambilan Jaminan di halaman ini menggunakan No. Pengajuan Anda untuk menjadwalkan serah terima pengembalian barang jaminan.';
+
+    await turso.execute({
+      sql: `UPDATE loan_applications
+            SET status = 'collateral_pickup_notice',
+                collateral_feedback = ?,
+                updated_at = ?
+            WHERE id = ?`,
+      args: [defaultNotice, nowIso, applicationId]
+    });
+
+    return {
+      action: 'collateral_warning_sent',
+      warningMessage:
+        'PERINGATAN KONTRAK 3 (DENGAN JAMINAN): Data belum dihapus permanen karena barang jaminan belum diambil debitur. Notifikasi informasi pengambilan jaminan telah dikirim ke halaman cek status debitur.',
+      collateralDesc: app.collateral_desc || ''
+    };
+  }
+
+  // TANPA JAMINAN (KONTRAK 1 & 2) ATAU JAMINAN SUDAH DIAMBIL DEBITUR:
+  // Catat ID tiket ke deleted_loan_tickets & hapus seluruh data diri dari loan_applications dan collateral_drop_proofs
+  const nowIso = new Date().toISOString();
+  await turso.execute({
+    sql: `INSERT OR REPLACE INTO deleted_loan_tickets (id, deleted_at) VALUES (?, ?)`,
+    args: [applicationId, nowIso]
+  });
+
+  await turso.execute({
+    sql: `DELETE FROM collateral_drop_proofs WHERE application_id = ?`,
+    args: [applicationId]
+  });
+
+  await turso.execute({
+    sql: `DELETE FROM loan_applications WHERE id = ?`,
+    args: [applicationId]
+  });
+
+  return {
+    action: 'deleted_permanently',
+    message: 'Data diri dan dokumen pengajuan berhasil dihapus permanen.'
+  };
 }

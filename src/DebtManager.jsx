@@ -3913,6 +3913,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     const matchesSearch = d.name.toLowerCase().includes(q) ||
                           (d.lenderName && d.lenderName.toLowerCase().includes(q)) ||
                           (d.debtorAddress && d.debtorAddress.toLowerCase().includes(q)) ||
+                          (d.qrApplicationId && String(d.qrApplicationId).toLowerCase().includes(q)) ||
                           d.type.toLowerCase().includes(q);
     return matchesCategory && matchesSearch;
   });
@@ -4072,6 +4073,12 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
                           {debt.category}
                         </span>
 
+                        {debt.qrApplicationId && (
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-sky-950/90 text-sky-300 border border-sky-700">
+                            No. {debt.qrApplicationId}
+                          </span>
+                        )}
+
                         {lateInfo.isLate && (
                           <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-950/90 text-rose-300 border border-rose-700 flex items-center gap-1 max-w-full">
                             <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
@@ -4080,7 +4087,6 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
                             </span>
                           </span>
                         )}
-
                         <button
                           type="button"
                           onClick={() => toggleMinimize(debt.id)}

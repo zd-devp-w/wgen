@@ -14,7 +14,8 @@ import {
   PhoneCall,
   Trash2,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Gavel
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { auth } from './lib/firebase';
@@ -29,7 +30,8 @@ import {
   updateApplicationFeedback,
   recordVerifiedInstallmentPayment,
   getCollateralDropProofs,
-  verifyCollateralDropProof
+  verifyCollateralDropProof,
+  deleteSettledLoanApplication
 } from './services/qrLoanService';
 import { showConfirm } from './lib/dialog';
 import { Capacitor } from '@capacitor/core';
@@ -110,6 +112,25 @@ const QR_HUB_I18N = {
     loadingApps: 'Memuat data pengajuan masuk...',
     noPendingApps: 'Belum ada pengajuan baru yang menunggu persetujuan.',
     checkAgain: 'Cek Ulang Sekarang',
+    pickupRequestedBadge: '📦 Debitur Mengajukan Jadwal Ambil Jaminan',
+    pickupWaitingBadge: '⚠️ Menunggu Pengambilan Jaminan oleh Debitur',
+    confirmCollateralReturnedBtn: '✓ Jaminan Diambil — Hapus Data',
+    confirmReturnDeletePrompt:
+      'Pastikan barang jaminan sudah diserahkan kembali ke debitur. Lanjutkan hapus permanen seluruh data diri debitur?',
+    collateralReturnedDeletedToast:
+      '✓ Serah terima jaminan selesai & seluruh data diri debitur telah dihapus permanen.',
+    // Tombol & Tab Terpadu Lelang
+    btnAuctionMain: 'Fitur Lelang & Opsi',
+    btnReviewApprove: 'Review & Setujui',
+    btnDeleteData: 'Hapus Data',
+    auctionModalTitle: 'Fitur Lelang & Tindak Lanjut Pengajuan',
+    tabAuctionReward: 'Lelang Jasa',
+    tabAuctionPrincipal: 'Lelang Pokok',
+    tabTenorApproval: 'Persetujuan Tenor',
+    tabCollateralDrop: 'Jaminan & Drop',
+    tabUpgradeCollateral: 'Upgrade Jaminan',
+    tabWaAcc: 'WA Info ACC',
+    tabReject: 'Tolak',
     dropModalTitle: 'Bukti Pengiriman / Drop Jaminan',
     deleteAllDrops: 'Hapus Semua',
     confirmDeleteAllDrops: 'Hapus semua daftar bukti drop jaminan yang tersimpan?',
@@ -197,6 +218,24 @@ const QR_HUB_I18N = {
     loadingApps: 'Loading incoming applications...',
     noPendingApps: 'No new applications waiting for approval.',
     checkAgain: 'Check Again Now',
+    pickupRequestedBadge: '📦 Borrower Requested Collateral Pickup Schedule',
+    pickupWaitingBadge: '⚠️ Awaiting Collateral Pickup by Borrower',
+    confirmCollateralReturnedBtn: '✓ Collateral Picked Up — Delete Data',
+    confirmReturnDeletePrompt:
+      'Ensure the collateral item has been returned to the borrower. Proceed to permanently delete all borrower personal data?',
+    collateralReturnedDeletedToast:
+      '✓ Collateral handover completed & borrower personal data permanently deleted.',
+    btnAuctionMain: 'Auction & Options',
+    btnReviewApprove: 'Review & Approve',
+    btnDeleteData: 'Delete Data',
+    auctionModalTitle: 'Auction & Application Follow-Up',
+    tabAuctionReward: 'Fee Auction',
+    tabAuctionPrincipal: 'Principal Auction',
+    tabTenorApproval: 'Tenor Approval',
+    tabCollateralDrop: 'Collateral & Drop',
+    tabUpgradeCollateral: 'Upgrade Collateral',
+    tabWaAcc: 'WA Approval Info',
+    tabReject: 'Reject',
     dropModalTitle: 'Collateral Delivery / Drop Proofs',
     deleteAllDrops: 'Delete All',
     confirmDeleteAllDrops: 'Delete all saved collateral drop proof records?',
@@ -284,6 +323,24 @@ const QR_HUB_I18N = {
     loadingApps: '受信申請を読み込み中...',
     noPendingApps: '承認待ちの新規申請はありません。',
     checkAgain: '今すぐ再確認',
+    pickupRequestedBadge: '📦 借主が担保の返却・受取日程を申請しました',
+    pickupWaitingBadge: '⚠️ 借主による担保の受取待ち',
+    confirmCollateralReturnedBtn: '✓ 担保返却完了 — データを削除',
+    confirmReturnDeletePrompt:
+      '担保品が借主に返却されたことを確認してください。借主の個人データを完全に削除しますか？',
+    collateralReturnedDeletedToast:
+      '✓ 担保の返却が完了し、借主の個人データを完全に削除しました。',
+    btnAuctionMain: 'オークション・操作',
+    btnReviewApprove: '確認して承認',
+    btnDeleteData: 'データ削除',
+    auctionModalTitle: 'オークション条件交渉・申請対応',
+    tabAuctionReward: '手数料交渉',
+    tabAuctionPrincipal: '元本交渉',
+    tabTenorApproval: '期間確定',
+    tabCollateralDrop: '担保・引渡案内',
+    tabUpgradeCollateral: '担保付へ変更依頼',
+    tabWaAcc: 'WA承認通知',
+    tabReject: '却下',
     dropModalTitle: '担保引渡し・受領証明',
     deleteAllDrops: 'すべて削除',
     confirmDeleteAllDrops: '保存されている担保受渡証明をすべて削除しますか？',
@@ -371,6 +428,24 @@ const QR_HUB_I18N = {
     loadingApps: '正在加载收到的申请...',
     noPendingApps: '暂无等待审批的新申请。',
     checkAgain: '立即重新检查',
+    pickupRequestedBadge: '📦 借款人已申请取回抵押物时间',
+    pickupWaitingBadge: '⚠️ 等待借款人取回抵押物',
+    confirmCollateralReturnedBtn: '✓ 抵押物已取回 — 删除数据',
+    confirmReturnDeletePrompt:
+      '请确认抵押物已归还给借款人。是否继续永久删除借款人的所有个人数据？',
+    collateralReturnedDeletedToast:
+      '✓ 抵押物交接完成，借款人个人数据已永久删除。',
+    btnAuctionMain: '竞价与操作选项',
+    btnReviewApprove: '审核并批准',
+    btnDeleteData: '删除数据',
+    auctionModalTitle: '竞价协商与申请处理',
+    tabAuctionReward: '服务费竞价',
+    tabAuctionPrincipal: '本金竞价',
+    tabTenorApproval: '期限审批',
+    tabCollateralDrop: '抵押物与交付',
+    tabUpgradeCollateral: '要求升级抵押',
+    tabWaAcc: 'WA 审批通知',
+    tabReject: '拒绝',
     dropModalTitle: '抵押物交付 / 交接凭证',
     deleteAllDrops: '全部删除',
     confirmDeleteAllDrops: '确定要删除所有已保存的抵押物交付凭证吗？',
@@ -457,6 +532,24 @@ const QR_HUB_I18N = {
     loadingApps: 'جاري تحميل الطلبات الواردة...',
     noPendingApps: 'لا توجد طلبات جديدة بانتظار الموافقة.',
     checkAgain: 'إعادة الفحص الآن',
+    pickupRequestedBadge: '📦 طلب المقترض موعداً لاستلام الضمان',
+    pickupWaitingBadge: '⚠️ بانتظار استلام الضمان من قبل المقترض',
+    confirmCollateralReturnedBtn: '✓ تم استلام الضمان — حذف البيانات',
+    confirmReturnDeletePrompt:
+      'تأكد من إعادة عنصر الضمان إلى المقترض. هل تريد المتابعة لحذف جميع البيانات الشخصية للمقترض نهائياً؟',
+    collateralReturnedDeletedToast:
+      '✓ اكتمل تسليم الضمان وتم حذف البيانات الشخصية للمقترض نهائياً.',
+    btnAuctionMain: 'المزايدة والخيارات',
+    btnReviewApprove: 'مراجعة وموافقة',
+    btnDeleteData: 'حذف البيانات',
+    auctionModalTitle: 'نظام المزايدة ومتابعة الطلب',
+    tabAuctionReward: 'مزايدة الرسوم',
+    tabAuctionPrincipal: 'مزايدة أصل القرض',
+    tabTenorApproval: 'اعتماد المدة',
+    tabCollateralDrop: 'الضمان والتسليم',
+    tabUpgradeCollateral: 'طلب ترقية الضمان',
+    tabWaAcc: 'إشعار الموافقة WA',
+    tabReject: 'رفض',
     dropModalTitle: 'إثباتات تسليم / إيداع الضمان',
     deleteAllDrops: 'حذف الكل',
     confirmDeleteAllDrops: 'هل تريد حذف جميع إثباتات تسليم الضمان المحفوظة؟',
@@ -504,6 +597,7 @@ const QR_HUB_I18N = {
     openWaAcc: 'فتح واتساب وإرسال الموافقة'
   }
 };
+
 export default function QrLoanHub({
   isDarkMode = true,
   lang,
@@ -661,7 +755,7 @@ export default function QrLoanHub({
   const [showTransferNotifModal, setShowTransferNotifModal] = useState(false);
   const [verifyingReportId, setVerifyingReportId] = useState(null);
 
-  // === STATE TEMPLATE WA & MODAL AKSI ===
+  // === STATE TEMPLATE WA & MODAL AKSI TERPADU (LELANG & TINDAK LANJUT) ===
   const [waTemplates, setWaTemplates] = useState(() => {
     try {
       const saved = localStorage.getItem('wgen_wa_loan_templates');
@@ -680,7 +774,7 @@ export default function QrLoanHub({
 
   const [actionModal, setActionModal] = useState({
     open: false,
-    type: 'collateral_drop',
+    type: 'counter_offer',
     app: null,
     offeredPrincipal: '',
     offeredTenor: '1',
@@ -873,7 +967,6 @@ export default function QrLoanHub({
       '';
     if (!uid) return;
 
-    // Jika sedang background polling (bukan klik manual), skip jika masih ada request berjalan
     if (isFetchingAppsRef.current && !showSpinner) return;
 
     isFetchingAppsRef.current = true;
@@ -957,7 +1050,6 @@ export default function QrLoanHub({
         }
       }
 
-      // Buat Set dari semua application_id yang sudah ditandai [DROP_DELETED] di database
       const dbDeletedAppIds = new Set(
         allRows
           .filter((a) => String(a.collateral_feedback || '').includes('[DROP_DELETED]'))
@@ -989,9 +1081,9 @@ export default function QrLoanHub({
           });
         }
       }
+
       for (const app of allRows) {
         const fb = String(app.collateral_feedback || '');
-        // Abaikan permanen jika sudah pernah ditandai dihapus
         if (
           deletedSet.has(app.id) ||
           deletedSet.has(`DROP-${app.id}`) ||
@@ -1257,7 +1349,7 @@ export default function QrLoanHub({
         }).catch(() => {});
       }
 
-     if (showToast) {
+      if (showToast) {
         showToast(t.toastFeatureOn, 'success');
       }
     }
@@ -1313,7 +1405,6 @@ export default function QrLoanHub({
     const targetAppId = dropItem.application_id || String(dropItem.id || '').replace(/^DROP-/, '');
     const targetDropId = dropItem.id;
 
-    // 1. Catat semua variasi ID ke blacklist lokal
     const nextDeletedIds = Array.from(
       new Set(
         [
@@ -1327,7 +1418,6 @@ export default function QrLoanHub({
     setDeletedDropIds(nextDeletedIds);
     persistDeletedDropIds(nextDeletedIds);
 
-    // 2. Hapus langsung dari state UI & cache lokal
     setDropProofList((prev) => {
       const updated = prev.filter((item) => {
         const itemAppId = item.application_id || String(item.id || '').replace(/^DROP-/, '');
@@ -1337,7 +1427,6 @@ export default function QrLoanHub({
       return updated;
     });
 
-    // 3. Tandai permanen [DROP_DELETED] di database Turso (tabel applications & drop_proofs)
     if (targetAppId && typeof updateApplicationFeedback === 'function') {
       const matchedApp = incomingApps.find((a) => a.id === targetAppId);
       await updateApplicationFeedback({
@@ -1402,6 +1491,7 @@ export default function QrLoanHub({
       showToast(t.deletedAllDropsToast, 'info');
     }
   };
+
   const toggleMinimizeDropCard = (cardKey) => {
     setMinimizedDropCards((prev) => ({
       ...prev,
@@ -1430,7 +1520,6 @@ export default function QrLoanHub({
       console.warn('Fallback download web karena plugin native:', err);
     }
 
-    // Fallback untuk Web / PWA
     const link = document.createElement('a');
     link.download = fileName;
     link.href = dataUrl;
@@ -1656,7 +1745,6 @@ export default function QrLoanHub({
       textY += 30;
     }
 
-    // === BAGIAN INSTRUKSI KETIK LINK MANUAL + URL ===
     if (qrPosterLinkText && qrPosterLinkText.trim() !== '') {
       textY += 18;
       ctx.fillStyle = '#fbbf24';
@@ -1715,7 +1803,7 @@ export default function QrLoanHub({
     }
   };
 
-  // === TEMPLATE WA & MODAL AKSI ===
+  // === TEMPLATE WA & MODAL AKSI TERPADU ===
   const buildWaMessage = (templateKey, app, extra = {}) => {
     const rawTpl = waTemplates[templateKey] || '';
     const linkStatus = `${PUBLIC_WEB_ORIGIN}/apply?ticket=${app.id}`;
@@ -1747,25 +1835,31 @@ export default function QrLoanHub({
       .replace(/\{link_status\}/g, linkStatus);
   };
 
+  const getDefaultReasonForType = (type, app, principalVal, tenorVal) => {
+    if (type === 'counter_offer') {
+      return `Imbalan jasa (${getEffectiveRewardPercent(app)}%) belum sesuai kesepakatan. Silakan ajukan penawaran imbalan jasa ulang.`;
+    }
+    if (type === 'principal_offer') {
+      return `Penyesuaian nominal pokok pinjaman menjadi ${app.currency || managerCurrency || 'IDR'} ${Number(principalVal || 0).toLocaleString('id-ID')}.`;
+    }
+    if (type === 'tenor_approval') {
+      return `Persetujuan tenor final ditetapkan menjadi ${tenorVal} bulan (ketentuan tetap / non-lelang). Silakan konfirmasi setuju atau tolak.`;
+    }
+    if (type === 'upgrade_collateral') {
+      return 'Pengajuan tanpa jaminan belum dapat disetujui untuk nominal ini. Silakan upgrade ke Kontrak 3 dengan melampirkan jaminan.';
+    }
+    if (type === 'rejected') {
+      return 'Persyaratan pengajuan belum memenuhi kriteria.';
+    }
+    return '';
+  };
+
   const openActionModal = (type, app) => {
     const defaultPrincipal = String(
       app.borrower_counter_amount || app.counter_principal_amount || app.requested_amount || ''
     );
     const defaultTenor = String(app.approved_tenor_months || app.tenor_months || 1);
-
-    const defaultReason =
-      type === 'counter_offer'
-        ? `Imbalan jasa (${getEffectiveRewardPercent(app)}%) belum sesuai kesepakatan. Silakan ajukan penawaran imbalan jasa ulang.`
-        : type === 'principal_offer'
-        ? `Penyesuaian nominal pokok pinjaman menjadi ${app.currency || managerCurrency || 'IDR'} ${Number(defaultPrincipal || 0).toLocaleString('id-ID')}.`
-        : type === 'tenor_approval'
-        ? `Persetujuan tenor final ditetapkan menjadi ${defaultTenor} bulan (ketentuan tetap / non-lelang). Silakan konfirmasi setuju atau tolak.`
-        : type === 'upgrade_collateral'
-        ? 'Pengajuan tanpa jaminan belum dapat disetujui untuk nominal ini. Silakan upgrade ke Kontrak 3 dengan melampirkan jaminan.'
-        : type === 'rejected'
-        ? 'Persyaratan pengajuan belum memenuhi kriteria.'
-        : '';
-
+    const defaultReason = getDefaultReasonForType(type, app, defaultPrincipal, defaultTenor);
     const defaultCollateralNote =
       app.collateral_feedback ||
       'Mohon serahkan/antarkan unit jaminan beserta kelengkapannya untuk pengecekan fisik.';
@@ -1789,6 +1883,31 @@ export default function QrLoanHub({
       dropAddress: dropAddressDefault,
       collateralReceived: false,
       waMessage: initialMsg
+    });
+  };
+
+  const switchActionModalTab = (nextType) => {
+    setActionModal((prev) => {
+      if (!prev.app) return prev;
+      const nextReason = getDefaultReasonForType(
+        nextType,
+        prev.app,
+        prev.offeredPrincipal,
+        prev.offeredTenor
+      );
+      const nextMsg = buildWaMessage(nextType, prev.app, {
+        offeredPrincipal: prev.offeredPrincipal,
+        offeredTenor: prev.offeredTenor,
+        reasonText: nextReason,
+        collateralNote: prev.collateralNote,
+        dropAddress: prev.dropAddress
+      });
+      return {
+        ...prev,
+        type: nextType,
+        reasonText: nextReason,
+        waMessage: nextMsg
+      };
     });
   };
 
@@ -1928,7 +2047,6 @@ export default function QrLoanHub({
             created_at: app.updated_at || app.created_at || nowIso
           };
 
-          // Pastikan jika pernah dihapus sebelumnya, dikeluarkan dari daftar blokir
           const cleanedDeleted = deletedDropIds.filter(
             (x) => x !== app.id && x !== `DROP-${app.id}`
           );
@@ -1973,6 +2091,62 @@ export default function QrLoanHub({
     setWaTemplates(updated);
     localStorage.setItem('wgen_wa_loan_templates', JSON.stringify(updated));
     showToast('Template pesan WhatsApp berhasil disimpan sebagai default!', 'success');
+  };
+
+  // === HAPUS DATA DIRI DEBITUR SETELAH LUNAS / CEK PENGAMBILAN JAMINAN ===
+  const handleDeleteLoanRecord = async (applicationId) => {
+    const ok = await showConfirm(
+      'Hapus data diri debitur untuk transaksi ini? (Jika Kontrak 3 berjaminan, sistem akan mengecek status pengambilan jaminan terlebih dahulu)'
+    );
+    if (!ok) return;
+
+    try {
+      const res = await deleteSettledLoanApplication(applicationId);
+
+      if (res?.action === 'collateral_warning_sent') {
+        if (showToast) {
+          showToast(
+            `⚠️ Jaminan (${res.collateralDesc || '-'}) belum diambil! Data ditahan & notif pengambilan dikirim ke debitur (${applicationId}).`,
+            'warning'
+          );
+        }
+        await loadQrApplicationsAndReports('', true);
+        return;
+      }
+
+      setIncomingApps((prev) => prev.filter((item) => item.id !== applicationId));
+      setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== applicationId));
+
+      if (showToast) {
+        showToast('✓ Transaksi selesai. Data diri debitur telah dihapus permanen.', 'success');
+      }
+      await loadQrApplicationsAndReports('', true);
+    } catch (err) {
+      if (showToast) {
+        showToast(err.message || 'Gagal menghapus data pengajuan.', 'error');
+      }
+    }
+  };
+
+  // === KONFIRMASI JAMINAN SUDAH DISERAHKAN KEMBALI & HAPUS PERMANEN ===
+  const handleConfirmCollateralReturnedAndDelete = async (applicationId) => {
+    const ok = await showConfirm(t.confirmReturnDeletePrompt);
+    if (!ok) return;
+
+    try {
+      await deleteSettledLoanApplication(applicationId, { forceDeleteAfterPickup: true });
+      setIncomingApps((prev) => prev.filter((item) => item.id !== applicationId));
+      setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== applicationId));
+
+      if (showToast) {
+        showToast(t.collateralReturnedDeletedToast, 'success');
+      }
+      await loadQrApplicationsAndReports('', true);
+    } catch (err) {
+      if (showToast) {
+        showToast(err.message || 'Gagal menyelesaikan serah terima jaminan.', 'error');
+      }
+    }
   };
 
   const pendingDropCount = dropProofList.filter((d) => d.status !== 'verified').length;
@@ -2247,7 +2421,7 @@ export default function QrLoanHub({
                       onClick={() => openActionModal('principal_offer', appItem)}
                       className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shadow"
                     >
-                      Tawar Balik Pokok
+                      {t.tabAuctionPrincipal}
                     </button>
                   )}
                   <button
@@ -2259,7 +2433,7 @@ export default function QrLoanHub({
                         : 'bg-emerald-500 hover:bg-emerald-400'
                     }`}
                   >
-                    {isRequestMore ? 'Setujui Tambahan & ACC' : 'Review & ACC Sekarang'}
+                    {t.btnReviewApprove}
                   </button>
                 </div>
               </div>
@@ -2477,7 +2651,6 @@ export default function QrLoanHub({
               </div>
 
               <div className="flex items-center gap-2">
-                {/* TOMBOL DELETE #1: HAPUS SEMUA BUKTI DROP JAMINAN */}
                 {dropProofList.length > 0 && (
                   <button
                     type="button"
@@ -2545,7 +2718,6 @@ export default function QrLoanHub({
                       key={cardKey}
                       className={`p-4 rounded-xl border space-y-2.5 text-xs transition-all ${effectiveInnerBox}`}
                     >
-                      {/* BARIS ATAS KARTU: SELALU TAMPIL (BAIK MODE MINIMIZE MAUPUN EXPAND) */}
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className={`font-bold text-sm ${textPrimary}`}>
@@ -2588,7 +2760,6 @@ export default function QrLoanHub({
                             </span>
                           )}
 
-                          {/* TOMBOL MINIMIZE / EXPAND PER KARTU */}
                           <button
                             type="button"
                             onClick={() => toggleMinimizeDropCard(cardKey)}
@@ -2608,7 +2779,6 @@ export default function QrLoanHub({
                             )}
                           </button>
 
-                          {/* TOMBOL DELETE #2: HAPUS PER KARTU */}
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleDropProof(drop)}
@@ -2624,7 +2794,6 @@ export default function QrLoanHub({
                         </div>
                       </div>
 
-                      {/* KONTEN DETAIL (DISEMBUNYIKAN SAAT MINIMIZE) */}
                       {!isMinimized && (
                         <>
                           <div
@@ -3158,6 +3327,9 @@ export default function QrLoanHub({
 
                   const isBorrowerAgreed = isRowBorrowerAgreed(app);
                   const isBorrowerRequestMore = isRowBorrowerCounter(app);
+                  const isCollateralPickupPhase =
+                    app.status === 'collateral_pickup_notice' ||
+                    app.status === 'collateral_pickup_requested';
 
                   const debtorFp = app.debtor_fingerprint || app.debtorFingerprint || '';
                   const debtorSig = app.debtor_signature || app.debtorSignature || '';
@@ -3195,7 +3367,7 @@ export default function QrLoanHub({
                                   : 'bg-amber-100 border-amber-300 text-amber-800'
                               }`}
                             >
-                              Lelang Jasa • Tawaran Terkini: {getEffectiveRewardPercent(app)}%
+                              {t.tabAuctionReward} • {getEffectiveRewardPercent(app)}%
                             </span>
                           )}
                           {hasCounterPrincipal && (
@@ -3206,7 +3378,8 @@ export default function QrLoanHub({
                                   : 'bg-indigo-100 border-indigo-300 text-indigo-800'
                               }`}
                             >
-                              Lelang Pokok: {app.currency} {Number(app.counter_principal_amount).toLocaleString('id-ID')}
+                              {t.tabAuctionPrincipal}: {app.currency}{' '}
+                              {Number(app.counter_principal_amount).toLocaleString('id-ID')}
                             </span>
                           )}
                         </div>
@@ -3227,7 +3400,7 @@ export default function QrLoanHub({
                               : 'bg-teal-100 border-teal-300 text-teal-800'
                           }`}
                         >
-                          Persetujuan Tenor Final: {app.approved_tenor_months || app.tenor_months} Bln (Menunggu Konfirmasi)
+                          {t.tabTenorApproval}: {app.approved_tenor_months || app.tenor_months} Bln
                         </span>
                       )}
 
@@ -3252,6 +3425,20 @@ export default function QrLoanHub({
                           }`}
                         >
                           ↑ Minta Tambah Pokok
+                        </span>
+                      )}
+
+                      {isCollateralPickupPhase && (
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border text-[10px] font-bold ${
+                            isDarkMode
+                              ? 'bg-purple-500/25 border-purple-400/60 text-purple-200'
+                              : 'bg-purple-100 border-purple-400 text-purple-900'
+                          }`}
+                        >
+                          {app.status === 'collateral_pickup_requested'
+                            ? t.pickupRequestedBadge
+                            : t.pickupWaitingBadge}
                         </span>
                       )}
 
@@ -3346,100 +3533,60 @@ export default function QrLoanHub({
                         </div>
                       )}
 
-                      <div className={`flex flex-wrap items-center justify-end gap-2 pt-2 border-t ${borderDivider}`}>
-                        {Number(app.has_collateral) === 1 ? (
+                      {/* BARIS AKSI BERSIH: 1 TOMBOL FITUR LELANG & 1 TOMBOL REVIEW & SETUJUI */}
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t ${borderDivider}`}>
+                        {isCollateralPickupPhase ? (
                           <button
                             type="button"
-                            onClick={() => openActionModal('collateral_drop', app)}
-                            className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
+                            onClick={() => handleConfirmCollateralReturnedAndDelete(app.id)}
+                            className={`w-full py-2 px-3 rounded-lg border font-bold text-center ${
                               isDarkMode
-                                ? 'bg-sky-600/20 hover:bg-sky-600/30 border-sky-500/40 text-sky-300'
-                                : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800'
+                                ? 'bg-purple-600/25 hover:bg-purple-600/35 border-purple-400/50 text-purple-200'
+                                : 'bg-purple-100 hover:bg-purple-200 border-purple-400 text-purple-900'
                             }`}
                           >
-                            Jaminan & Alamat Drop
+                            {t.confirmCollateralReturnedBtn}
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => openActionModal('upgrade_collateral', app)}
-                            className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                              isDarkMode
-                                ? 'bg-sky-600/20 hover:bg-sky-600/30 border-sky-500/40 text-sky-300'
-                                : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800'
-                            }`}
-                          >
-                            ★ Minta Upgrade Jaminan
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLoanRecord(app.id)}
+                              title={t.btnDeleteData}
+                              className={`p-2 rounded-lg border transition ${
+                                isDarkMode
+                                  ? 'bg-slate-800 hover:bg-rose-950/60 border-slate-700 hover:border-rose-500/50 text-slate-400 hover:text-rose-300'
+                                  : 'bg-slate-100 hover:bg-rose-50 border-slate-300 hover:border-rose-300 text-slate-500 hover:text-rose-700'
+                              }`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+
+                            <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+                              <button
+                                type="button"
+                                onClick={() => openActionModal('counter_offer', app)}
+                                className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-lg border font-bold flex items-center justify-center gap-1.5 transition ${
+                                  isDarkMode
+                                    ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                                    : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
+                                }`}
+                              >
+                                <Gavel className="w-3.5 h-3.5" />
+                                <span>{t.btnAuctionMain}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => triggerApproveToParent(app)}
+                                className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-gradient-to-r ${themeStyle.gradientBtn} text-white font-bold shadow flex items-center justify-center gap-1.5`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{t.btnReviewApprove}</span>
+                              </button>
+                            </div>
+                          </>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={() => openActionModal('counter_offer', app)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                            isDarkMode
-                              ? 'bg-amber-600/20 hover:bg-amber-600/30 border-amber-500/40 text-amber-300'
-                              : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
-                          }`}
-                        >
-                          Lelang Jasa
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openActionModal('principal_offer', app)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                            isDarkMode
-                              ? 'bg-indigo-600/20 hover:bg-indigo-600/30 border-indigo-500/40 text-indigo-300'
-                              : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-800'
-                          }`}
-                        >
-                          Lelang Pokok
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openActionModal('tenor_approval', app)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                            isDarkMode
-                              ? 'bg-teal-600/20 hover:bg-teal-600/30 border-teal-500/40 text-teal-300'
-                              : 'bg-teal-50 hover:bg-teal-100 border-teal-300 text-teal-800'
-                          }`}
-                        >
-                          Persetujuan Tenor
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openActionModal('rejected', app)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                            isDarkMode
-                              ? 'bg-rose-600/20 hover:bg-rose-600/30 border-rose-500/40 text-rose-400'
-                              : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-700'
-                          }`}
-                        >
-                          Tolak
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openActionModal('approved', app)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold ${
-                            isDarkMode
-                              ? 'bg-emerald-600/20 hover:bg-emerald-600/30 border-emerald-500/40 text-emerald-300'
-                              : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
-                          }`}
-                        >
-                          WA Info ACC
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => triggerApproveToParent(app)}
-                          className={`px-3.5 py-1.5 rounded-lg bg-gradient-to-r ${themeStyle.gradientBtn} text-white font-bold`}
-                        >
-                          Review & Setujui
-                        </button>
                       </div>
                     </div>
                   );
@@ -3450,23 +3597,23 @@ export default function QrLoanHub({
         </div>
       )}
 
-      {/* MODAL AKSI: FEEDBACK JAMINAN / DROP / LELANG / TEMPLATE WA */}
+      {/* MODAL TERPADU: SEMUA FITUR LELANG, JAMINAN, TENOR, WA ACC, & TOLAK */}
       {actionModal.open && actionModal.app && (
         <div
           dir={isRtl ? 'rtl' : 'ltr'}
           className="fixed inset-0 z-[1000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className={`border rounded-2xl max-w-lg w-full max-h-[88vh] overflow-y-auto p-5 space-y-4 shadow-2xl ${effectiveModalBg}`}>
+          <div className={`border rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl ${effectiveModalBg}`}>
             <div className={`flex items-center justify-between border-b pb-3 ${borderDivider}`}>
-              <h4 className={`text-sm font-bold ${textPrimary}`}>
-                {actionModal.type === 'collateral_drop' && 'Feedback & Serah Terima / Drop Jaminan'}
-                {actionModal.type === 'counter_offer' && 'Sistem Lelang Imbalan Jasa (Minta Penawaran Ulang)'}
-                {actionModal.type === 'principal_offer' && 'Sistem Lelang Pokok Pinjaman (Tentukan Nominal Pokok)'}
-                {actionModal.type === 'upgrade_collateral' && 'Minta Peminjam Upgrade ke Kontrak 3 (Jaminan)'}
-                {actionModal.type === 'rejected' && 'Tolak Pengajuan Pinjaman'}
-                {actionModal.type === 'approved' && 'Kirim Notifikasi Persetujuan (ACC) via WhatsApp'}
-                {actionModal.type === 'tenor_approval' && 'Persetujuan Tenor Final (Ketentuan Tetap / Non-Lelang)'}
-              </h4>
+              <div>
+                <h4 className={`text-sm font-bold flex items-center gap-1.5 ${textPrimary}`}>
+                  <Gavel className={`w-4 h-4 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />
+                  <span>{t.auctionModalTitle}</span>
+                </h4>
+                <p className={`text-[11px] ${textMuted}`}>
+                  {actionModal.app.borrower_name} ({actionModal.app.id})
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setActionModal((prev) => ({ ...prev, open: false }))}
@@ -3474,6 +3621,34 @@ export default function QrLoanHub({
               >
                 <X className="w-5 h-5" />
               </button>
+            </div>
+
+            {/* NAVIGASI PILIHAN FITUR LELANG & TINDAK LANJUT DALAM 1 MODAL */}
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { key: 'counter_offer', label: t.tabAuctionReward, activeStyle: 'bg-amber-600 text-white border-amber-500' },
+                { key: 'principal_offer', label: t.tabAuctionPrincipal, activeStyle: 'bg-indigo-600 text-white border-indigo-500' },
+                { key: 'tenor_approval', label: t.tabTenorApproval, activeStyle: 'bg-teal-600 text-white border-teal-500' },
+                Number(actionModal.app.has_collateral) === 1
+                  ? { key: 'collateral_drop', label: t.tabCollateralDrop, activeStyle: 'bg-sky-600 text-white border-sky-500' }
+                  : { key: 'upgrade_collateral', label: t.tabUpgradeCollateral, activeStyle: 'bg-sky-600 text-white border-sky-500' },
+                { key: 'approved', label: t.tabWaAcc, activeStyle: 'bg-emerald-600 text-white border-emerald-500' },
+                { key: 'rejected', label: t.tabReject, activeStyle: 'bg-rose-600 text-white border-rose-500' }
+              ].map((tabItem) => {
+                const isActive = actionModal.type === tabItem.key;
+                return (
+                  <button
+                    key={tabItem.key}
+                    type="button"
+                    onClick={() => switchActionModalTab(tabItem.key)}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${
+                      isActive ? tabItem.activeStyle : secondaryBtnClass
+                    }`}
+                  >
+                    {tabItem.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="space-y-3 text-xs">
@@ -3705,11 +3880,15 @@ export default function QrLoanHub({
                 );
               })()}
 
-              {(actionModal.type === 'counter_offer' || actionModal.type === 'rejected') && (
+              {(actionModal.type === 'counter_offer' ||
+                actionModal.type === 'upgrade_collateral' ||
+                actionModal.type === 'rejected') && (
                 <div>
                   <label className={`block mb-1 font-medium ${textSecondary}`}>
                     {actionModal.type === 'counter_offer'
                       ? 'Pesan Penawaran Ulang Imbalan Jasa (Muncul di Link Peminjam):'
+                      : actionModal.type === 'upgrade_collateral'
+                      ? 'Instruksi Upgrade ke Kontrak 3 (Dengan Jaminan):'
                       : 'Alasan Penolakan:'}
                   </label>
                   <textarea
