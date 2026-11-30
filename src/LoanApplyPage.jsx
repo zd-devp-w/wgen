@@ -203,7 +203,7 @@ function normalizeRewardPercent(rawValue, contractType) {
   return Math.min(maxPct, num);
 }
 
-// Ekstrak rekening / e-wallet tujuan dari data tiket atau QR link kreditur
+// Ekstrak rekening / e-wallet tujuan pembayaran kreditur
 function extractDestinationAccount(ticketData, qrInfo) {
   const candidates = [
     ticketData?.payment_destination,
@@ -297,7 +297,7 @@ function resolveHotlineData(qrInfo, ticketData) {
   };
 }
 
-// Ekstrak nominal pokok lelang dari kreditur (kolom counter_principal_amount atau tag [LELANG POKOK: ...])
+// Ekstrak nominal pokok lelang dari kreditur
 function extractOfferedPrincipal(ticketData) {
   if (!ticketData) return 0;
   const direct = Number(ticketData.counter_principal_amount || 0);
@@ -368,7 +368,6 @@ export default function LoanApplyPage() {
     }
   }, []);
 
-  // Ubah judul tab browser menjadi formadd (tanpa mengubah favicon/logo)
   useEffect(() => {
     document.title = 'formadd';
   }, []);
@@ -381,11 +380,11 @@ export default function LoanApplyPage() {
   const [loadingTicket, setLoadingTicket] = useState(false);
   const [ticketError, setTicketError] = useState('');
 
-  // State Modal Hotline (Muncul saat tombol Hotline diklik)
+  // State Modal Hotline
   const [showHotlineModal, setShowHotlineModal] = useState(false);
   const [copiedHotline, setCopiedHotline] = useState(false);
 
-  // State konfirmasi transfer cicilan oleh peminjam (tersimpan langsung ke Turso)
+  // State konfirmasi transfer cicilan oleh peminjam
   const [showPaymentReportForm, setShowPaymentReportForm] = useState(false);
   const [paymentReport, setPaymentReport] = useState({
     installmentNumber: 1,
@@ -398,10 +397,10 @@ export default function LoanApplyPage() {
   const [paymentReportSuccess, setPaymentReportSuccess] = useState('');
   const [auctionSuccessMsg, setAuctionSuccessMsg] = useState('');
 
-  // State Sistem Lelang Multi-Opsi + Toggle Persetujuan Bersama + Lelang Tenor (Maks 12 Bln, Maks 3x Minta Up)
+  // State Sistem Lelang Multi-Opsi
   const [agreedAuctionMutual, setAgreedAuctionMutual] = useState(false);
   const [showAuctionForm, setShowAuctionForm] = useState(false);
-  const [auctionMode, setAuctionMode] = useState('reward'); // 'reward' | 'tenor' | 'principal' | 'collateral_value' | 'upgrade_collateral'
+  const [auctionMode, setAuctionMode] = useState('reward');
   const [newRewardPercent, setNewRewardPercent] = useState('12.5');
   const [newTenorMonths, setNewTenorMonths] = useState('1');
   const [newRequestedAmount, setNewRequestedAmount] = useState('');
@@ -410,10 +409,10 @@ export default function LoanApplyPage() {
   const [upgradePhotoCollateral2, setUpgradePhotoCollateral2] = useState('');
   const [submittingAuction, setSubmittingAuction] = useState(false);
 
-  // State Respon Penawaran Pokok Kreditur (Oke / Tolak / Minta Tambah maks 5x)
+  // State Respon Penawaran Pokok Kreditur
   const [respondingRevisedPrincipal, setRespondingRevisedPrincipal] = useState(false);
 
-  // State Respon Persetujuan Tenor Final Kreditur (Setuju / Tolak)
+  // State Respon Persetujuan Tenor Final Kreditur
   const [respondingTenorOffer, setRespondingTenorOffer] = useState(false);
 
   // State Form Upload Bukti Drop Barang Jaminan
@@ -423,7 +422,16 @@ export default function LoanApplyPage() {
   const [submittingDropProof, setSubmittingDropProof] = useState(false);
   const [dropProofSuccessMsg, setDropProofSuccessMsg] = useState('');
 
-  // State Konfirmasi Pengambilan Jaminan Setelah Lunas
+  // State Form Pengajuan Pengambilan Barang Jaminan Setelah Transaksi Selesai (Khusus Kontrak 3)
+  const [showPickupForm, setShowPickupForm] = useState(false);
+  const [pickupForm, setPickupForm] = useState({
+    pickupDate: '',
+    pickupTime: '',
+    pickupMethod: 'Ambil Langsung di Lokasi',
+    receiverName: '',
+    pickupNotes: '',
+    pickupProofPhoto: ''
+  });
   const [confirmingPickup, setConfirmingPickup] = useState(false);
   const [pickupConfirmSuccess, setPickupConfirmSuccess] = useState('');
 
@@ -437,6 +445,7 @@ export default function LoanApplyPage() {
     debtorAddress: '',
     borrowerPhone: '',
     emergencyPhone: '',
+    debtorAccountInfo: '',
     agreedIdentityTruth: false,
     requestedAmount: '',
     currency: 'IDR',
@@ -461,9 +470,6 @@ export default function LoanApplyPage() {
   const [formError, setFormError] = useState('');
   const [copiedTicket, setCopiedTicket] = useState(false);
 
-  // =========================================================================
-  // PALET WARNA DINAMIS NIGHT MODE & LIGHT MODE (MENGIKUTI SISTEM HP)
-  // =========================================================================
   const ui = isDarkMode
     ? {
         pageBg: 'bg-[#071510] text-emerald-50',
@@ -520,7 +526,6 @@ export default function LoanApplyPage() {
         auctionBody: 'text-amber-800'
       };
 
-  // Load kurs live dari currencyService saat halaman dimuat
   useEffect(() => {
     let active = true;
     fetchLiveExchangeRates()
@@ -555,6 +560,10 @@ export default function LoanApplyPage() {
         setNewTenorMonths(String(currentTenor));
         setNewRequestedAmount(String(app.requested_amount || ''));
         setUpgradeCollateralDesc(app.collateral_desc || '');
+        setPickupForm((prev) => ({
+          ...prev,
+          receiverName: prev.receiverName || app.borrower_name || ''
+        }));
 
         const lockedDest = extractDestinationAccount(app, qrInfo);
         const prog = extractInstallmentProgress(app);
@@ -661,6 +670,17 @@ export default function LoanApplyPage() {
       setPaymentReport((prev) => ({ ...prev, proofImage: compressed }));
     } catch (err) {
       setTicketError(err.message || 'Gagal memproses foto bukti transfer.');
+    }
+  };
+
+  const handlePickupProofUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageToBase64(file);
+      setPickupForm((prev) => ({ ...prev, pickupProofPhoto: compressed }));
+    } catch (err) {
+      setTicketError(err.message || 'Gagal memproses foto identitas / bukti pengambilan.');
     }
   };
 
@@ -790,7 +810,8 @@ export default function LoanApplyPage() {
       form.debtorId.trim() &&
       form.debtorAddress.trim() &&
       form.borrowerPhone.trim() &&
-      form.emergencyPhone.trim()
+      form.emergencyPhone.trim() &&
+      form.debtorAccountInfo.trim()
   );
 
   const handleSubmit = async (e) => {
@@ -798,7 +819,9 @@ export default function LoanApplyPage() {
     setFormError('');
 
     if (!isIdentityFieldsFilled) {
-      setFormError('Seluruh data identitas (Nama, NIK, Alamat, No. HP, dan Kontak Darurat) wajib diisi.');
+      setFormError(
+        'Seluruh data identitas (Nama, NIK, Alamat, No. HP, Kontak Darurat, dan No. Rekening/E-Wallet Pencairan Debitur) wajib diisi.'
+      );
       return;
     }
 
@@ -862,6 +885,8 @@ export default function LoanApplyPage() {
       const res = await submitLoanApplication({
         qrToken: tokenParam,
         ...form,
+        debtor_account_info: form.debtorAccountInfo.trim(),
+        debtorAccountInfo: form.debtorAccountInfo.trim(),
         debtor_fingerprint: form.debtorFingerprint,
         debtor_signature: form.debtorSignature,
         tenorMonths: Math.min(12, Math.max(1, parsedTenorVal)),
@@ -1144,7 +1169,7 @@ export default function LoanApplyPage() {
     }
   };
 
-  // Handler respon debitur atas Persetujuan Tenor Final dari kreditur (Setuju / Tolak)
+  // Handler respon debitur atas Persetujuan Tenor Final dari kreditur
   const handleRespondTenorOffer = async (agreed, approvedTenor) => {
     if (!ticketData?.id) return;
     const currentRewardPct = normalizeRewardPercent(
@@ -1220,9 +1245,16 @@ export default function LoanApplyPage() {
     }
   };
 
-  // Handler Konfirmasi Pengambilan Jaminan Setelah Lunas (Kontrak 3)
-  const handleConfirmCollateralPickup = async () => {
+  // Handler Submit Form Pengajuan Pengambilan Barang Jaminan Setelah Selesai Transaksi (Khusus Kontrak 3)
+  const handleConfirmCollateralPickup = async (e) => {
+    if (e) e.preventDefault();
     if (!ticketData?.id) return;
+
+    if (!pickupForm.pickupDate || !pickupForm.pickupTime || !pickupForm.receiverName.trim()) {
+      setTicketError('Tanggal pengambilan, jam pengambilan, dan nama penerima barang wajib diisi.');
+      return;
+    }
+
     setConfirmingPickup(true);
     setTicketError('');
     setPickupConfirmSuccess('');
@@ -1230,14 +1262,23 @@ export default function LoanApplyPage() {
       await resubmitLoanCounterOffer(
         ticketData.id,
         normalizeRewardPercent(ticketData.reward_percent, detectTicketContractType(ticketData)),
-        { auctionType: 'confirm_collateral_pickup' }
+        {
+          auctionType: 'confirm_collateral_pickup',
+          pickupDate: pickupForm.pickupDate,
+          pickupTime: pickupForm.pickupTime,
+          pickupMethod: pickupForm.pickupMethod,
+          receiverName: pickupForm.receiverName.trim(),
+          pickupNotes: pickupForm.pickupNotes.trim(),
+          pickupProofPhoto: pickupForm.pickupProofPhoto || ''
+        }
       );
+      setShowPickupForm(false);
       setPickupConfirmSuccess(
-        'Konfirmasi jadwal pengambilan barang jaminan telah dikirim ke kreditur. Setelah serah terima selesai, seluruh data diri Anda akan otomatis dihapus.'
+        `Form pengajuan pengambilan barang jaminan (${pickupForm.pickupDate} pukul ${pickupForm.pickupTime} — ${pickupForm.pickupMethod}) berhasil dikirim ke kreditur! Setelah serah terima barang selesai, seluruh data diri Anda akan otomatis dihapus permanen.`
       );
       await fetchTicketStatus(ticketData.id);
     } catch (err) {
-      setTicketError(err.message || 'Gagal mengirim konfirmasi pengambilan jaminan.');
+      setTicketError(err.message || 'Gagal mengirim form pengajuan pengambilan barang jaminan.');
     } finally {
       setConfirmingPickup(false);
     }
@@ -1254,7 +1295,6 @@ export default function LoanApplyPage() {
   const identitySectionNumber = selectedContract.requiresCollateral ? 5 : 4;
   const signatureSectionNumber = identitySectionNumber + 1;
 
-  // Resolusi informasi Hotline
   const hotlineInfo = resolveHotlineData(qrInfo, ticketData);
   const hotlineWaDigits = hotlineInfo.phone.replace(/\D/g, '').replace(/^0/, '62');
 
@@ -1386,10 +1426,22 @@ export default function LoanApplyPage() {
   if (trackingMode || (!tokenParam && !submittedResult)) {
     const status = ticketData?.status || '';
     const isSettledDeleted = status === 'settled_deleted';
-    const isCollateralPickupPhase =
-      status === 'collateral_pickup_notice' || status === 'collateral_pickup_requested';
-
     const ticketContractType = detectTicketContractType(ticketData);
+    const isContract3 = ticketContractType === 'secured_collateral';
+    const progress = extractInstallmentProgress(ticketData);
+
+    // Munculkan form pengajuan pengambilan barang jaminan khusus Kontrak 3 jika transaksi sudah lunas / masuk fase pickup
+    const isContract3Completed =
+      isContract3 &&
+      !isSettledDeleted &&
+      (status === 'collateral_pickup_notice' ||
+        status === 'collateral_pickup_requested' ||
+        status === 'settled' ||
+        status === 'paid' ||
+        (status === 'approved' && progress && progress.remainingAmount <= 0));
+
+    const isCollateralPickupPhase = isContract3Completed;
+
     const maxAuctionReward = getContractMaxReward(ticketContractType);
     const displayTicketReward = normalizeRewardPercent(ticketData?.reward_percent, ticketContractType);
     const ticketCurrency = (ticketData?.currency || 'IDR').toUpperCase();
@@ -1405,15 +1457,15 @@ export default function LoanApplyPage() {
     const isNegotiableStatus =
       status === 'counter_offer' || status === 'rejected' || status === 'pending';
 
-    // Batas maksimal 3x minta up untuk lelang tenor
     const maxTenorUpRequests = 3;
     const usedTenorUpRequests = getTenorAuctionUsedCount(ticketData);
     const canRequestTenorUp = usedTenorUpRequests < maxTenorUpRequests;
 
-    const progress = extractInstallmentProgress(ticketData);
     const creditorDestinationAccount = extractDestinationAccount(ticketData, qrInfo);
+    const debtorSavedAccount = String(
+      ticketData?.debtor_account_info || ticketData?.debtorAccountInfo || ''
+    ).trim();
 
-    // Sembunyikan banner biru jika termin yang dilaporkan sudah terverifikasi masuk
     const reportedTermNum = Number(paymentReport.installmentNumber || 1);
     const isReportedTermVerified =
       progress &&
@@ -1425,7 +1477,6 @@ export default function LoanApplyPage() {
         ));
     const showPaymentReportBanner = Boolean(paymentReportSuccess) && !isReportedTermVerified;
 
-    // Data Penawaran Pokok Kreditur (Oke / Tolak / Minta Tambah maks 5x)
     const creditorOfferedPrincipal = extractOfferedPrincipal(ticketData);
     const addRequestCount = Number(ticketData?.principal_add_requests || 0);
     const maxAddRequests = 5;
@@ -1436,7 +1487,6 @@ export default function LoanApplyPage() {
       !isSettledDeleted &&
       !isCollateralPickupPhase;
 
-    // Data Persetujuan Tenor Final Kreditur (Setuju / Tolak)
     const approvedTenorOffer = extractApprovedTenor(ticketData);
     const showCreditorTenorOffer = status === 'tenor_offer' && approvedTenorOffer > 0;
 
@@ -1506,7 +1556,7 @@ export default function LoanApplyPage() {
           )}
 
           {pickupConfirmSuccess && (
-            <div className={`p-3 rounded-lg border text-xs ${ui.alertSuccess}`}>
+            <div className={`p-3 rounded-lg border text-xs leading-relaxed ${ui.alertSuccess}`}>
               {pickupConfirmSuccess}
             </div>
           )}
@@ -1543,14 +1593,14 @@ export default function LoanApplyPage() {
                 </div>
                 <span
                   className={`px-3 py-1 rounded-full font-semibold text-[11px] border ${
-                    status === 'approved'
-                      ? isDarkMode
-                        ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500'
-                        : 'bg-emerald-100 text-emerald-800 border-emerald-400'
-                      : isCollateralPickupPhase
+                    isCollateralPickupPhase
                       ? isDarkMode
                         ? 'bg-purple-600/25 text-purple-200 border-purple-400'
                         : 'bg-purple-100 text-purple-900 border-purple-400'
+                      : status === 'approved'
+                      ? isDarkMode
+                        ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-400'
                       : status === 'tenor_offer'
                       ? isDarkMode
                         ? 'bg-teal-600/20 text-teal-300 border-teal-500'
@@ -1568,12 +1618,12 @@ export default function LoanApplyPage() {
                       : 'bg-amber-100 text-amber-800 border-amber-400'
                   }`}
                 >
-                  {status === 'approved'
+                  {status === 'collateral_pickup_requested'
+                    ? '📦 PENGAJUAN AMBIL JAMINAN TERKIRIM'
+                    : isCollateralPickupPhase
+                    ? '⚠️ LUNAS — AMBIL JAMINAN KONTRAK 3'
+                    : status === 'approved'
                     ? '✓ DISETUJUI (ACC)'
-                    : status === 'collateral_pickup_requested'
-                    ? '📦 JADWAL AMBIL JAMINAN DIAJUKAN'
-                    : status === 'collateral_pickup_notice'
-                    ? '⚠️ LUNAS — AMBIL JAMINAN ANDA'
                     : status === 'tenor_offer'
                     ? '📌 PERSETUJUAN TENOR FINAL'
                     : status === 'borrower_agreed'
@@ -1586,59 +1636,191 @@ export default function LoanApplyPage() {
                 </span>
               </div>
 
-              {/* BANNER WAJIB AMBIL BARANG JAMINAN KONTRAK 3 SETELAH LUNAS */}
+              {/* FORM PENGAJUAN PENGAMBILAN BARANG JAMINAN KHUSUS KONTRAK 3 SETELAH TRANSAKSI SELESAI */}
               {isCollateralPickupPhase && (
                 <div
-                  className={`p-3.5 rounded-xl border space-y-2.5 ${
+                  className={`p-3.5 rounded-xl border space-y-3 ${
                     isDarkMode
                       ? 'bg-purple-950/60 border-purple-500/80 text-purple-100'
                       : 'bg-purple-50 border-purple-400 text-purple-950'
                   }`}
                 >
                   <div className="font-bold text-xs flex items-center gap-1.5">
-                    <span>⚠️</span>
+                    <span>📦</span>
                     <span>
                       {status === 'collateral_pickup_requested'
-                        ? 'Menunggu Serah Terima Barang Jaminan'
-                        : 'Pinjaman Lunas — Segera Ambil Barang Jaminan Anda!'}
+                        ? 'Pengajuan Pengambilan Barang Jaminan (Kontrak 3) Sedang Diproses'
+                        : 'Transaksi Kontrak 3 Selesai — Form Pengajuan Pengambilan Barang Jaminan'}
                     </span>
                   </div>
                   <p className="text-[11px] leading-relaxed">
-                    Kewajiban pinjaman Anda telah lunas, namun unit jaminan Kontrak 3 (
-                    <strong>{ticketData.collateral_desc || 'Barang Jaminan'}</strong>) masih tercatat belum diambil.
-                    Data diri Anda tetap disimpan sementara hingga serah terima pengembalian jaminan selesai.
+                    Seluruh kewajiban pinjaman Anda telah lunas. Silakan ajukan jadwal pengambilan barang jaminan Kontrak 3 (
+                    <strong>{ticketData.collateral_desc || 'Barang Jaminan'}</strong>) melalui formulir di bawah ini agar kreditur menyiapkan serah terima pengembalian barang.
                   </p>
 
-                  {status === 'collateral_pickup_notice' ? (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {status === 'collateral_pickup_requested' ? (
+                    <div className={`p-3 rounded-lg border text-[11px] space-y-1.5 ${ui.innerBg}`}>
+                      <div className="font-semibold text-purple-300">
+                        ✓ Pengajuan jadwal pengambilan barang jaminan sudah diterima kreditur.
+                      </div>
+                      <p className={ui.mutedText}>
+                        Setelah serah terima barang selesai dikonfirmasi, seluruh data diri dan lampiran identitas Anda akan otomatis dihapus permanen.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowPickupForm((prev) => !prev)}
+                          className={`px-3 py-1.5 rounded-lg border font-semibold text-[11px] ${ui.secondaryBtn}`}
+                        >
+                          {showPickupForm ? 'Tutup Form' : 'Ubah Jadwal Pengambilan'}
+                        </button>
+                        {hotlineWaDigits && (
+                          <a
+                            href={`https://wa.me/${hotlineWaDigits}?text=${encodeURIComponent(
+                              `Halo, saya ${ticketData.borrower_name} (Tiket: ${ticketData.id}). Saya sudah mengisi form pengambilan barang jaminan Kontrak 3 (${ticketData.collateral_desc || 'Barang Jaminan'}). Mohon konfirmasi jadwal serah terimanya.`
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]"
+                          >
+                            Konfirmasi via WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
-                        disabled={confirmingPickup}
-                        onClick={handleConfirmCollateralPickup}
-                        className="px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold text-[11px]"
+                        onClick={() => setShowPickupForm((prev) => !prev)}
+                        className="px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]"
                       >
-                        {confirmingPickup
-                          ? 'Mengirim Konfirmasi...'
-                          : '✓ Saya Siap / Sudah Ambil Jaminan'}
+                        {showPickupForm
+                          ? 'Tutup Form Pengambilan'
+                          : 'Isi Form Pengajuan Pengambilan Barang'}
                       </button>
 
                       {hotlineWaDigits && (
                         <a
                           href={`https://wa.me/${hotlineWaDigits}?text=${encodeURIComponent(
-                            `Halo, saya ${ticketData.borrower_name} (Tiket: ${ticketData.id}). Pinjaman saya sudah lunas dan saya ingin mengatur jadwal pengambilan barang jaminan (${ticketData.collateral_desc || 'Kontrak 3'}).`
+                            `Halo, saya ${ticketData.borrower_name} (Tiket: ${ticketData.id}). Pinjaman Kontrak 3 saya sudah lunas dan saya ingin mengambil barang jaminan (${ticketData.collateral_desc || 'Barang Jaminan'}).`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
                           className={`px-3 py-2 rounded-lg border font-semibold text-[11px] ${ui.secondaryBtn}`}
                         >
-                          Atur Jadwal via WhatsApp
+                          Hubungi via WhatsApp
                         </a>
                       )}
                     </div>
-                  ) : (
-                    <div className="text-[11px] font-semibold text-purple-300">
-                      ✓ Konfirmasi pengambilan telah dikirim ke kreditur. Setelah barang diserahkan kembali, seluruh data diri Anda akan otomatis terhapus permanen.
-                    </div>
+                  )}
+
+                  {showPickupForm && (
+                    <form
+                      onSubmit={handleConfirmCollateralPickup}
+                      className={`p-3 rounded-xl border space-y-2.5 text-[11px] ${ui.innerBg}`}
+                    >
+                      <div className={`font-bold ${ui.headingText}`}>
+                        Formulir Pengajuan Pengambilan Barang Jaminan (Kontrak 3)
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className={`block mb-1 ${ui.mutedText}`}>Tanggal Pengambilan *</label>
+                          <input
+                            type="date"
+                            required
+                            value={pickupForm.pickupDate}
+                            onChange={(e) =>
+                              setPickupForm({ ...pickupForm, pickupDate: e.target.value })
+                            }
+                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                          />
+                        </div>
+                        <div>
+                          <label className={`block mb-1 ${ui.mutedText}`}>Perkiraan Jam *</label>
+                          <input
+                            type="time"
+                            required
+                            value={pickupForm.pickupTime}
+                            onChange={(e) =>
+                              setPickupForm({ ...pickupForm, pickupTime: e.target.value })
+                            }
+                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className={`block mb-1 ${ui.mutedText}`}>Metode Pengambilan *</label>
+                          <select
+                            value={pickupForm.pickupMethod}
+                            onChange={(e) =>
+                              setPickupForm({ ...pickupForm, pickupMethod: e.target.value })
+                            }
+                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                          >
+                            <option value="Ambil Langsung di Lokasi">Ambil Langsung di Lokasi</option>
+                            <option value="Diwakilkan Keluarga / Kerabat">Diwakilkan Keluarga / Kerabat</option>
+                            <option value="Kirim via Kurir / Ojol">Kirim via Kurir / Ojol</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={`block mb-1 ${ui.mutedText}`}>Nama Penerima Barang *</label>
+                          <input
+                            type="text"
+                            required
+                            value={pickupForm.receiverName}
+                            onChange={(e) =>
+                              setPickupForm({ ...pickupForm, receiverName: e.target.value })
+                            }
+                            placeholder="Nama lengkap penerima..."
+                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={`block mb-1 ${ui.mutedText}`}>
+                          Catatan Pengambilan (Alamat kirim jika kurir / keterangan tambahan)
+                        </label>
+                        <input
+                          type="text"
+                          value={pickupForm.pickupNotes}
+                          onChange={(e) =>
+                            setPickupForm({ ...pickupForm, pickupNotes: e.target.value })
+                          }
+                          placeholder="Contoh: Datang langsung membawa KTP asli..."
+                          className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                        />
+                      </div>
+
+                      <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer flex items-center justify-between gap-2 ${ui.dashedBox}`}>
+                        <span className={ui.softText}>
+                          {pickupForm.pickupProofPhoto
+                            ? '✓ Foto Identitas / Bukti Tambahan Terlampir'
+                            : 'Lampirkan Foto KTP / Surat Kuasa (Opsional)'}
+                        </span>
+                        <span className={`shrink-0 underline ${ui.sectionTitle}`}>Pilih Foto</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePickupProofUpload}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={confirmingPickup}
+                        className="w-full py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold"
+                      >
+                        {confirmingPickup
+                          ? 'Mengirim Pengajuan...'
+                          : 'Kirim Pengajuan Pengambilan Barang Jaminan'}
+                      </button>
+                    </form>
                   )}
                 </div>
               )}
@@ -1673,6 +1855,12 @@ export default function LoanApplyPage() {
                       : 'Kontrak 2 (Tanpa Jaminan)'}
                   </span>
                 </div>
+                {debtorSavedAccount && (
+                  <div className="col-span-2">
+                    <span className={`block ${ui.sectionTitle}`}>No. Rekening / E-Wallet Pencairan Debitur:</span>
+                    <span className={`font-semibold ${ui.headingText}`}>{debtorSavedAccount}</span>
+                  </div>
+                )}
               </div>
 
               {/* FEEDBACK STATUS ANGSURAN & KONFIRMASI TRANSFER (JIKA SUDAH ACC) */}
@@ -2106,7 +2294,7 @@ export default function LoanApplyPage() {
                 </div>
               )}
 
-              {/* SISTEM LELANG & NEGOSIASI DEBITUR (DENGAN TOGGLE CEKLIS PERSETUJUAN BERSAMA) */}
+              {/* SISTEM LELANG & NEGOSIASI DEBITUR */}
               {isNegotiableStatus && (
                 <div className={`p-3.5 rounded-xl border space-y-3 ${ui.auctionBox}`}>
                   <div className={`font-semibold ${ui.auctionTitle}`}>
@@ -2116,7 +2304,6 @@ export default function LoanApplyPage() {
                     Ajukan penawaran ulang tanpa perlu mengisi ulang data KTP/selfie. Fitur lelang ini berlaku atas dasar <strong>persetujuan bersama</strong> antara peminjam dan pemberi pinjaman.
                   </p>
 
-                  {/* TOGGLE CEKLIS PERSETUJUAN BERSAMA UNTUK MEMBUKA FITUR LELANG */}
                   <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer select-none ${ui.innerBg}`}>
                     <input
                       type="checkbox"
@@ -2151,7 +2338,6 @@ export default function LoanApplyPage() {
                     </button>
                   ) : (
                     <div className="space-y-3 pt-1">
-                      {/* Tab Pilihan Jenis Lelang Debitur */}
                       <div className="grid grid-cols-1 gap-1.5 text-[11px]">
                         <button
                           type="button"
@@ -2164,7 +2350,7 @@ export default function LoanApplyPage() {
                               : `${ui.innerBg} ${ui.mutedText}`
                           }`}
                         >
-1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
+                          1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
                         </button>
 
                         <button
@@ -2201,7 +2387,6 @@ export default function LoanApplyPage() {
                         )}
                       </div>
 
-                      {/* FORM OPSI 1: LELANG IMBALAN JASA (KONTRAK 1 & 2 MAKS 20%, KONTRAK 3 MAKS 12,5%) */}
                       {auctionMode === 'reward' && (
                         <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
                           <label className={`block text-[11px] font-medium ${ui.auctionTitle}`}>
@@ -2245,7 +2430,6 @@ export default function LoanApplyPage() {
                         </form>
                       )}
 
-                      {/* FORM OPSI 2: LELANG TENOR (MAX 12 BULAN + KETIK ANGKA + MAX 3X MINTA UP) */}
                       {auctionMode === 'tenor' && (
                         <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
@@ -2303,7 +2487,6 @@ export default function LoanApplyPage() {
                         </form>
                       )}
 
-                      {/* FORM OPSI 3: UPGRADE KONTRAK 1 / KONTRAK 2 -> KONTRAK 3 */}
                       {auctionMode === 'upgrade_collateral' && canUpgradeToContract3 && (
                         <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
                           <div className={`p-2 rounded-lg border text-[11px] ${ui.alertInfo}`}>
@@ -2502,10 +2685,10 @@ export default function LoanApplyPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM + TOGGLE CEKLIS KEBENARAN DATA DIRI */}
+          {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM + KOLOM NOREK DEBITUR */}
           <div className="space-y-3">
             <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-1. Data Identitas Peminjam (Wajib Diisi Semua)
+              1. Data Identitas &amp; Rekening Pencairan Peminjam (Wajib Diisi Semua)
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2570,6 +2753,23 @@ export default function LoanApplyPage() {
               </div>
             </div>
 
+            <div>
+              <label className={`block text-xs mb-1 ${ui.labelText}`}>
+                No. Rekening Bank / E-Wallet Debitur (Tujuan Pencairan Dana) *
+              </label>
+              <input
+                type="text"
+                required
+                value={form.debtorAccountInfo}
+                onChange={(e) => setForm({ ...form, debtorAccountInfo: e.target.value })}
+                placeholder="Contoh: BCA 1234567890 a.n Nama Peminjam / DANA 0812xxxxxxxx"
+                className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
+              />
+              <span className={`text-[10px] block mt-1 ${ui.mutedText}`}>
+                Nama pemilik rekening / e-wallet wajib sesuai dengan nama peminjam di KTP dan akan tercantum pada kontrak.
+              </span>
+            </div>
+
             {/* TOGGLE CEKLIS VERIFIKASI DATA DIRI DIISI DENGAN BENAR */}
             <label
               className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer select-none transition-colors ${
@@ -2588,10 +2788,10 @@ export default function LoanApplyPage() {
                 className="mt-0.5 accent-emerald-500 disabled:opacity-40"
               />
               <span className={`text-xs font-semibold leading-snug ${ui.headingText}`}>
-                Saya menyatakan bahwa seluruh data diri di atas (Nama Lengkap, NIK, Alamat, No. HP, dan Kontak Darurat) telah diisi dengan benar dan sesuai identitas asli. *
+                Saya menyatakan bahwa seluruh data diri di atas (Nama Lengkap, NIK, Alamat, No. HP, Kontak Darurat, dan No. Rekening Pencairan) telah diisi dengan benar dan sesuai identitas asli. *
                 {!isIdentityFieldsFilled && (
                   <span className={`block text-[10px] font-normal mt-0.5 ${ui.mutedText}`}>
-                    (Lengkapi semua kolom data diri di atas terlebih dahulu untuk mengaktifkan centang ini)
+                    (Lengkapi semua kolom data diri &amp; rekening di atas terlebih dahulu untuk mengaktifkan centang ini)
                   </span>
                 )}
               </span>
@@ -2602,7 +2802,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
+                2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
               </span>
               <div className="flex items-center gap-1.5">
                 <span className={`text-[11px] ${ui.labelText}`}>Mata Uang Kontrak:</span>
@@ -2730,7 +2930,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-3. Rincian Pinjaman & Penawaran Imbalan Jasa
+                3. Rincian Pinjaman & Penawaran Imbalan Jasa
               </span>
               <span className={`text-[11px] font-mono ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                 Batas {selectedContract.badge}: {formatMoney(contractLimits.min)} – {formatMoney(contractLimits.max)}
@@ -2855,7 +3055,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
                 <div className={ui.softText}>
-- Periode Awal: {penaltyInfo.firstPeriod}{' '}
+                  - Periode Awal: {penaltyInfo.firstPeriod}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       ({formatMoney(penaltyInfo.estFirstPenalty)})
@@ -2864,7 +3064,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
                 <div className={ui.softText}>
-- Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
+                  - Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       (Maks {formatMoney(penaltyInfo.estMaxPenalty)})
@@ -2879,7 +3079,7 @@ export default function LoanApplyPage() {
           {selectedContract.requiresCollateral && (
             <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
               <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
+                4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
               </div>
 
               <div>
@@ -2961,7 +3161,7 @@ export default function LoanApplyPage() {
 
               <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
                 <span className={`font-semibold ${ui.headingText}`}>
-3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
+                  3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
                 </span>
                 <span className={`text-[10px] leading-snug ${ui.mutedText}`}>
                   Selfie memegang KTP beserta kertas berisi cap sidik jari &amp; nama lengkap.
@@ -2979,7 +3179,7 @@ export default function LoanApplyPage() {
             </div>
           </div>
 
-          {/* BAGIAN 6 (ATAU 5): TANDA TANGAN & CAP SIDIK JARI DEBITUR (OTOMATIS MASUK DOKUMEN KONTRAK) */}
+          {/* BAGIAN 6 (ATAU 5): TANDA TANGAN & CAP SIDIK JARI DEBITUR */}
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div>
               <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>

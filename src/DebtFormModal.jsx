@@ -67,6 +67,7 @@ export default function DebtFormModal({
   const [paidInstallments, setPaidInstallments] = useState('0');
   const [paymentMethodKey, setPaymentMethodKey] = useState('transfer');
   const [paymentAccountInfo, setPaymentAccountInfo] = useState('');
+  const [debtorAccountInfo, setDebtorAccountInfo] = useState('');
   const [customClauses, setCustomClauses] = useState([]);
 
   const formatLocalDateStr = (dateObj) => {
@@ -147,6 +148,7 @@ export default function DebtFormModal({
       setPaidInstallments(initialData.paidInstallments ? String(initialData.paidInstallments) : '0');
       setPaymentMethodKey(initialData.paymentMethodKey || 'transfer');
       setPaymentAccountInfo(initialData.paymentAccountInfo || '');
+      setDebtorAccountInfo(initialData.debtorAccountInfo || '');
       setCustomClauses(Array.isArray(initialData.customClauses) ? initialData.customClauses : []);
     } else {
       setName('');
@@ -186,6 +188,7 @@ export default function DebtFormModal({
       setPaidInstallments('0');
       setPaymentMethodKey('transfer');
       setPaymentAccountInfo('');
+      setDebtorAccountInfo('');
       setCustomClauses([]);
     }
   }, [isOpen, initialData, categories, loanTypes, managerCurrency]);
@@ -359,6 +362,7 @@ export default function DebtFormModal({
       paidInstallments,
       paymentMethodKey,
       paymentAccountInfo,
+      debtorAccountInfo,
       customClauses
     });
   };
@@ -656,6 +660,24 @@ export default function DebtFormModal({
                 />
               </div>
             )}
+
+            {/* KOLOM KHUSUS NO. REKENING / E-WALLET DEBITUR (PENERIMA DANA) */}
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-400 mb-1 flex items-center gap-1">
+                <CreditCard className="w-3.5 h-3.5 text-emerald-400" />{' '}
+                {t.debtorAccountLabel || 'No. Rekening / E-Wallet Debitur (Pencairan Dana)'}
+              </label>
+              <input
+                type="text"
+                placeholder={
+                  t.debtorAccountPlaceholder ||
+                  'Contoh: BCA 1234567890 a.n Debitur / DANA 0812xxx...'
+                }
+                value={debtorAccountInfo}
+                onChange={(e) => setDebtorAccountInfo(e.target.value)}
+                className={`w-full rounded-xl p-2.5 text-sm border ${inputBg}`}
+              />
+            </div>
           </div>
 
           {/* Installment Mode */}
