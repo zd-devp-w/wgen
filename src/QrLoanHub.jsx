@@ -1792,49 +1792,44 @@ export default function QrLoanHub({
     if (onApproveApplication) {
       const fingerprint = app.debtor_fingerprint || app.debtorFingerprint || '';
       const signature = app.debtor_signature || app.debtorSignature || '';
+
+      // Ambil rekening kreditur dari state qrLinkData ATAU fallback langsung ke localStorage
+      const fallbackPaymentAcc =
+        qrLinkData?.payment_account_info ||
+        qrPaymentAccount ||
+        localStorage.getItem('wgen_default_payment_account') ||
+        '';
+      const fallbackPaymentMethod =
+        qrLinkData?.payment_method_key ||
+        qrPaymentMethod ||
+        localStorage.getItem('wgen_default_payment_method') ||
+        'transfer';
+
+      const effectiveQrData = {
+        ...(qrLinkData || {}),
+        payment_account_info: fallbackPaymentAcc,
+        payment_method_key: fallbackPaymentMethod
+      };
+
       const enrichedApp = {
         ...app,
         debtor_fingerprint: fingerprint,
         debtorFingerprint: fingerprint,
         debtor_signature: signature,
-        debtorSignature: signature
+        debtorSignature: signature,
+        // Sertakan juga di object app agar mudah dibaca DebtFormModal
+        lender_payment_account: fallbackPaymentAcc,
+        debtor_account_info:
+          app.debtor_account_info ||
+          app.borrower_account_info ||
+          app.disbursement_account ||
+          ''
       };
-      onApproveApplication(enrichedApp, qrLinkData);
+
+      onApproveApplication(enrichedApp, effectiveQrData);
     }
   };
-
-  // === TEMPLATE WA & MODAL AKSI TERPADU ===
-  const buildWaMessage = (templateKey, app, extra = {}) => {
-    const rawTpl = waTemplates[templateKey] || '';
-    const linkStatus = `${PUBLIC_WEB_ORIGIN}/apply?ticket=${app.id}`;
-    const currCode = app.currency || managerCurrency || 'IDR';
-    const basePrincipal = Number(app.requested_amount || 0);
-    const activePrincipal =
-      extra.offeredPrincipal !== undefined && extra.offeredPrincipal !== ''
-        ? Number(extra.offeredPrincipal) || basePrincipal
-        : Number(app.counter_principal_amount || basePrincipal);
-
-    const activeTenor =
-      extra.offeredTenor !== undefined && extra.offeredTenor !== ''
-        ? Number(extra.offeredTenor) || Number(app.tenor_months || 1)
-        : Number(app.approved_tenor_months || app.tenor_months || 1);
-
-    const nominalStr = `${currCode} ${basePrincipal.toLocaleString('id-ID')}`;
-    const pokokStr = `${currCode} ${activePrincipal.toLocaleString('id-ID')}`;
-
-    return rawTpl
-      .replace(/\{nama\}/g, app.borrower_name || '')
-      .replace(/\{nominal\}/g, nominalStr)
-      .replace(/\{pokok\}/g, pokokStr)
-      .replace(/\{jasa\}/g, String(getEffectiveRewardPercent(app)))
-      .replace(/\{tenor\}/g, String(activeTenor))
-      .replace(/\{jaminan\}/g, app.collateral_desc || 'Tanpa Jaminan')
-      .replace(/\{alasan\}/g, extra.reasonText ?? app.rejection_reason ?? '-')
-      .replace(/\{feedback_jaminan\}/g, extra.collateralNote ?? app.collateral_feedback ?? '-')
-      .replace(/\{alamat_drop\}/g, extra.dropAddress ?? dropAddressDefault)
-      .replace(/\{link_status\}/g, linkStatus);
-  };
-
+  
   const getDefaultReasonForType = (type, app, principalVal, tenorVal) => {
     if (type === 'counter_offer') {
       return `Imbalan jasa (${getEffectiveRewardPercent(app)}%) belum sesuai kesepakatan. Silakan ajukan penawaran imbalan jasa ulang.`;
