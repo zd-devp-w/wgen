@@ -684,20 +684,15 @@ export default function App() {
                 </div>
               </div>
 
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={async () => {
-                  const targetUrl = 'https://wgen-psi.vercel.app/';
-                  if (Capacitor.isNativePlatform()) {
-                    await Browser.open({ url: targetUrl });
-                  } else {
-                    window.open(targetUrl, '_blank', 'noopener,noreferrer');
-                  }
-                }}
-                className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
-              >
-                {systemT.updateBtn}
-              </motion.button>
+              <motion.a
+             whileTap={{ scale: 0.95 }}
+             href="https://wgen-psi.vercel.app/"
+             target="_blank"
+             rel="noopener noreferrer"
+             className={`block w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
+           >
+             {systemT.updateBtn}
+           </motion.a>
             </motion.div>
           </div>
         )}
