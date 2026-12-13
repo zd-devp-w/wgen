@@ -20,34 +20,21 @@ function generateAppId() {
   return `APP-${digits}-${suffix}`; // Total: 4 + 8 + 1 + 6 = 17 karakter
 }
 
-// 0a. Migrasi aman: Pastikan kolom tambahan & kolom Hotline tersedia di tabel lender_qr_links
-let qrColumnsEnsured = false;
+// 0a & 0b. Migrasi paralel (1x jalan, tidak bikin loading lama)
+let columnsEnsured = false;
 export async function ensureQrLinkExtraColumns() {
-  if (qrColumnsEnsured) return;
-  const alters = [
+  return ensureApplicationExtraColumns();
+}
+
+export async function ensureApplicationExtraColumns() {
+  if (columnsEnsured) return;
+  const statements = [
     `ALTER TABLE lender_qr_links ADD COLUMN payment_destination TEXT DEFAULT ''`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_enabled INTEGER DEFAULT 1`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_label TEXT DEFAULT 'Hotline Bantuan & Konfirmasi'`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_phone TEXT DEFAULT ''`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_hours TEXT DEFAULT ''`,
-    `ALTER TABLE lender_qr_links ADD COLUMN hotline_note TEXT DEFAULT ''`
-  ];
-  for (const sql of alters) {
-    try {
-      await turso.execute(sql);
-    } catch (_) {
-      // Abaikan jika kolom sudah ada di database
-    }
-  }
-  qrColumnsEnsured = true;
-}
-
-// 0b. Migrasi aman: Pastikan seluruh kolom tambahan & tabel arsip tiket terhapus tersedia di Turso
-let columnsEnsured = false;
-export async function ensureApplicationExtraColumns() {
-  if (columnsEnsured) return;
-  await ensureQrLinkExtraColumns();
-  const alters = [
+    `ALTER TABLE lender_qr_links ADD COLUMN hotline_note TEXT DEFAULT ''`,
     `ALTER TABLE loan_applications ADD COLUMN reward_percent REAL DEFAULT 12.5`,
     `ALTER TABLE loan_applications ADD COLUMN contract_type TEXT DEFAULT 'secured_collateral'`,
     `ALTER TABLE loan_applications ADD COLUMN collateral_value REAL DEFAULT 0`,
@@ -62,27 +49,16 @@ export async function ensureApplicationExtraColumns() {
     `ALTER TABLE loan_applications ADD COLUMN paid_installments INTEGER DEFAULT 0`,
     `ALTER TABLE loan_applications ADD COLUMN installment_history TEXT DEFAULT '[]'`,
     `ALTER TABLE loan_applications ADD COLUMN payment_destination TEXT DEFAULT ''`,
-    `ALTER TABLE loan_applications ADD COLUMN updated_at TEXT`
-  ];
-  for (const sql of alters) {
-    try {
-      await turso.execute(sql);
-    } catch (_) {
-      // Abaikan jika kolom sudah ada di database
-    }
-  }
-
-  // Tabel ringan hanya mencatat ID tiket yang sudah selesai & dihapus permanen (tanpa data pribadi)
-  await turso.execute(`
-    CREATE TABLE IF NOT EXISTS deleted_loan_tickets (
+    `ALTER TABLE loan_applications ADD COLUMN updated_at TEXT`,
+    `CREATE TABLE IF NOT EXISTS deleted_loan_tickets (
       id TEXT PRIMARY KEY,
       deleted_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
+    )`
+  ];
 
+  await Promise.allSettled(statements.map((sql) => turso.execute(sql)));
   columnsEnsured = true;
 }
-
 // 0c. Migrasi aman: Pastikan tabel khusus bukti drop jaminan tersedia di Turso
 let dropTableEnsured = false;
 export async function ensureCollateralDropTable() {
@@ -463,25 +439,61 @@ async function hydrateApplicationRecord(row) {
   }
 }
 
-// 6. Ambil daftar pengajuan masuk untuk akun lender yang sedang login
+// 6. Ambil daftar pengajuan masuk (ringan & cepat tanpa menarik foto KTP/Selfie raksasa di awal)
 export async function getIncomingApplications(lenderUid, statusFilter = 'pending') {
   if (!lenderUid) return [];
   await ensureApplicationExtraColumns();
 
-  const res =
+  const lightColumns = `
+    id, qr_token, lender_uid, borrower_name, debtor_id, debtor_address,
+    borrower_phone, emergency_phone, requested_amount, currency,
+    reward_percent, contract_type, tenor_months, is_installment,
+    has_collateral, collateral_desc, collateral_value, counter_principal_amount,
+    principal_add_requests, debtor_fingerprint, debtor_signature,
+    rejection_reason, collateral_feedback, notes, payment_destination,
+    status, paid_amount, paid_installments, installment_history,
+    created_at, updated_at
+  `;
+
+  const [res, qrRes] = await Promise.all([
     statusFilter === 'all'
-      ? await turso.execute({
-          sql: `SELECT * FROM loan_applications WHERE lender_uid = ? ORDER BY created_at DESC`,
+      ? turso.execute({
+          sql: `SELECT ${lightColumns} FROM loan_applications
+                WHERE lender_uid = ? AND status NOT IN ('rejected', 'settled_deleted', 'cancelled', 'deleted')
+                ORDER BY created_at DESC`,
           args: [lenderUid]
         })
-      : await turso.execute({
-          sql: `SELECT * FROM loan_applications WHERE lender_uid = ? AND status = ? ORDER BY created_at DESC`,
+      : turso.execute({
+          sql: `SELECT ${lightColumns} FROM loan_applications
+                WHERE lender_uid = ? AND status = ?
+                ORDER BY created_at DESC`,
           args: [lenderUid, statusFilter]
-        });
+        }),
+    turso.execute({
+      sql: `SELECT token, payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
+            FROM lender_qr_links WHERE lender_uid = ? ORDER BY created_at DESC LIMIT 1`,
+      args: [lenderUid]
+    })
+  ]);
 
-  return Promise.all(res.rows.map((r) => hydrateApplicationRecord(r)));
+  const qrRow = qrRes.rows?.[0] || {};
+  return res.rows.map((row) => ({
+    ...row,
+    debtor_fingerprint: row.debtor_fingerprint || '',
+    debtorFingerprint: row.debtor_fingerprint || '',
+    debtor_signature: row.debtor_signature || '',
+    debtorSignature: row.debtor_signature || '',
+    payment_destination:
+      row.payment_destination && String(row.payment_destination).trim()
+        ? row.payment_destination
+        : qrRow.payment_destination || '',
+    hotline_enabled: qrRow.hotline_enabled ?? 1,
+    hotline_label: qrRow.hotline_label || 'Hotline Bantuan & Konfirmasi',
+    hotline_phone: qrRow.hotline_phone || '',
+    hotline_hours: qrRow.hotline_hours || '',
+    hotline_note: qrRow.hotline_note || ''
+  }));
 }
-
 // 7. Ubah status pengajuan sederhana
 export async function updateApplicationStatus(applicationId, status) {
   await ensureApplicationExtraColumns();

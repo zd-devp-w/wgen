@@ -1798,58 +1798,58 @@ export default function QrLoanHub({
   };
 
   // === LEMPAR DATA KE FORM UTAMA DEBTMANAGER SAAT ACC ===
-  const triggerApproveToParent = (app) => {
-    setShowInboxModal(false);
-    if (onApproveApplication) {
-      const fingerprint = app.debtor_fingerprint || app.debtorFingerprint || '';
-      const signature = app.debtor_signature || app.debtorSignature || '';
+const triggerApproveToParent = async (app) => {
+  setShowInboxModal(false);
+  if (onApproveApplication) {
+    const fullApp = (await getLoanApplicationById(app.id).catch(() => null)) || app;
+    const fingerprint = fullApp.debtor_fingerprint || fullApp.debtorFingerprint || '';
+    const signature = fullApp.debtor_signature || fullApp.debtorSignature || '';
 
-      const fallbackPaymentAcc =
-        qrLinkData?.payment_account_info ||
-        qrPaymentAccount ||
-        localStorage.getItem('wgen_default_payment_account') ||
-        '';
-      const fallbackPaymentMethod =
-        qrLinkData?.payment_method_key ||
-        qrPaymentMethod ||
-        localStorage.getItem('wgen_default_payment_method') ||
-        'transfer';
+    const fallbackPaymentAcc =
+      qrLinkData?.payment_account_info ||
+      qrPaymentAccount ||
+      localStorage.getItem('wgen_default_payment_account') ||
+      '';
+    const fallbackPaymentMethod =
+      qrLinkData?.payment_method_key ||
+      qrPaymentMethod ||
+      localStorage.getItem('wgen_default_payment_method') ||
+      'transfer';
 
-      const extractedDebtorAccount = String(
-        app.debtor_account_info ||
-          app.debtorAccountInfo ||
-          app.borrower_account_info ||
-          app.borrowerAccountInfo ||
-          app.disbursement_account ||
-          ''
-      ).trim();
+    const extractedDebtorAccount = String(
+      fullApp.debtor_account_info ||
+        fullApp.debtorAccountInfo ||
+        fullApp.borrower_account_info ||
+        fullApp.borrowerAccountInfo ||
+        fullApp.disbursement_account ||
+        ''
+    ).trim();
 
-      try {
-        sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
-        sessionStorage.setItem('wgen_pending_qr_app_id', String(app.id || ''));
-      } catch {}
+    try {
+      sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
+      sessionStorage.setItem('wgen_pending_qr_app_id', String(fullApp.id || ''));
+    } catch {}
 
-      const effectiveQrData = {
-        ...(qrLinkData || {}),
-        payment_account_info: fallbackPaymentAcc,
-        payment_method_key: fallbackPaymentMethod
-      };
+    const effectiveQrData = {
+      ...(qrLinkData || {}),
+      payment_account_info: fallbackPaymentAcc,
+      payment_method_key: fallbackPaymentMethod
+    };
 
-      const enrichedApp = {
-        ...app,
-        debtor_fingerprint: fingerprint,
-        debtorFingerprint: fingerprint,
-        debtor_signature: signature,
-        debtorSignature: signature,
-        lender_payment_account: fallbackPaymentAcc,
-        debtorAccountInfo: extractedDebtorAccount,
-        debtor_account_info: extractedDebtorAccount
-      };
+    const enrichedApp = {
+      ...fullApp,
+      debtor_fingerprint: fingerprint,
+      debtorFingerprint: fingerprint,
+      debtor_signature: signature,
+      debtorSignature: signature,
+      lender_payment_account: fallbackPaymentAcc,
+      debtorAccountInfo: extractedDebtorAccount,
+      debtor_account_info: extractedDebtorAccount
+    };
 
-      onApproveApplication(enrichedApp, effectiveQrData);
-    }
-  };
-
+    onApproveApplication(enrichedApp, effectiveQrData);
+  }
+};
   const buildWaMessage = (type, app, overrides = {}) => {
     if (!app) return '';
     const curr = (app.currency || managerCurrency || 'IDR').toUpperCase();
