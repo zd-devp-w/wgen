@@ -984,6 +984,35 @@ export default function QrLoanHub({
           : Promise.resolve([])
       ]);
 
+      // === TARUH KODE DI SINI ===
+      if (Array.isArray(debts)) {
+        const activeQrIdsInDebts = new Set(
+          debts
+            .map((d) => String(d.qrApplicationId || '').trim())
+            .filter(Boolean)
+        );
+        const activeNamesInDebts = new Set(
+          debts
+            .map((d) => String(d.name || '').trim().toLowerCase())
+            .filter(Boolean)
+        );
+
+        const orphanApprovedApps = allRows.filter((row) => {
+          if (String(row.status || '').toLowerCase() !== 'approved') return false;
+          const idExists = activeQrIdsInDebts.has(String(row.id || '').trim());
+          const nameExists = activeNamesInDebts.has(
+            String(row.borrower_name || '').trim().toLowerCase()
+          );
+          return !idExists && !nameExists;
+        });
+
+        for (const orphan of orphanApprovedApps) {
+          await deleteSettledLoanApplication(orphan.id, {
+            forceDeleteAfterPickup: true
+          }).catch(() => {});
+        }
+      }
+
       const INACTIVE_STATUSES = new Set([
         'approved',
         'rejected',
@@ -992,7 +1021,6 @@ export default function QrLoanHub({
         'cancelled',
         'deleted'
       ]);
-
       const activeApps = allRows.filter((row) => {
         if (locallyClosedAppIdsRef.current.has(row.id)) return false;
         const st = String(row.status || '').toLowerCase().trim();
@@ -1262,7 +1290,7 @@ export default function QrLoanHub({
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [qrFeatureEnabled]);
+  }, [qrFeatureEnabled, debts]);
 
   useEffect(() => {
     if (onMarkApplicationApprovedRef) {

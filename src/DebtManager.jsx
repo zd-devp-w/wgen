@@ -9,6 +9,7 @@ import { auth } from './lib/firebase';
 import { convertCurrencyDynamic, fetchLiveExchangeRates, getCurrencySymbolDynamic } from './lib/currencyService';
 
 import QrLoanHub from './QrLoanHub';
+import { deleteSettledLoanApplication } from './services/qrLoanService';
 import DebtFormModal from './DebtFormModal';
 import { buildAdjustedContractHtml } from './utils/contractParser';
 import { showConfirm } from './lib/dialog';
@@ -2414,27 +2415,11 @@ const t = translations[language] || translations['id'];
           args: [String(id), userId]
         });
 
+        // Hapus juga record pengajuan di QR / Halaman Cek Status
         if (targetDebt.qrApplicationId) {
-          const appId = String(targetDebt.qrApplicationId);
-          await Promise.allSettled([
-            turso.execute({
-              sql: `DELETE FROM qr_loan_applications WHERE id = ?`,
-              args: [appId]
-            }),
-            turso.execute({
-              sql: `DELETE FROM qr_installment_proofs WHERE application_id = ?`,
-              args: [appId]
-            }),
-            turso.execute({
-              sql: `DELETE FROM qr_installment_reports WHERE application_id = ?`,
-              args: [appId]
-            })
-          ]);
-        } else if (targetDebt.name) {
-          await turso.execute({
-            sql: `DELETE FROM qr_loan_applications WHERE LOWER(borrower_name) = ? AND status = 'approved'`,
-            args: [String(targetDebt.name).trim().toLowerCase()]
-          });
+          await deleteSettledLoanApplication(String(targetDebt.qrApplicationId), {
+            forceDeleteAfterPickup: true
+          }).catch(() => {});
         }
       } catch (err) {
         console.warn('Offline Delete: Dihapus lokal, akan disinkron saat online', err.message);
