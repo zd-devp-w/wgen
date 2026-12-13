@@ -156,27 +156,29 @@ export default function DebtFormModal({
       );
       const pendingSessionAccount = (() => {
         try {
-          const pendingAppId = sessionStorage.getItem('wgen_pending_qr_app_id') || '';
-          const currentAppId = String(initialData.qrApplicationId || initialData.id || '');
-          if (!pendingAppId || !currentAppId || pendingAppId === currentAppId) {
-            return sessionStorage.getItem('wgen_pending_qr_debtor_account') || '';
-          }
-          return '';
+          return sessionStorage.getItem('wgen_pending_qr_debtor_account') || '';
         } catch {
           return '';
         }
       })();
 
-      setDebtorAccountInfo(
+      const resolvedDebtorAcc =
         initialData.debtorAccountInfo ||
-          initialData.debtor_account_info ||
-          initialData.borrowerAccountInfo ||
-          initialData.borrower_account_info ||
-          initialData.disbursementAccount ||
-          initialData.disbursement_account ||
-          pendingSessionAccount ||
-          ''
-      );
+        initialData.debtor_account_info ||
+        initialData.borrowerAccountInfo ||
+        initialData.borrower_account_info ||
+        initialData.disbursementAccount ||
+        initialData.disbursement_account ||
+        pendingSessionAccount ||
+        '';
+
+      setDebtorAccountInfo(resolvedDebtorAcc);
+      if (resolvedDebtorAcc) {
+        try {
+          sessionStorage.removeItem('wgen_pending_qr_debtor_account');
+          sessionStorage.removeItem('wgen_pending_qr_app_id');
+        } catch {}
+      }
       setCustomClauses(Array.isArray(initialData.customClauses) ? initialData.customClauses : []);
     } else {
       setName('');

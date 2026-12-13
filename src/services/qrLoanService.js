@@ -49,6 +49,7 @@ export async function ensureApplicationExtraColumns() {
     `ALTER TABLE loan_applications ADD COLUMN paid_installments INTEGER DEFAULT 0`,
     `ALTER TABLE loan_applications ADD COLUMN installment_history TEXT DEFAULT '[]'`,
     `ALTER TABLE loan_applications ADD COLUMN payment_destination TEXT DEFAULT ''`,
+    `ALTER TABLE loan_applications ADD COLUMN debtor_account_info TEXT DEFAULT ''`,
     `ALTER TABLE loan_applications ADD COLUMN updated_at TEXT`,
     `CREATE TABLE IF NOT EXISTS deleted_loan_tickets (
       id TEXT PRIMARY KEY,
@@ -59,6 +60,7 @@ export async function ensureApplicationExtraColumns() {
   await Promise.allSettled(statements.map((sql) => turso.execute(sql)));
   columnsEnsured = true;
 }
+
 // 0c. Migrasi aman: Pastikan tabel khusus bukti drop jaminan tersedia di Turso
 let dropTableEnsured = false;
 export async function ensureCollateralDropTable() {
@@ -335,6 +337,16 @@ export async function submitLoanApplication(payload) {
     ''
   ).trim();
 
+  const resolvedDebtorAccount = (
+    payload.debtorAccountInfo ||
+    payload.debtor_account_info ||
+    payload.borrowerAccountInfo ||
+    payload.borrower_account_info ||
+    payload.disbursementAccount ||
+    payload.disbursement_account ||
+    ''
+  ).trim();
+
   const resolvedDebtorFingerprint = payload.debtorFingerprint || payload.debtor_fingerprint || '';
   const resolvedDebtorSignature = payload.debtorSignature || payload.debtor_signature || '';
 
@@ -347,8 +359,8 @@ export async function submitLoanApplication(payload) {
             photo_id, photo_selfie, photo_selfie_id,
             debtor_fingerprint, debtor_signature,
             photo_collateral_1, photo_collateral_2,
-            notes, payment_destination, status, paid_amount, paid_installments, installment_history, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '[]', ?)`,
+            notes, payment_destination, debtor_account_info, status, paid_amount, paid_installments, installment_history, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '[]', ?)`,
     args: [
       id,
       qrInfo.token,
@@ -376,6 +388,7 @@ export async function submitLoanApplication(payload) {
       isWithCollateral ? (payload.photoCollateral2 || '') : '',
       (payload.notes || '').trim(),
       resolvedPaymentDestination,
+      resolvedDebtorAccount,
       nowIso
     ]
   });
@@ -383,7 +396,8 @@ export async function submitLoanApplication(payload) {
   return {
     id,
     lenderName: qrInfo.lender_name,
-    paymentDestination: resolvedPaymentDestination
+    paymentDestination: resolvedPaymentDestination,
+    debtorAccountInfo: resolvedDebtorAccount
   };
 }
 
@@ -391,8 +405,17 @@ export async function submitLoanApplication(payload) {
 async function hydrateApplicationRecord(row) {
   if (!row) return null;
 
+  const resolvedDebtorAcc =
+    row.debtor_account_info ||
+    row.debtorAccountInfo ||
+    row.borrower_account_info ||
+    row.borrowerAccountInfo ||
+    '';
+
   const enriched = {
     ...row,
+    debtor_account_info: resolvedDebtorAcc,
+    debtorAccountInfo: resolvedDebtorAcc,
     debtor_fingerprint: row.debtor_fingerprint || row.debtorFingerprint || '',
     debtorFingerprint: row.debtor_fingerprint || row.debtorFingerprint || '',
     debtor_signature: row.debtor_signature || row.debtorSignature || '',
@@ -450,7 +473,7 @@ export async function getIncomingApplications(lenderUid, statusFilter = 'pending
     reward_percent, contract_type, tenor_months, is_installment,
     has_collateral, collateral_desc, collateral_value, counter_principal_amount,
     principal_add_requests, debtor_fingerprint, debtor_signature,
-    rejection_reason, collateral_feedback, notes, payment_destination,
+    rejection_reason, collateral_feedback, notes, payment_destination, debtor_account_info,
     status, paid_amount, paid_installments, installment_history,
     created_at, updated_at
   `;
@@ -477,23 +500,29 @@ export async function getIncomingApplications(lenderUid, statusFilter = 'pending
   ]);
 
   const qrRow = qrRes.rows?.[0] || {};
-  return res.rows.map((row) => ({
-    ...row,
-    debtor_fingerprint: row.debtor_fingerprint || '',
-    debtorFingerprint: row.debtor_fingerprint || '',
-    debtor_signature: row.debtor_signature || '',
-    debtorSignature: row.debtor_signature || '',
-    payment_destination:
-      row.payment_destination && String(row.payment_destination).trim()
-        ? row.payment_destination
-        : qrRow.payment_destination || '',
-    hotline_enabled: qrRow.hotline_enabled ?? 1,
-    hotline_label: qrRow.hotline_label || 'Hotline Bantuan & Konfirmasi',
-    hotline_phone: qrRow.hotline_phone || '',
-    hotline_hours: qrRow.hotline_hours || '',
-    hotline_note: qrRow.hotline_note || ''
-  }));
+  return res.rows.map((row) => {
+    const resolvedDebtorAcc = row.debtor_account_info || '';
+    return {
+      ...row,
+      debtor_account_info: resolvedDebtorAcc,
+      debtorAccountInfo: resolvedDebtorAcc,
+      debtor_fingerprint: row.debtor_fingerprint || '',
+      debtorFingerprint: row.debtor_fingerprint || '',
+      debtor_signature: row.debtor_signature || '',
+      debtorSignature: row.debtor_signature || '',
+      payment_destination:
+        row.payment_destination && String(row.payment_destination).trim()
+          ? row.payment_destination
+          : qrRow.payment_destination || '',
+      hotline_enabled: qrRow.hotline_enabled ?? 1,
+      hotline_label: qrRow.hotline_label || 'Hotline Bantuan & Konfirmasi',
+      hotline_phone: qrRow.hotline_phone || '',
+      hotline_hours: qrRow.hotline_hours || '',
+      hotline_note: qrRow.hotline_note || ''
+    };
+  });
 }
+
 // 7. Ubah status pengajuan sederhana
 export async function updateApplicationStatus(applicationId, status) {
   await ensureApplicationExtraColumns();
