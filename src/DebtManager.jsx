@@ -2381,7 +2381,7 @@ const t = translations[language] || translations['id'];
           nowIso, nowIso
         ]
       });
-      
+
       if (approvedApplicationId) {
         if (markQrAppApprovedRef.current) {
           await markQrAppApprovedRef.current(approvedApplicationId);
@@ -4275,6 +4275,11 @@ const t = translations[language] || translations['id'];
                             </div>
                           )}
                         </div>
+                        {debt.debtorAccountInfo && (
+                          <div className={`text-[11px] font-mono mt-1 px-2 py-1 rounded border w-fit ${isDarkMode ? 'bg-emerald-950/50 text-emerald-300 border-emerald-800' : 'bg-emerald-50 text-emerald-700 border-emerald-300'}`}>
+                            Rek. Debitur: {debt.debtorAccountInfo}
+                          </div>
+                        )}
                         <div className="mt-2">
                           <span className="text-slate-400 text-xs block">{t.tenor}</span>
                           <span className={`font-medium flex items-center gap-1 mt-0.5 text-xs ${isDarkMode ? 'text-slate-200' : 'text-slate-700'}`}>
