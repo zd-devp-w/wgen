@@ -154,11 +154,27 @@ export default function DebtFormModal({
           localStorage.getItem('wgen_default_payment_account') ||
           ''
       );
+      const pendingSessionAccount = (() => {
+        try {
+          const pendingAppId = sessionStorage.getItem('wgen_pending_qr_app_id') || '';
+          const currentAppId = String(initialData.qrApplicationId || initialData.id || '');
+          if (!pendingAppId || !currentAppId || pendingAppId === currentAppId) {
+            return sessionStorage.getItem('wgen_pending_qr_debtor_account') || '';
+          }
+          return '';
+        } catch {
+          return '';
+        }
+      })();
+
       setDebtorAccountInfo(
         initialData.debtorAccountInfo ||
           initialData.debtor_account_info ||
+          initialData.borrowerAccountInfo ||
           initialData.borrower_account_info ||
+          initialData.disbursementAccount ||
           initialData.disbursement_account ||
+          pendingSessionAccount ||
           ''
       );
       setCustomClauses(Array.isArray(initialData.customClauses) ? initialData.customClauses : []);

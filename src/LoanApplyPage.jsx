@@ -549,8 +549,13 @@ export default function LoanApplyPage() {
     try {
       const app = await getLoanApplicationById(cleanId);
       if (!app) {
-        setTicketError('Nomor tiket pengajuan tidak ditemukan atau data sudah dihapus setelah lunas.');
-        setTicketData(null);
+        if (/^APP-/i.test(cleanId)) {
+          setTicketData({ id: cleanId.toUpperCase(), status: 'settled_deleted' });
+          setTicketError('');
+        } else {
+          setTicketError('Nomor tiket pengajuan tidak ditemukan.');
+          setTicketData(null);
+        }
       } else {
         setTicketData(app);
         const appContractType = detectTicketContractType(app);
@@ -1425,7 +1430,7 @@ export default function LoanApplyPage() {
   // =========================================================================
   if (trackingMode || (!tokenParam && !submittedResult)) {
     const status = ticketData?.status || '';
-    const isSettledDeleted = status === 'settled_deleted';
+    const isSettledDeleted = status === 'settled_deleted' || status === 'deleted';
     const ticketContractType = detectTicketContractType(ticketData);
     const isContract3 = ticketContractType === 'secured_collateral';
     const progress = extractInstallmentProgress(ticketData);
@@ -1567,19 +1572,22 @@ export default function LoanApplyPage() {
             </div>
           )}
 
-          {/* TAMPILAN KHUSUS JIKA PINJAMAN LUNAS & DATA DIRI SUDAH DIHAPUS PERMANEN */}
+          {/* TAMPILAN KHUSUS JIKA DATA TELAH DIHAPUS OLEH KREDITUR (KONTRAK 1, 2, & 3) */}
           {ticketData && isSettledDeleted && (
             <div className={`border rounded-xl p-5 space-y-3 text-xs text-center ${ui.alertSuccess}`}>
               <div className="w-11 h-11 rounded-full bg-emerald-500/20 border border-emerald-500 text-emerald-400 flex items-center justify-center mx-auto text-lg font-bold">
                 ✓
               </div>
               <div className={`font-bold text-sm ${ui.headingText}`}>
-                Pinjaman Lunas &amp; Data Diri Dihapus Permanen
+                Data Telah Dihapus oleh Kreditur
               </div>
               <p className="leading-relaxed">
-                Transaksi pinjaman dengan nomor tiket{' '}
-                <span className="font-mono font-bold">{ticketData.id}</span> telah dinyatakan selesai/lunas.
-                Seluruh data identitas, foto verifikasi, sidik jari, tanda tangan, serta dokumen jaminan Anda telah dihapus secara permanen dari sistem demi keamanan privasi.
+                Data telah dihapus oleh kreditur. Nomor pengajuan{' '}
+                <span className="font-mono font-bold">{ticketData.id}</span> sudah tidak berlaku.
+                Terima kasih atas transaksinya.
+              </p>
+              <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
+                Seluruh data identitas, foto verifikasi, sidik jari, tanda tangan, serta dokumen jaminan Anda telah dihapus permanen dari sistem demi keamanan privasi.
               </p>
             </div>
           )}

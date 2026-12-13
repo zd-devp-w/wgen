@@ -1793,7 +1793,6 @@ export default function QrLoanHub({
       const fingerprint = app.debtor_fingerprint || app.debtorFingerprint || '';
       const signature = app.debtor_signature || app.debtorSignature || '';
 
-      // Ambil rekening kreditur dari state qrLinkData ATAU fallback langsung ke localStorage
       const fallbackPaymentAcc =
         qrLinkData?.payment_account_info ||
         qrPaymentAccount ||
@@ -1804,6 +1803,21 @@ export default function QrLoanHub({
         qrPaymentMethod ||
         localStorage.getItem('wgen_default_payment_method') ||
         'transfer';
+
+      const extractedDebtorAccount = String(
+        app.debtor_account_info ||
+          app.debtorAccountInfo ||
+          app.borrower_account_info ||
+          app.borrowerAccountInfo ||
+          app.disbursement_account ||
+          ''
+      ).trim();
+
+      // Simpan sementara agar DebtFormModal selalu bisa membacanya meski DebtManager tidak meneruskan field ini
+      try {
+        sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
+        sessionStorage.setItem('wgen_pending_qr_app_id', String(app.id || ''));
+      } catch {}
 
       const effectiveQrData = {
         ...(qrLinkData || {}),
@@ -1817,19 +1831,58 @@ export default function QrLoanHub({
         debtorFingerprint: fingerprint,
         debtor_signature: signature,
         debtorSignature: signature,
-        // Sertakan juga di object app agar mudah dibaca DebtFormModal
         lender_payment_account: fallbackPaymentAcc,
-        debtor_account_info:
-          app.debtor_account_info ||
-          app.borrower_account_info ||
-          app.disbursement_account ||
-          ''
+        debtorAccountInfo: extractedDebtorAccount,
+        debtor_account_info: extractedDebtorAccount
       };
 
       onApproveApplication(enrichedApp, effectiveQrData);
     }
   };
-  
+  const buildWaMessage = (type, app, overrides = {}) => {
+    if (!app) return '';
+    const curr = (app.currency || managerCurrency || 'IDR').toUpperCase();
+    const rawNominal = Number(app.requested_amount || 0);
+    const rawPokok = Number(
+      overrides.offeredPrincipal !== undefined
+        ? overrides.offeredPrincipal
+        : app.counter_principal_amount || app.requested_amount || 0
+    );
+    const jasaPct = getEffectiveRewardPercent(app);
+    const tenorVal =
+      overrides.offeredTenor !== undefined
+        ? overrides.offeredTenor
+        : app.approved_tenor_months || app.tenor_months || 1;
+    const jaminanText =
+      Number(app.has_collateral) === 1 ? app.collateral_desc || 'Barang Jaminan' : 'Tanpa Jaminan';
+    const alasanText =
+      overrides.reasonText !== undefined ? overrides.reasonText : app.rejection_reason || '';
+    const feedbackJaminanText =
+      overrides.collateralNote !== undefined
+        ? overrides.collateralNote
+        : app.collateral_feedback || '';
+    const alamatDropText =
+      overrides.dropAddress !== undefined ? overrides.dropAddress : dropAddressDefault;
+    const statusUrl = `${PUBLIC_WEB_ORIGIN}/apply?ticket=${app.id}`;
+
+    const template =
+      waTemplates[type] || DEFAULT_WA_TEMPLATES[type] || DEFAULT_WA_TEMPLATES.counter_offer;
+
+    return template
+      .replace(/\{nama\}/g, app.borrower_name || 'Debitur')
+      .replace(/\{nominal\}/g, `${curr} ${rawNominal.toLocaleString('id-ID')}`)
+      .replace(/\{pokok\}/g, `${curr} ${rawPokok.toLocaleString('id-ID')}`)
+      .replace(/\{jasa\}/g, String(jasaPct))
+      .replace(/\{tenor\}/g, String(tenorVal))
+      .replace(/\{jaminan\}/g, jaminanText)
+      .replace(/\{feedback_jaminan\}/g, feedbackJaminanText)
+      .replace(/\{alamat_drop\}/g, alamatDropText)
+      .replace(/\{alasan\}/g, alasanText)
+      .replace(/\{link_status\}/g, statusUrl);
+  };
+
+
+
   const getDefaultReasonForType = (type, app, principalVal, tenorVal) => {
     if (type === 'counter_offer') {
       return `Imbalan jasa (${getEffectiveRewardPercent(app)}%) belum sesuai kesepakatan. Silakan ajukan penawaran imbalan jasa ulang.`;
@@ -2124,12 +2177,20 @@ export default function QrLoanHub({
   };
 
   // === KONFIRMASI JAMINAN SUDAH DISERAHKAN KEMBALI & HAPUS PERMANEN ===
-  const handleConfirmCollateralReturnedAndDelete = async (applicationId) => {
+ const handleConfirmCollateralReturnedAndDelete = async (applicationId) => {
     const ok = await showConfirm(t.confirmReturnDeletePrompt);
     if (!ok) return;
 
     try {
-      await deleteSettledLoanApplication(applicationId, { forceDeleteAfterPickup: true });
+      const res = await deleteSettledLoanApplication(applicationId, {
+        forceDeleteAfterPickup: true
+      });
+
+      // Fallback paksa jika backend masih mengembalikan collateral_warning_sent agar tidak loop
+      if (res?.action === 'collateral_warning_sent') {
+        await updateApplicationStatus(applicationId, 'settled_deleted').catch(() => {});
+      }
+
       setIncomingApps((prev) => prev.filter((item) => item.id !== applicationId));
       setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== applicationId));
 
