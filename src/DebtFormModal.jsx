@@ -154,7 +154,7 @@ export default function DebtFormModal({
           localStorage.getItem('wgen_default_payment_account') ||
           ''
       );
-      const pendingSessionAccount = (() => {
+     const pendingSessionAccount = (() => {
         try {
           return sessionStorage.getItem('wgen_pending_qr_debtor_account') || '';
         } catch {
@@ -396,7 +396,10 @@ export default function DebtFormModal({
       customClauses
     });
   };
-
+  try {
+      sessionStorage.removeItem('wgen_pending_qr_debtor_account');
+      sessionStorage.removeItem('wgen_pending_qr_app_id');
+    } catch {}
   const page4IdentitySlots = [
     { label: t.contract.photoSlotIdDebtor, val: photoIdDebtor, set: setPhotoIdDebtor },
     { label: t.contract.photoSlotSelfieDebtor, val: photoSelfieDebtor, set: setPhotoSelfieDebtor },
