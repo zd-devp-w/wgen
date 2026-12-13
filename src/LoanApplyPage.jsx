@@ -34,6 +34,9 @@ const CURRENCY_CODES = [
   'USD'
 ];
 
+// Validasi format kode tiket resmi (contoh: APP-67537133-cY8Y21 atau APP-1795250192)
+const VALID_TICKET_REGEX = /^APP-[A-Za-z0-9]{6,15}(-[A-Za-z0-9]{4,8})?$/;
+
 // Format tampilan angka dengan pemisah ribuan titik (.) dan desimal koma (,) saat mengetik
 function formatNumberInputDisplay(rawNumericStr, currencyCode) {
   if (rawNumericStr === '' || rawNumericStr === null || rawNumericStr === undefined) return '';
@@ -233,7 +236,7 @@ function extractDestinationAccount(ticketData, qrInfo) {
   return '';
 }
 
-// Ekstrak konfigurasi Hotline dari qrInfo / ticketData / localStorage (tombol selalu tampil)
+// Ekstrak konfigurasi Hotline dari qrInfo / ticketData / localStorage
 function resolveHotlineData(qrInfo, ticketData) {
   let localHotline = null;
   try {
@@ -543,19 +546,24 @@ export default function LoanApplyPage() {
   const fetchTicketStatus = async (idToCheck) => {
     const cleanId = (idToCheck || '').trim();
     if (!cleanId) return;
+
     setLoadingTicket(true);
     setTicketError('');
     setAuctionSuccessMsg('');
+
+    // Tolak langsung jika format atau panjang kode unik tidak sesuai tanpa menebak "terhapus"
+    if (!VALID_TICKET_REGEX.test(cleanId)) {
+      setTicketData(null);
+      setTicketError('Kode tiket pengajuan salah atau format tidak valid. Periksa kembali huruf/angka kode tiket Anda.');
+      setLoadingTicket(false);
+      return;
+    }
+
     try {
       const app = await getLoanApplicationById(cleanId);
       if (!app) {
-        if (/^APP-/i.test(cleanId)) {
-          setTicketData({ id: cleanId.toUpperCase(), status: 'settled_deleted' });
-          setTicketError('');
-        } else {
-          setTicketError('Nomor tiket pengajuan tidak ditemukan.');
-          setTicketData(null);
-        }
+        setTicketData(null);
+        setTicketError('Nomor tiket pengajuan tidak ditemukan. Pastikan kode unik diketik dengan benar.');
       } else {
         setTicketData(app);
         const appContractType = detectTicketContractType(app);
@@ -586,6 +594,7 @@ export default function LoanApplyPage() {
         }
       }
     } catch (err) {
+      setTicketData(null);
       setTicketError('Gagal mengambil status pengajuan dari server.');
     } finally {
       setLoadingTicket(false);
@@ -1435,7 +1444,6 @@ export default function LoanApplyPage() {
     const isContract3 = ticketContractType === 'secured_collateral';
     const progress = extractInstallmentProgress(ticketData);
 
-    // Munculkan form pengajuan pengambilan barang jaminan khusus Kontrak 3 jika transaksi sudah lunas / masuk fase pickup
     const isContract3Completed =
       isContract3 &&
       !isSettledDeleted &&
@@ -1536,7 +1544,7 @@ export default function LoanApplyPage() {
               type="text"
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
-              placeholder="Contoh: APP-1795250192"
+              placeholder="Contoh: APP-67537133-cY8Y21"
               className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
             />
             <button
@@ -1572,7 +1580,7 @@ export default function LoanApplyPage() {
             </div>
           )}
 
-          {/* TAMPILAN KHUSUS JIKA DATA TELAH DIHAPUS OLEH KREDITUR (KONTRAK 1, 2, & 3) */}
+          {/* TAMPILAN KHUSUS JIKA DATA TELAH DIHAPUS OLEH KREDITUR (HANYA DARI DATABASE) */}
           {ticketData && isSettledDeleted && (
             <div className={`border rounded-xl p-5 space-y-3 text-xs text-center ${ui.alertSuccess}`}>
               <div className="w-11 h-11 rounded-full bg-emerald-500/20 border border-emerald-500 text-emerald-400 flex items-center justify-center mx-auto text-lg font-bold">
@@ -2358,7 +2366,7 @@ export default function LoanApplyPage() {
                               : `${ui.innerBg} ${ui.mutedText}`
                           }`}
                         >
-                          1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
+1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
                         </button>
 
                         <button
@@ -2696,7 +2704,7 @@ export default function LoanApplyPage() {
           {/* BAGIAN 1: IDENTITAS WAJIB PEMINJAM + KOLOM NOREK DEBITUR */}
           <div className="space-y-3">
             <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-              1. Data Identitas &amp; Rekening Pencairan Peminjam (Wajib Diisi Semua)
+1. Data Identitas &amp; Rekening Pencairan Peminjam (Wajib Diisi Semua)
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2810,7 +2818,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-                2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
+2. Pilih Jenis Kontrak & Baca Seluruh Pasal (Wajib)
               </span>
               <div className="flex items-center gap-1.5">
                 <span className={`text-[11px] ${ui.labelText}`}>Mata Uang Kontrak:</span>
@@ -2938,7 +2946,7 @@ export default function LoanApplyPage() {
           <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-                3. Rincian Pinjaman & Penawaran Imbalan Jasa
+3. Rincian Pinjaman & Penawaran Imbalan Jasa
               </span>
               <span className={`text-[11px] font-mono ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                 Batas {selectedContract.badge}: {formatMoney(contractLimits.min)} – {formatMoney(contractLimits.max)}
@@ -3063,7 +3071,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Grace Period: 1 hari kalender setelah jatuh tempo (denda mulai H+2).</div>
                 <div className={ui.softText}>
-                  - Periode Awal: {penaltyInfo.firstPeriod}{' '}
+- Periode Awal: {penaltyInfo.firstPeriod}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       ({formatMoney(penaltyInfo.estFirstPenalty)})
@@ -3072,7 +3080,7 @@ export default function LoanApplyPage() {
                 </div>
                 <div className={ui.softText}>• Periode Lanjutan: {penaltyInfo.nextPeriod}</div>
                 <div className={ui.softText}>
-                  - Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
+- Batas Maksimal Denda: {penaltyInfo.maxCap}{' '}
                   {numericAmount > 0 && (
                     <strong className={isDarkMode ? 'text-amber-200' : 'text-amber-800'}>
                       (Maks {formatMoney(penaltyInfo.estMaxPenalty)})
@@ -3087,7 +3095,7 @@ export default function LoanApplyPage() {
           {selectedContract.requiresCollateral && (
             <div className={`space-y-3 pt-4 border-t ${ui.borderDivider}`}>
               <div className={`text-xs font-bold uppercase tracking-wider ${ui.sectionTitle}`}>
-                4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
+4. Detail & Foto Barang Jaminan (Wajib untuk Kontrak 3)
               </div>
 
               <div>
@@ -3169,7 +3177,7 @@ export default function LoanApplyPage() {
 
               <label className={`p-3.5 rounded-xl border border-dashed cursor-pointer flex flex-col gap-1 ${ui.dashedBox}`}>
                 <span className={`font-semibold ${ui.headingText}`}>
-                  3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
+3. Foto Selfie + KTP + Kertas (Cap Sidik Jari &amp; Nama Lengkap) *
                 </span>
                 <span className={`text-[10px] leading-snug ${ui.mutedText}`}>
                   Selfie memegang KTP beserta kertas berisi cap sidik jari &amp; nama lengkap.
