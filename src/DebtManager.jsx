@@ -1993,6 +1993,9 @@ const t = translations[language] || translations['id'];
   };
 
   const ensureTursoDebtsSchema = async () => {
+    // 1. Cek cukup 1x per sesi biar nggak antre 28 query tiap buka halaman
+    if (sessionStorage.getItem('wgen_debts_schema_checked') === 'true') return;
+
     const alterStatements = [
       `ALTER TABLE debts ADD COLUMN lender_name TEXT DEFAULT ''`,
       `ALTER TABLE debts ADD COLUMN debtor_id_no TEXT DEFAULT ''`,
@@ -2023,13 +2026,8 @@ const t = translations[language] || translations['id'];
       `ALTER TABLE debts ADD COLUMN uploaded_contract_text TEXT DEFAULT ''`,
       `ALTER TABLE debts ADD COLUMN uploaded_contract_file_name TEXT DEFAULT ''`
     ];
-    for (const stmt of alterStatements) {
-      try {
-        await turso.execute(stmt);
-      } catch {
-        // Abaikan jika kolom sudah ada
-      }
-    }
+    await Promise.allSettled(alterStatements.map((stmt) => turso.execute(stmt)));
+    sessionStorage.setItem('wgen_debts_schema_checked', 'true');
   };
 
   useEffect(() => {
@@ -2046,11 +2044,8 @@ const t = translations[language] || translations['id'];
         args: [userId]
       });
 
-      const localSavedRaw = localStorage.getItem('wgen_debts_data');
-      const localDebts = localSavedRaw ? JSON.parse(localSavedRaw) : [];
-
-      if (res.rows && res.rows.length > 0) {
-       const remoteFormatted = res.rows.map(row => ({
+      if (res.rows) {
+        const remoteFormatted = res.rows.map(row => ({
           id: String(row.id),
           qrApplicationId: row.qr_application_id || '',
           name: row.name,
@@ -2106,29 +2101,23 @@ const t = translations[language] || translations['id'];
           uploadedContractFileName: row.uploaded_contract_file_name || '',
           updatedAt: row.updated_at || ''
         }));
-        const remoteMap = new Map(remoteFormatted.map(item => [String(item.id), item]));
-        const unsyncedLocalItems = [];
 
-        for (const localItem of localDebts) {
-          const remoteItem = remoteMap.get(String(localItem.id));
-          if (!remoteItem) {
-            unsyncedLocalItems.push(localItem);
-          } else if (localItem.updatedAt && (!remoteItem.updatedAt || localItem.updatedAt > remoteItem.updatedAt)) {
-            remoteMap.set(String(localItem.id), localItem);
-          }
+        // 2. Langsung pakai data Turso agar data yang sudah dihapus tidak hidup lagi dari localStorage
+        setDebts(remoteFormatted);
+        try {
+          localStorage.setItem('wgen_debts_data', JSON.stringify(remoteFormatted));
+        } catch (e) {
+          console.warn("Cache penuh, lewati simpan localStorage:", e);
         }
-
-        const mergedDebts = [...unsyncedLocalItems, ...Array.from(remoteMap.values())];
-        setDebts(mergedDebts);
-        localStorage.setItem('wgen_debts_data', JSON.stringify(mergedDebts));
-      } else if (localDebts.length > 0) {
-        setDebts(localDebts);
       }
     } catch (err) {
       console.warn("Offline Mode: Menampilkan data pinjaman dari Cache LocalStorage", err.message);
+      const localSavedRaw = localStorage.getItem('wgen_debts_data');
+      if (localSavedRaw) {
+        setDebts(JSON.parse(localSavedRaw));
+      }
     }
   };
-
   useEffect(() => {
     localStorage.setItem('wgen_debt_categories', JSON.stringify(categories));
   }, [categories]);

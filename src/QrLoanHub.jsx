@@ -119,7 +119,6 @@ const QR_HUB_I18N = {
       'Pastikan barang jaminan sudah diserahkan kembali ke debitur. Lanjutkan hapus permanen seluruh data diri debitur?',
     collateralReturnedDeletedToast:
       '✓ Serah terima jaminan selesai & seluruh data diri debitur telah dihapus permanen.',
-    // Tombol & Tab Terpadu Lelang
     btnAuctionMain: 'Fitur Lelang & Opsi',
     btnReviewApprove: 'Review & Setujui',
     btnDeleteData: 'Hapus Data',
@@ -727,6 +726,7 @@ export default function QrLoanHub({
   const [loadingInbox, setLoadingInbox] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState(null);
   const isFetchingAppsRef = useRef(false);
+  const locallyClosedAppIdsRef = useRef(new Set());
 
   // === STATE BUKTI DROP JAMINAN MASUK & TERSIMPAN (TOMBOL KE-3) ===
   const [showDropProofModal, setShowDropProofModal] = useState(false);
@@ -983,9 +983,19 @@ export default function QrLoanHub({
           : Promise.resolve([])
       ]);
 
+      const INACTIVE_STATUSES = new Set([
+        'approved',
+        'rejected',
+        'settled_deleted',
+        'completed',
+        'cancelled',
+        'deleted'
+      ]);
+
       const activeApps = allRows.filter((row) => {
+        if (locallyClosedAppIdsRef.current.has(row.id)) return false;
         const st = String(row.status || '').toLowerCase().trim();
-        return st !== 'approved' && st !== 'rejected';
+        return !INACTIVE_STATUSES.has(st);
       });
 
       // === TRIGGER NOTIFIKASI ANDROID UNTUK PENGAJUAN BARU ===
@@ -1236,7 +1246,7 @@ export default function QrLoanHub({
       if (document.visibilityState === 'visible') {
         loadQrApplicationsAndReports();
       }
-    }, 15000);
+    }, 30000);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -1257,9 +1267,10 @@ export default function QrLoanHub({
     if (onMarkApplicationApprovedRef) {
       onMarkApplicationApprovedRef.current = async (appId) => {
         if (!appId) return;
-        await updateApplicationStatus(appId, 'approved');
+        locallyClosedAppIdsRef.current.add(appId);
         setIncomingApps((prev) => prev.filter((item) => item.id !== appId));
         setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== appId));
+        await updateApplicationStatus(appId, 'approved');
       };
     }
   }, [onMarkApplicationApprovedRef]);
@@ -1813,7 +1824,6 @@ export default function QrLoanHub({
           ''
       ).trim();
 
-      // Simpan sementara agar DebtFormModal selalu bisa membacanya meski DebtManager tidak meneruskan field ini
       try {
         sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
         sessionStorage.setItem('wgen_pending_qr_app_id', String(app.id || ''));
@@ -1839,6 +1849,7 @@ export default function QrLoanHub({
       onApproveApplication(enrichedApp, effectiveQrData);
     }
   };
+
   const buildWaMessage = (type, app, overrides = {}) => {
     if (!app) return '';
     const curr = (app.currency || managerCurrency || 'IDR').toUpperCase();
@@ -1880,8 +1891,6 @@ export default function QrLoanHub({
       .replace(/\{alasan\}/g, alasanText)
       .replace(/\{link_status\}/g, statusUrl);
   };
-
-
 
   const getDefaultReasonForType = (type, app, principalVal, tenorVal) => {
     if (type === 'counter_offer') {
@@ -2048,13 +2057,14 @@ export default function QrLoanHub({
           )
         );
       } else if (type === 'rejected') {
+        locallyClosedAppIdsRef.current.add(app.id);
+        setIncomingApps((prev) => prev.filter((item) => item.id !== app.id));
+        setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== app.id));
         await updateApplicationFeedback({
           applicationId: app.id,
           status: 'rejected',
           rejectionReason: reasonText
         });
-        setIncomingApps((prev) => prev.filter((item) => item.id !== app.id));
-        setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== app.id));
       } else if (type === 'collateral_drop') {
         const finalCollateralFeedback = collateralReceived
           ? `[✓ BARANG JAMINAN DITERIMA] ${collateralNote}`
@@ -2162,6 +2172,7 @@ export default function QrLoanHub({
         return;
       }
 
+      locallyClosedAppIdsRef.current.add(applicationId);
       setIncomingApps((prev) => prev.filter((item) => item.id !== applicationId));
       setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== applicationId));
 
@@ -2177,7 +2188,7 @@ export default function QrLoanHub({
   };
 
   // === KONFIRMASI JAMINAN SUDAH DISERAHKAN KEMBALI & HAPUS PERMANEN ===
- const handleConfirmCollateralReturnedAndDelete = async (applicationId) => {
+  const handleConfirmCollateralReturnedAndDelete = async (applicationId) => {
     const ok = await showConfirm(t.confirmReturnDeletePrompt);
     if (!ok) return;
 
@@ -2186,11 +2197,11 @@ export default function QrLoanHub({
         forceDeleteAfterPickup: true
       });
 
-      // Fallback paksa jika backend masih mengembalikan collateral_warning_sent agar tidak loop
       if (res?.action === 'collateral_warning_sent') {
         await updateApplicationStatus(applicationId, 'settled_deleted').catch(() => {});
       }
 
+      locallyClosedAppIdsRef.current.add(applicationId);
       setIncomingApps((prev) => prev.filter((item) => item.id !== applicationId));
       setAgreedAppsNotif((prev) => prev.filter((item) => item.id !== applicationId));
 
