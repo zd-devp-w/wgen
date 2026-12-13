@@ -70,6 +70,13 @@ export default function DebtFormModal({
   const [debtorAccountInfo, setDebtorAccountInfo] = useState('');
   const [customClauses, setCustomClauses] = useState([]);
 
+  const clearPendingQrSession = () => {
+    try {
+      sessionStorage.removeItem('wgen_pending_qr_debtor_account');
+      sessionStorage.removeItem('wgen_pending_qr_app_id');
+    } catch {}
+  };
+
   const formatLocalDateStr = (dateObj) => {
     if (!dateObj || isNaN(dateObj.getTime())) return '';
     const y = dateObj.getFullYear();
@@ -154,7 +161,8 @@ export default function DebtFormModal({
           localStorage.getItem('wgen_default_payment_account') ||
           ''
       );
-     const pendingSessionAccount = (() => {
+
+      const pendingSessionAccount = (() => {
         try {
           return sessionStorage.getItem('wgen_pending_qr_debtor_account') || '';
         } catch {
@@ -173,12 +181,6 @@ export default function DebtFormModal({
         '';
 
       setDebtorAccountInfo(resolvedDebtorAcc);
-      if (resolvedDebtorAcc) {
-        try {
-          sessionStorage.removeItem('wgen_pending_qr_debtor_account');
-          sessionStorage.removeItem('wgen_pending_qr_app_id');
-        } catch {}
-      }
       setCustomClauses(Array.isArray(initialData.customClauses) ? initialData.customClauses : []);
     } else {
       setName('');
@@ -345,6 +347,11 @@ export default function DebtFormModal({
     setter(compressed);
   };
 
+  const handleCloseModal = () => {
+    clearPendingQrSession();
+    onClose();
+  };
+
   const handleFormSubmit = (e) => {
     e.preventDefault();
     if (!name || !amount) {
@@ -395,11 +402,10 @@ export default function DebtFormModal({
       debtorAccountInfo,
       customClauses
     });
+
+    clearPendingQrSession();
   };
-  try {
-      sessionStorage.removeItem('wgen_pending_qr_debtor_account');
-      sessionStorage.removeItem('wgen_pending_qr_app_id');
-    } catch {}
+
   const page4IdentitySlots = [
     { label: t.contract.photoSlotIdDebtor, val: photoIdDebtor, set: setPhotoIdDebtor },
     { label: t.contract.photoSlotSelfieDebtor, val: photoSelfieDebtor, set: setPhotoSelfieDebtor },
@@ -1342,7 +1348,7 @@ export default function DebtFormModal({
           >
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseModal}
               className={`px-4 py-2 rounded-xl text-sm font-medium ${
                 isDarkMode ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'
               }`}
