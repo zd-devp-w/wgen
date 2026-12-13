@@ -1638,6 +1638,12 @@ const t = translations[language] || translations['id'];
       paidInstallments: 0,
       collateral: Number(app.has_collateral) === 1,
       collateralDesc: app.collateral_desc || '',
+      debtorAccountInfo:
+        app.debtor_account_info ||
+        app.debtorAccountInfo ||
+        app.borrower_account_info ||
+        app.disbursement_account ||
+        '',
       photoIdDebtor: app.photo_id || '',
       photoSelfieDebtor: app.photo_selfie || '',
       photoSelfieIdDebtor: app.photo_selfie_id || '',
@@ -2118,6 +2124,7 @@ const t = translations[language] || translations['id'];
       }
     }
   };
+  
   useEffect(() => {
     localStorage.setItem('wgen_debt_categories', JSON.stringify(categories));
   }, [categories]);
@@ -2146,7 +2153,7 @@ const t = translations[language] || translations['id'];
       photoIdDebtor, photoSelfieDebtor, photoSelfieIdDebtor,
       photoCollateral1, photoCollateral2, photoEtc1, photoEtc2,
       isInstallment, installmentCount, paidInstallments,
-      paymentMethodKey, paymentAccountInfo, debtor_account_info,
+      paymentMethodKey, paymentAccountInfo, debtorAccountInfo,
       customClauses,
       uploadedContractFileName, uploadedContractText
     } = formData;
@@ -2304,6 +2311,7 @@ const t = translations[language] || translations['id'];
       installmentAmount: isInstallment ? Math.round(totalAmt / totalInst) : totalAmt,
       paymentMethodKey,
       paymentAccountInfo: cleanedAccountInfo,
+      debtorAccountInfo: (debtorAccountInfo || '').trim(),
       paymentHistory: initialHistory,
       updatedAt: nowIso,
       customClauses: Array.isArray(customClauses) ? customClauses : [],
@@ -2336,10 +2344,10 @@ const t = translations[language] || translations['id'];
           status_key, image, creditor_fingerprint, creditor_signature, debtor_fingerprint, debtor_signature,
           photo_id_debtor, photo_selfie_debtor, photo_selfie_id_debtor, photo_collateral_1, photo_collateral_2, photo_etc1, photo_etc2,
           is_installment, installment_count, paid_installments, total_paid_amount, 
-          installment_amount, payment_method_key, payment_account_info, payment_history,
+          installment_amount, payment_method_key, payment_account_info, debtor_account_info, payment_history,
           custom_clauses, uploaded_contract_text, uploaded_contract_file_name,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET 
           qr_application_id=excluded.qr_application_id, name=excluded.name, lender_name=excluded.lender_name, debtor_id_no=excluded.debtor_id_no, creditor_id_no=excluded.creditor_id_no,
           debtor_address=excluded.debtor_address, category=excluded.category, type=excluded.type, principal_amount=excluded.principal_amount, bonus_percent=excluded.bonus_percent,
@@ -2356,7 +2364,8 @@ const t = translations[language] || translations['id'];
           is_installment=excluded.is_installment, installment_count=excluded.installment_count, 
           paid_installments=excluded.paid_installments, total_paid_amount=excluded.total_paid_amount, 
           installment_amount=excluded.installment_amount, payment_method_key=excluded.payment_method_key, 
-          payment_account_info=excluded.payment_account_info, payment_history=excluded.payment_history,
+          payment_account_info=excluded.payment_account_info, debtor_account_info=excluded.debtor_account_info,
+          payment_history=excluded.payment_history,
           custom_clauses=excluded.custom_clauses, uploaded_contract_text=excluded.uploaded_contract_text,
           uploaded_contract_file_name=excluded.uploaded_contract_file_name,
           updated_at=excluded.updated_at`,
@@ -2366,13 +2375,13 @@ const t = translations[language] || translations['id'];
           finalStatusKey, image, creditorFingerprint || '', creditorSignature || '', debtorFingerprint || '', debtorSignature || '',
           photoIdDebtor || '', photoSelfieDebtor || '', photoSelfieIdDebtor || '', photoCollateral1 || '', photoCollateral2 || '', photoEtc1 || '', photoEtc2 || '',
           isInstallment ? 1 : 0, totalInst, debtData.paidInstallments,
-          finalPaidAmount, debtData.installmentAmount, paymentMethodKey, cleanedAccountInfo,
+          finalPaidAmount, debtData.installmentAmount, paymentMethodKey, cleanedAccountInfo, debtData.debtorAccountInfo,
           JSON.stringify(initialHistory),
           JSON.stringify(debtData.customClauses), debtData.uploadedContractText, debtData.uploadedContractFileName,
           nowIso, nowIso
         ]
       });
-
+      
       if (approvedApplicationId) {
         if (markQrAppApprovedRef.current) {
           await markQrAppApprovedRef.current(approvedApplicationId);
