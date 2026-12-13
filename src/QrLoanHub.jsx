@@ -3525,6 +3525,19 @@ const triggerApproveToParent = async (app) => {
                             {Number(app.has_collateral) === 1 ? app.collateral_desc || 'Ada' : 'Tanpa Jaminan'}
                           </span>
                         </div>
+                        {(app.debtor_account_info || app.debtorAccountInfo) && (
+                          <div className="pt-1">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] font-bold ${
+                                isDarkMode
+                                  ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                              }`}
+                            >
+                              Rekening Pencairan Debitur: {app.debtor_account_info || app.debtorAccountInfo}
+                            </span>
+                          </div>
+                        )}
                         {app.collateral_feedback && (
                           <div
                             className={`p-2 rounded border text-[11px] ${
