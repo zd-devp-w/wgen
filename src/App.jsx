@@ -13,10 +13,11 @@ import {
   ArrowRight,
   CheckCircle2,
   AlertCircle,
-  Download
+  Download,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
-import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import {
@@ -57,7 +58,7 @@ const SUB_TABS = ['none', 'budgeting', 'report', 'savings', 'debtmanager'];
 
 const pageVariants = {
   enter: (direction) => ({
-    x: direction > 0 ? 80 : -80,
+    x: direction > 0 ? 60 : -60,
     opacity: 0,
     scale: 0.98
   }),
@@ -68,7 +69,7 @@ const pageVariants = {
     transition: { type: 'spring', stiffness: 350, damping: 25 }
   },
   exit: (direction) => ({
-    x: direction < 0 ? 80 : -80,
+    x: direction < 0 ? 60 : -60,
     opacity: 0,
     scale: 0.98,
     transition: { duration: 0.15 }
@@ -91,7 +92,8 @@ const TRANSLATIONS = {
     welcomeDesc: 'Silakan login terlebih dahulu untuk mengakses jurnal keuangan kamu.',
     updateTitle: 'Pembaruan Wajib',
     updateDesc: 'Versi baru aplikasi sudah tersedia di GitHub. Silakan update melalui browser untuk melanjutkan.',
-    updateBtn: 'Update via Browser'
+    updateBtn: 'Update via Browser',
+    defaultReleaseNotes: 'Pembaruan sistem dan peningkatan performa aplikasi.'
   },
   jp: {
     home: 'ホーム', transaksi: '取引', calculator: '計算機', settings: '設定',
@@ -108,7 +110,8 @@ const TRANSLATIONS = {
     welcomeDesc: '財務ジャーナルにアクセスするには、まずログインしてください。',
     updateTitle: '必須アップデート',
     updateDesc: '新しいバージョンが公開されました。ブラウザからアップデートしてください。',
-    updateBtn: 'ブラウザで更新'
+    updateBtn: 'ブラウザで更新',
+    defaultReleaseNotes: 'システムの更新とパフォーマンスの改善。'
   },
   en: {
     home: 'Home', transaksi: 'Transactions', calculator: 'Calculator', settings: 'Settings',
@@ -125,7 +128,8 @@ const TRANSLATIONS = {
     welcomeDesc: 'Please log in first to access your financial journal.',
     updateTitle: 'Mandatory Update',
     updateDesc: 'A new version is available on GitHub. Please update via browser to continue.',
-    updateBtn: 'Update via Browser'
+    updateBtn: 'Update via Browser',
+    defaultReleaseNotes: 'System updates and performance improvements.'
   },
   ar: {
     home: 'الرئيسية', transaksi: 'المعاملات', calculator: 'الحاسبة', settings: 'الإعدادات',
@@ -142,7 +146,8 @@ const TRANSLATIONS = {
     welcomeDesc: 'يرجى تسجيل الدخول أولاً للوصول إلى السجل المالي الخاص بك.',
     updateTitle: 'تحديث إجباري',
     updateDesc: 'يتوفر إصدار جديد من التطبيق. يرجى التحديث عبر المتصفح للمتابعة.',
-    updateBtn: 'التحديث عبر المتصفح'
+    updateBtn: 'التحديث عبر المتصفح',
+    defaultReleaseNotes: 'تحديثات النظام وتحسينات الأداء.'
   },
   cn: {
     home: '首页', transaksi: '交易', calculator: '计算器', settings: '设置',
@@ -159,7 +164,8 @@ const TRANSLATIONS = {
     welcomeDesc: '请先登录以访问您的财务日志。',
     updateTitle: '强制更新',
     updateDesc: 'GitHub 上已发布新版本，请通过浏览器更新后继续使用。',
-    updateBtn: '通过浏览器更新'
+    updateBtn: '通过浏览器更新',
+    defaultReleaseNotes: '系统更新与性能优化。'
   }
 };
 
@@ -180,8 +186,8 @@ export function MacDockIcon({ mouseX, icon: Icon, label, isActive, onClick, curr
     return val - bounds.x - bounds.width / 2;
   });
 
-  const minSize = isSubMenu ? 42 : 44;
-  const maxSize = isSubMenu ? 56 : 64;
+  const minSize = isSubMenu ? 40 : 42;
+  const maxSize = isSubMenu ? 54 : 60;
 
   const widthSync = useTransform(distance, [-100, 0, 100], [minSize, maxSize, minSize]);
   const width = useSpring(widthSync, { mass: 0.1, stiffness: 400, damping: 18 });
@@ -191,16 +197,16 @@ export function MacDockIcon({ mouseX, icon: Icon, label, isActive, onClick, curr
       ref={ref}
       style={{ width, height: width }}
       onClick={onClick}
-      whileTap={{ scale: 0.82, rotate: -4 }}
-      whileHover={{ y: -6 }}
+      whileTap={{ scale: 0.85, rotate: -4 }}
+      whileHover={{ y: -5 }}
       transition={macSpring}
-      className={`group relative flex flex-col items-center justify-center rounded-2xl transition-colors cursor-pointer ${
+      className={`group relative flex flex-col items-center justify-center rounded-2xl transition-colors cursor-pointer shrink-0 ${
         isActive
           ? `bg-gradient-to-r ${currentTheme.btn} text-white shadow-lg border border-white/30`
           : 'bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-black/10 dark:hover:bg-white/20'
       }`}
     >
-      <span className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-all duration-200 bg-gray-900/90 dark:bg-gray-100/90 border border-white/20 dark:border-gray-800 text-white dark:text-gray-900 text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap z-50">
+      <span className="hidden sm:block absolute -top-10 opacity-0 group-hover:opacity-100 transition-all duration-200 bg-gray-900/90 dark:bg-gray-100/90 border border-white/20 dark:border-gray-800 text-white dark:text-gray-900 text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap z-50">
         {label}
       </span>
 
@@ -224,7 +230,7 @@ export function DockAddIcon({ mouseX, onClick, label }) {
     return val - bounds.x - bounds.width / 2;
   });
 
-  const widthSync = useTransform(distance, [-100, 0, 100], [44, 64, 44]);
+  const widthSync = useTransform(distance, [-100, 0, 100], [42, 60, 42]);
   const width = useSpring(widthSync, { mass: 0.1, stiffness: 400, damping: 18 });
 
   return (
@@ -232,20 +238,20 @@ export function DockAddIcon({ mouseX, onClick, label }) {
       ref={ref}
       style={{ width, height: width }}
       onClick={onClick}
-      whileTap={{ scale: 0.82, rotate: 180 }}
-      whileHover={{ y: -6 }}
+      whileTap={{ scale: 0.85, rotate: 180 }}
+      whileHover={{ y: -5 }}
       transition={macSpring}
       className="group relative flex items-center justify-center rounded-2xl cursor-pointer bg-transparent border-0 p-0 shrink-0"
     >
-      <span className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-all duration-200 bg-gray-900/90 dark:bg-gray-100/90 border border-white/20 dark:border-gray-800 text-white dark:text-gray-900 text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap z-50">
+      <span className="hidden sm:block absolute -top-10 opacity-0 group-hover:opacity-100 transition-all duration-200 bg-gray-900/90 dark:bg-gray-100/90 border border-white/20 dark:border-gray-800 text-white dark:text-gray-900 text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap z-50">
         {label}
       </span>
 
       <motion.img
         src={logoPlus}
         alt="Tambah Transaksi"
-        initial={{ scale: 1.7 }}
-        animate={{ y: [0, -2, 0], scale: 1.7 }}
+        initial={{ scale: 1.65 }}
+        animate={{ y: [0, -2, 0], scale: 1.65 }}
         transition={{ repeat: Infinity, duration: 0.8, ease: 'easeInOut' }}
         className="w-full h-full object-contain relative z-10 drop-shadow-sm group-hover:rotate-90 transition-transform duration-300"
       />
@@ -257,7 +263,13 @@ export default function App() {
   const hostname = window.location.hostname.toLowerCase();
   const pathname = window.location.pathname.toLowerCase();
 
-  // Deteksi domain publik formadd (wajib terisolasi penuh dari aplikasi utama WGen Note)
+  // Deteksi mode local development (npm run dev)
+  const isLocalDev =
+    import.meta.env.DEV ||
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1';
+
+  // Deteksi domain publik formadd (terisolasi penuh dari aplikasi utama WGen Note)
   const isFormOnlySite =
     import.meta.env.VITE_PUBLIC_PORTAL_ONLY === 'true' ||
     hostname === 'formadd.vercel.app' ||
@@ -292,10 +304,10 @@ export default function App() {
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
   };
+
   useEffect(() => {
     const originalAlert = window.alert;
 
-    // Override window.alert otomatis
     window.alert = (message) => {
       setCustomDialog({
         type: 'alert',
@@ -304,7 +316,6 @@ export default function App() {
       });
     };
 
-    // Daftarkan handler untuk showAlert & showConfirm
     registerDialogHandler(({ type, message }) => {
       return new Promise((resolve) => {
         setCustomDialog({ type, message, resolve });
@@ -320,18 +331,15 @@ export default function App() {
   useEffect(() => {
     if (isPublicApplyRoute || !Capacitor.isNativePlatform()) return;
 
-    // 1. Minta izin notifikasi Android (Android 13+ POST_NOTIFICATIONS)
     initAndroidNotifications();
 
-   // 2. Cek apakah ada rilis terbaru di GitHub (zd-devp-w/wgen)
     checkForcedAppUpdate().then((updateData) => {
       if (updateData) {
         setForcedUpdateInfo(updateData);
-        openExternalChrome(); // Langsung otomatis loncat ke Chrome!
+        openExternalChrome();
       }
     });
-    // 3. Saat user mengetuk notifikasi Pengajuan Masuk / Bukti Drop di bar Android,
-    //    langsung buka halaman Transaksi -> Hutang / Piutang (DebtManager)
+
     let notifListener;
     LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
       const targetRoute = action?.notification?.extra?.route;
@@ -357,8 +365,9 @@ export default function App() {
     setCustomDialog(null);
   };
 
-  const touchStartX = useRef(0);
-  const touchStartY = useRef(0);
+  // Ref khusus alat bantu geser pada bilah Dock & Sub-Menu
+  const dockTouchStartX = useRef(0);
+  const dockTouchStartY = useRef(0);
   const subTouchStartX = useRef(0);
   const subTouchStartY = useRef(0);
 
@@ -461,7 +470,6 @@ export default function App() {
             triggerBioWhenReady(650);
           }
 
-          // Cek ulang versi GitHub setiap kali user kembali membuka aplikasi
           checkForcedAppUpdate().then((updateData) => {
             if (isMounted && updateData) {
               setForcedUpdateInfo(updateData);
@@ -543,8 +551,8 @@ export default function App() {
     return <LoanApplyPage />;
   }
 
-  // Jika dibuka lewat browser (Vercel), tampilkan halaman download APK
-  if (!Capacitor.isNativePlatform()) {
+  // Jika dibuka lewat browser publik (bukan localhost dev & bukan Android native), tampilkan portal download APK
+  if (!Capacitor.isNativePlatform() && !isLocalDev) {
     return <ApkPortalPage />;
   }
 
@@ -568,6 +576,14 @@ export default function App() {
     setTransactionSubTab(subTab);
   };
 
+  const handleStepMainTab = (step) => {
+    const currentIndex = MAIN_TABS.indexOf(activeTab);
+    const nextIndex = currentIndex + step;
+    if (nextIndex >= 0 && nextIndex < MAIN_TABS.length) {
+      handleTabChange(MAIN_TABS[nextIndex]);
+    }
+  };
+
   const handleOpenQuickAdd = () => {
     if (isLocked) {
       setActiveTab('settings');
@@ -576,25 +592,26 @@ export default function App() {
     }
   };
 
-  const handleTouchStart = (e) => {
-    touchStartX.current = e.touches[0].clientX;
-    touchStartY.current = e.touches[0].clientY;
+  // Geser HANYA aktif jika disentuh langsung pada alat bantu bilah Dock bawah
+  const handleDockTouchStart = (e) => {
+    dockTouchStartX.current = e.touches[0].clientX;
+    dockTouchStartY.current = e.touches[0].clientY;
   };
 
-  const handleTouchEnd = (e) => {
-    const diffX = touchStartX.current - e.changedTouches[0].clientX;
-    const diffY = touchStartY.current - e.changedTouches[0].clientY;
+  const handleDockTouchEnd = (e) => {
+    const diffX = dockTouchStartX.current - e.changedTouches[0].clientX;
+    const diffY = dockTouchStartY.current - e.changedTouches[0].clientY;
 
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 70) {
-      const currentIndex = MAIN_TABS.indexOf(activeTab);
-      if (diffX > 0 && currentIndex < MAIN_TABS.length - 1) {
-        handleTabChange(MAIN_TABS[currentIndex + 1]);
-      } else if (diffX < 0 && currentIndex > 0) {
-        handleTabChange(MAIN_TABS[currentIndex - 1]);
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 36) {
+      if (diffX > 0) {
+        handleStepMainTab(1);
+      } else {
+        handleStepMainTab(-1);
       }
     }
   };
 
+  // Geser khusus pada Sub-Menu Transaksi
   const handleSubTouchStart = (e) => {
     subTouchStartX.current = e.touches[0].clientX;
     subTouchStartY.current = e.touches[0].clientY;
@@ -604,7 +621,7 @@ export default function App() {
     const diffX = subTouchStartX.current - e.changedTouches[0].clientX;
     const diffY = subTouchStartY.current - e.changedTouches[0].clientY;
 
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 50) {
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 45) {
       const currentIndex = SUB_TABS.indexOf(transactionSubTab);
       if (diffX > 0 && currentIndex < SUB_TABS.length - 1) {
         setTransactionSubTab(SUB_TABS[currentIndex + 1]);
@@ -657,10 +674,13 @@ export default function App() {
     );
   }
 
+  const currentMainIndex = MAIN_TABS.indexOf(activeTab);
+
   return (
-    <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-20 relative transition-colors duration-300 overflow-x-hidden select-none">
+    <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
       <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-{/* GLOBAL MANDATORY UPDATE MODAL */}
+
+      {/* GLOBAL MANDATORY UPDATE MODAL */}
       <AnimatePresence>
         {forcedUpdateInfo && (
           <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
@@ -699,7 +719,7 @@ export default function App() {
                 className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
               >
                 {systemT.updateBtn}
-              </motion.button> 
+              </motion.button>
             </motion.div>
           </div>
         )}
@@ -801,13 +821,14 @@ export default function App() {
       )}
 
       {/* Header */}
-      <div className="px-4 pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
+      <div className="px-3 sm:px-4 pt-3 sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
         <motion.div
           whileHover={{ y: -3, scale: 1.05 }}
           transition={macSpring}
+          onClick={() => handleTabChange('home')}
           className="flex items-center gap-2.5 cursor-pointer"
         >
-          <img src={logoWGen} alt="WGen Note Logo" className="w-10 h-10 object-contain rounded-xl shadow-md" />
+          <img src={logoWGen} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
         </motion.div>
         {isLocked && (
           <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">
@@ -816,12 +837,8 @@ export default function App() {
         )}
       </div>
 
-      {/* Main Content */}
-      <main
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="flex-1 p-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-6 relative"
-      >
+      {/* Main Content (Tanpa gesture swipe agar tidak sembarang bergeser) */}
+      <main className="flex-1 px-3 sm:px-4 py-2 sm:py-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-4 sm:gap-6 relative">
         <Suspense
           fallback={
             <div className="flex-1 flex items-center justify-center p-12">
@@ -835,7 +852,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl my-auto gap-4"
+                className="flex-1 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl my-auto gap-4"
               >
                 <motion.div
                   animate={{ y: [0, -6, 0] }}
@@ -896,11 +913,14 @@ export default function App() {
                 )}
 
                 {activeTab === 'transaksi' && (
-                  <div className="flex flex-col gap-4 max-w-xl mx-auto w-full">
+                  <div className="flex flex-col gap-3 sm:gap-4 max-w-xl md:max-w-2xl mx-auto w-full">
+                    {/* Sub-Menu Dock (Bisa diklik & digeser khusus pada sub-menu) */}
                     <div
                       onMouseMove={(e) => subMouseX.set(e.pageX)}
                       onMouseLeave={() => subMouseX.set(Infinity)}
-                      className="flex items-center justify-center gap-3 p-2 bg-white/70 dark:bg-gray-900/70 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit mx-auto transition-colors duration-300"
+                      onTouchStart={handleSubTouchStart}
+                      onTouchEnd={handleSubTouchEnd}
+                      className="flex items-center justify-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit max-w-full mx-auto transition-colors duration-300"
                     >
                       {[
                         { key: 'budgeting', label: t.subBudget, Icon: PieChart },
@@ -921,6 +941,7 @@ export default function App() {
                       ))}
                     </div>
 
+                    {/* Area Konten Sub-Menu (Gesture geser berlaku di sini untuk berpindah antar sub-menu) */}
                     <div
                       onTouchStart={handleSubTouchStart}
                       onTouchEnd={handleSubTouchEnd}
@@ -1024,14 +1045,27 @@ export default function App() {
         </p>
       </div>
 
-      {/* Bottom Dock Navigation */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 flex items-center z-50">
+      {/* Bottom Dock Navigation + Alat Bantu Geser / Stepper Khusus Main Menu */}
+      <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center justify-center w-full max-w-[96vw] px-2 z-50 pointer-events-none">
         <nav
           onMouseMove={(e) => mainMouseX.set(e.pageX)}
           onMouseLeave={() => mainMouseX.set(Infinity)}
-          className="bg-white/70 dark:bg-gray-950/80 backdrop-blur-2xl border border-gray-200/80 dark:border-white/10 py-2 px-3 rounded-3xl shadow-[0_15px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)] transition-colors duration-300"
+          onTouchStart={handleDockTouchStart}
+          onTouchEnd={handleDockTouchEnd}
+          className="pointer-events-auto bg-white/80 dark:bg-gray-950/85 backdrop-blur-2xl border border-gray-200/80 dark:border-white/10 py-1.5 sm:py-2 px-2 sm:px-3 rounded-3xl shadow-[0_15px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)] transition-colors duration-300 max-w-full"
         >
-          <div className="flex items-end gap-2.5 h-12">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 h-11 sm:h-12">
+            {/* Alat bantu geser ke tab sebelumnya */}
+            <button
+              type="button"
+              onClick={() => handleStepMainTab(-1)}
+              disabled={isLocked || currentMainIndex <= 0}
+              aria-label="Menu Sebelumnya"
+              className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
             <MacDockIcon
               mouseX={mainMouseX}
               icon={Home}
@@ -1071,6 +1105,17 @@ export default function App() {
               onClick={() => handleTabChange('settings')}
               currentTheme={currentTheme}
             />
+
+            {/* Alat bantu geser ke tab berikutnya */}
+            <button
+              type="button"
+              onClick={() => handleStepMainTab(1)}
+              disabled={isLocked || currentMainIndex >= MAIN_TABS.length - 1}
+              aria-label="Menu Berikutnya"
+              className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </nav>
       </div>
