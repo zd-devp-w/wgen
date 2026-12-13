@@ -26,6 +26,7 @@ import {
   updateLenderQrSettings,
   regenerateLenderQrLink,
   getIncomingApplications,
+  getLoanApplicationById,
   updateApplicationStatus,
   updateApplicationFeedback,
   recordVerifiedInstallmentPayment,
