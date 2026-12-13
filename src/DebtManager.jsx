@@ -2414,7 +2414,6 @@ const t = translations[language] || translations['id'];
           args: [String(id), userId]
         });
 
-        // Ikut hapus data pengajuan QR & bukti cicilannya jika terhubung dengan QR App ID
         if (targetDebt.qrApplicationId) {
           const appId = String(targetDebt.qrApplicationId);
           await Promise.allSettled([
@@ -2425,15 +2424,23 @@ const t = translations[language] || translations['id'];
             turso.execute({
               sql: `DELETE FROM qr_installment_proofs WHERE application_id = ?`,
               args: [appId]
+            }),
+            turso.execute({
+              sql: `DELETE FROM qr_installment_reports WHERE application_id = ?`,
+              args: [appId]
             })
           ]);
+        } else if (targetDebt.name) {
+          await turso.execute({
+            sql: `DELETE FROM qr_loan_applications WHERE LOWER(borrower_name) = ? AND status = 'approved'`,
+            args: [String(targetDebt.name).trim().toLowerCase()]
+          });
         }
       } catch (err) {
         console.warn('Offline Delete: Dihapus lokal, akan disinkron saat online', err.message);
       }
     }
   };
-
   const openPayModal = (debt) => {
     setSelectedDebtForPay(debt);
     const todayStr = formatLocalDateStr(new Date());
