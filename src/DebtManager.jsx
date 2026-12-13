@@ -2033,7 +2033,7 @@ const t = translations[language] || translations['id'];
       `ALTER TABLE debts ADD COLUMN uploaded_contract_file_name TEXT DEFAULT ''`
     ];
     await Promise.allSettled(alterStatements.map((stmt) => turso.execute(stmt)));
-    sessionStorage.setItem('wgen_debts_schema_checked', 'true');
+    sessionStorage.setItem('wgen_debts_schema_v2', 'true');
   };
 
   useEffect(() => {
