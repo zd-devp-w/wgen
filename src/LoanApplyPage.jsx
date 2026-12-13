@@ -1439,7 +1439,10 @@ export default function LoanApplyPage() {
   // =========================================================================
   if (trackingMode || (!tokenParam && !submittedResult)) {
     const status = ticketData?.status || '';
-    const isSettledDeleted = status === 'settled_deleted' || status === 'deleted';
+    const isSettledDeleted =
+      status === 'deleted_settled' ||
+      status === 'settled_deleted' ||
+      status === 'deleted';
     const ticketContractType = detectTicketContractType(ticketData);
     const isContract3 = ticketContractType === 'secured_collateral';
     const progress = extractInstallmentProgress(ticketData);
