@@ -269,6 +269,11 @@ export default function App() {
   // Deteksi mode Sub-App Kalkulator dari Android Widget (?mode=widget_calc)
   const isWidgetCalcMode = searchParams.get('mode') === 'widget_calc';
 
+  // Baca parameter sinkronisasi dari URL (dikirim oleh CalculatorSubActivity.java)
+  const urlDark = searchParams.get('dark');
+  const urlTheme = searchParams.get('theme');
+  const urlLang = searchParams.get('lang');
+
   // Deteksi mode local development (npm run dev)
   const isLocalDev =
     import.meta.env.DEV ||
@@ -390,6 +395,7 @@ export default function App() {
   const hasAutoOpened = useRef(false);
 
   const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (urlDark !== null) return urlDark === 'true';
     const savedMode = localStorage.getItem('wgen_dark_mode');
     return savedMode !== null ? JSON.parse(savedMode) : true;
   });
@@ -398,9 +404,16 @@ export default function App() {
   const [isResetMode, setIsResetMode] = useState(false);
 
   const [userName, setUserName] = useState(() => localStorage.getItem('wgen_username') || '');
-  const [devBrandName, setDevBrandName] = useState(() => localStorage.getItem('wgen_dev_brand') || 'Z.D Dev');
+  const [devBrandName, setDevBrandName] = useState(() => {
+    const saved = localStorage.getItem('wgen_dev_brand');
+    if (!saved || saved === 'Z.D Dev') {
+      localStorage.setItem('wgen_dev_brand', 'Z.D WGen Dev');
+      return 'Z.D WGen Dev';
+    }
+    return saved;
+  });
   const [mainCurrency, setMainCurrency] = useState(() => localStorage.getItem('wgen_main_currency') || 'JPY');
-  const [twoToneTheme, setTwoToneTheme] = useState(() => localStorage.getItem('wgen_theme') || 'emerald');
+  const [twoToneTheme, setTwoToneTheme] = useState(() => urlTheme || localStorage.getItem('wgen_theme') || 'emerald');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const [showDebtManager, setShowDebtManager] = useState(() => {
@@ -408,7 +421,7 @@ export default function App() {
   });
 
   const [language, setLanguage] = useState(() => {
-    return localStorage.getItem('wgen_lang') || getDeviceSystemLanguage();
+    return urlLang || localStorage.getItem('wgen_lang') || getDeviceSystemLanguage();
   });
 
   const [session, setSession] = useState(null);
@@ -545,9 +558,7 @@ export default function App() {
     }
   }, [isIsolatedMode, isInitializing, isLocked, activeTab]);
 
-  
-  // Sinkronisasi Dark Mode & Tema ke <html>
- // 1. Sinkronisasi Dark Mode & Tema ke <html> (UNTUK MAIN APP)
+  // 1. Sinkronisasi Dark Mode & Tema ke <html> (UNTUK MAIN APP)
   useEffect(() => {
     const root = document.documentElement;
     root.className = '';
@@ -577,15 +588,9 @@ export default function App() {
         const { value: themePref } = await Preferences.get({ key: 'wgen_widget_theme' });
         const { value: langPref } = await Preferences.get({ key: 'wgen_widget_lang' });
 
-        if (darkPref !== null) {
-          setIsDarkMode(darkPref === 'true');
-        }
-        if (themePref) {
-          setTwoToneTheme(themePref);
-        }
-        if (langPref) {
-          setLanguage(langPref);
-        }
+        if (darkPref !== null) setIsDarkMode(darkPref === 'true');
+        if (themePref) setTwoToneTheme(themePref);
+        if (langPref) setLanguage(langPref);
       } catch (err) {
         console.error('Gagal load theme widget:', err);
       }
@@ -599,7 +604,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', reloadThemeFromStorage);
     };
   }, [isWidgetCalcMode]);
-   
+
   // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
   // =========================================================================
