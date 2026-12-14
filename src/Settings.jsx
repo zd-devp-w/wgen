@@ -1,1037 +1,1866 @@
 import { useState, useEffect } from 'react';
-import { auth } from './lib/firebase';
 import { 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
-  sendPasswordResetEmail, 
-  updatePassword, 
-  signOut,
-  GoogleAuthProvider,
-  signInWithPopup,
-  applyActionCode
-} from 'firebase/auth';
-import { 
-  User, 
-  Lock, 
-  LogOut, 
-  Moon, 
-  Sun, 
-  Palette, 
-  ArrowRightLeft, 
-  Globe, 
-  Code2, 
-  X, 
-  Eye, 
-  EyeOff, 
-  HelpCircle,
-  Calculator,
+  Vault, Coins, Plus, Trash2, Calendar, Check, X, Edit3, 
+  ArrowDownLeft, Car, Home, Plane, Laptop, ShieldAlert, Heart, GraduationCap, Briefcase, TrendingUp, TrendingDown, Lock, BarChart3, Settings2, Clock, Users, RefreshCw, LineChart
 } from 'lucide-react';
-import { authenticateAndroidBiometric, isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
 
-export const getThemeStyles = (themeId) => {
-  const styles = {
-    emerald: { gradText: 'from-emerald-500 to-teal-500', icon: 'text-emerald-500', btn: 'from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700', activeRing: 'ring-emerald-500/50 border-emerald-400 dark:border-emerald-600 bg-emerald-100/50 dark:bg-emerald-900/20' },
-    tosca: { gradText: 'from-teal-400 to-cyan-600', icon: 'text-teal-400', btn: 'from-teal-400 to-cyan-600 hover:from-teal-500 hover:to-cyan-700', activeRing: 'ring-teal-400/50 border-teal-400 dark:border-teal-600 bg-teal-100/50 dark:bg-teal-900/20' },
-    blue: { gradText: 'from-blue-500 to-indigo-500', icon: 'text-blue-500', btn: 'from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700', activeRing: 'ring-blue-500/50 border-blue-400 dark:border-blue-600 bg-blue-100/50 dark:bg-blue-900/20' },
-    violet: { gradText: 'from-violet-500 to-purple-500', icon: 'text-violet-500', btn: 'from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700', activeRing: 'ring-violet-500/50 border-violet-400 dark:border-violet-600 bg-violet-100/50 dark:bg-violet-900/20' },
-    amber: { gradText: 'from-amber-500 to-orange-500', icon: 'text-amber-500', btn: 'from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700', activeRing: 'ring-amber-500/50 border-amber-400 dark:border-amber-600 bg-amber-100/50 dark:bg-amber-900/20' },
-    pinkpeach: { gradText: 'from-pink-500 to-rose-500', icon: 'text-pink-500', btn: 'from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700', activeRing: 'ring-pink-500/50 border-pink-400 dark:border-pink-600 bg-pink-100/50 dark:bg-pink-900/20' }
-  };
-  return styles[themeId] || styles.emerald;
-};
+// Client Turso & Firebase Auth
+import { turso } from './lib/turso';
+import { auth } from './lib/firebase';
 
-export default function Settings({ 
-  userName, setUserName, 
-  devBrandName, setDevBrandName, 
-  isDarkMode, setIsDarkMode, 
-  mainCurrency, setMainCurrency, 
-  twoToneTheme, setTwoToneTheme, 
-  language, setLanguage,
-  session,
-  isResetMode, 
-  setIsResetMode
-}) {
-  // --- STATE AKUN & PROFILE ---
-  const [inputName, setInputName] = useState(userName || '');
+// Helper Fetch Offline Fallback
+import { fetchWithOfflineFallback } from './lib/dbService';
+// Currency Service (Sinkron penuh dengan Kalkulator & Widget)
+import {
+  fetchLiveExchangeRates,
+  convertCurrencyDynamic,
+  getGoldPricePerGram,
+  getCurrencySymbolDynamic
+} from './lib/currencyService';
+import { showConfirm } from './lib/dialog';
 
-  useEffect(() => {
-    setInputName(userName || '');
-  }, [userName]);
+export default function Savings({ mainCurrency, language, twoToneTheme }) {
+  const [goals, setGoals] = useState([]);
+  const [showModal, setShowModal] = useState(false);
+  const [showDepositModal, setShowDepositModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [selectedGoalForDeposit, setSelectedGoalForDeposit] = useState(null);
+  const [depositAmount, setDepositAmount] = useState('');
 
-  const [isDevModalOpen, setIsDevModalOpen] = useState(false);
-  const [inputDevName, setInputDevName] = useState(devBrandName || 'Z.D Dev');
-
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [newPassword, setNewPassword] = useState('');
-  const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
-  const [resetEmail, setResetEmail] = useState('');
-  
-  const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
-  const [manualLink, setManualLink] = useState('');
-
-
-
-  // --- STATE SAKELAR SPLIT BILL FLOATING BUBBLE ---
-  const [showSplitBill, setShowSplitBill] = useState(() => {
-    return localStorage.getItem('wgen_show_split_bill') === 'true';
+  // State Kurs & Harga Emas per Gram Live (Sinkron dengan currencyService.js)
+  const [liveRates, setLiveRates] = useState(() => {
+    try {
+      const cached = localStorage.getItem('wgen_cached_rates');
+      return cached ? JSON.parse(cached) : {};
+    } catch {
+      return {};
+    }
   });
-// 🟢 STATE BIOMETRIK
-  const [useBiometric, setUseBiometric] = useState(() => {
-   return localStorage.getItem('wgen_use_biometric') === 'true';
-  });  
+  const [goldPricePerGramInMainCurrency, setGoldPricePerGramInMainCurrency] = useState(() => {
+    return getGoldPricePerGram(mainCurrency) || 0;
+  });
+  const [customGoldPriceInput, setCustomGoldPriceInput] = useState(() => {
+    const initial = getGoldPricePerGram(mainCurrency) || 0;
+    return initial > 0 ? String(initial) : '';
+  });
+  const [isCustomGoldOverridden, setIsCustomGoldOverridden] = useState(false);
 
-  const handleToggleSplitBill = (e) => {
-    const isChecked = e.target.checked;
-    setShowSplitBill(isChecked);
-    localStorage.setItem('wgen_show_split_bill', isChecked ? 'true' : 'false');
-    window.dispatchEvent(new Event('split-bill-setting-changed'));
-  };
+  // State Inflasi & Forecast Settings
+  const [annualInflationRate, setAnnualInflationRate] = useState('3.0');
 
-  // --- STATE & HANDLER PROTEKSI BIOMETRIK ANDROID ---
-// --- STATE & HANDLER PROTEKSI BIOMETRIK ANDROID ---
-  const handleToggleBiometric = async (e) => {
-    const isChecked = e.target.checked;
+  // State Sumber Saldo Fleksibel
+  const [allTimeSavings, setAllTimeSavings] = useState(0);
+  const [selectedMonthSavings, setSelectedMonthSavings] = useState(0);
+  const [filterMonth, setFilterMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [copyMode, setCopyMode] = useState('allTime');
 
-    if (isChecked) {
-      if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
-        alert("Biometrik Android WAJIB menggunakan koneksi HTTPS aman (atau localhost)!");
-        setUseBiometric(false);
-        return;
-      }
-
-      const supported = await isBiometricSupported();
-      if (!supported) {
-        alert("Perangkat ini tidak mendukung atau belum mendaftarkan Sidik Jari/PIN Layar di Pengaturan HP.");
-        setUseBiometric(false);
-        return;
-      }
-
-      const success = await registerAndroidBiometric(auth.currentUser?.uid || "wgen_user");
-      if (success) {
-        setUseBiometric(true);
-        localStorage.setItem("wgen_use_biometric", "true");
-        window.dispatchEvent(new Event('biometric-setting-changed'));
-        alert(t.bioAlertActive);
-      } else {
-        setUseBiometric(false);
-        localStorage.setItem("wgen_use_biometric", "false");
-        alert(t.bioAlertCancel);
-      }
-    } else {
-      setUseBiometric(false);
-      localStorage.setItem("wgen_use_biometric", "false");
-      localStorage.removeItem("wgen_biometric_credential_id");
-      window.dispatchEvent(new Event('biometric-setting-changed'));
-    }
-  };
-   
-  // --- HANDLER FORMAT INPUT NOMINAL DENGAN PEMISAH RIBUAN ---
-  const handleCalcAmountChange = (e) => {
-    const rawValue = e.target.value.replace(/,/g, '');
-    if (rawValue === '' || !isNaN(rawValue)) {
-      if (rawValue === '') {
-        setCalcAmount('');
-      } else {
-        const parts = rawValue.split('.');
-        parts[0] = Number(parts[0]).toLocaleString('en-US');
-        setCalcAmount(parts.join('.'));
-      }
-    }
-  };
-
-  const calculateResult = () => {
-    const cleanAmount = calcAmount.toString().replace(/,/g, '');
-    const amt = parseFloat(cleanAmount) || 0;
-    if (!rawRates[fromCurr] || !rawRates[toCurr]) return '0';
-
-    const amountInUSD = amt / rawRates[fromCurr];
-    const finalAmount = amountInUSD * rawRates[toCurr];
-
-    if (finalAmount === 0) return '0';
-    if (finalAmount < 1) {
-      return finalAmount.toLocaleString('en-US', { maximumSignificantDigits: 3 });
-    }
-
-    return finalAmount.toLocaleString('en-US', { 
-      minimumFractionDigits: 1, 
-      maximumFractionDigits: 3 
-    });
-  };
-
-  // --- OPSI & LOKALISASI BHS ---
-  const tSettings = {
-    id: { 
-      title: 'Pengaturan', profile: 'Nama Pengguna', save: 'Simpan', cancel: 'Batal', 
-      langTitle: 'Bahasa', currTitle: 'Mata Uang utama', 
-      splitBillTitle: 'Split Bill Floating Bubble', splitBillDesc: 'Tampilkan balon kalkulator bagi tagihan melayang di aplikasi',
-      bioTitle: 'Sidik Jari / Lockscreen Android', bioDesc: 'Amankan aplikasi menggunakan biometrik HP',
-      bioAlertActive: '🔒 Proteksi Biometrik Android berhasil diaktifkan!', bioAlertCancel: '❌ Dibatalkan atau verifikasi Fingerprint gagal.',
-      themeTitle: 'Tema & Two-Tone', modeTitle: 'Mode Tampilan', dark: 'Dark Mode', light: 'Light Mode', 
-      themeChoose: 'Pilih Warna Gradasi:', authTitle: 'Autentikasi Akun', loggedInAs: 'Login sebagai:', 
-      logout: 'Keluar', loginDesc: 'Masuk dengan Email & Password atau Google untuk sinkronisasi data.', 
-      loginBtn: 'Masuk (Login)', registerBtn: 'Daftar Akun', googleBtn: 'Masuk dengan Google',
-      forgotTitle: 'Lupa Password?', emailLabel: 'Email Akun', forgotBtn: 'Kirim Link Reset',
-      result: 'Hasil Konversi', updateBtn: 'Update Kurs', updatedText: 'Diperbarui:', 
-      lockedMsg: 'Login & isi User Name terlebih dahulu untuk membuka pengaturan',
-      namePlaceholder: 'Nama kamu...', emailPlaceholder: 'Email...', passPlaceholder: 'Password...', 
-      newPassPlaceholder: 'Password Baru...', devModalTitle: 'Edit Developer Name', devNameLabel: 'Nama Developer',
-      newPassMode: 'Buat Password Baru', recoveryActive: 'Mode Pemulihan Aktif', 
-      recoveryDesc: 'Masukkan password baru untuk akun Anda.', saveNewPass: 'Simpan Password Baru',
-      themeActive: 'Aktif', calcPlaceholder: 'Nominal...', 
-      manualLinkBtnBtnText: 'Petunjuk jika verifikasi link email gagal diklik',
-      manualLinkPlaceholder: 'Paste link dari email di sini jika gagal diklik...', manualLinkBtn: 'Proses Link',
-      helpTitle: 'Cara Reset Password',
-      helpStep1: '1. Klik ikon 🔐 Autentikasi Akun, masukkan email kamu lalu klik "Kirim Link Reset".',
-      helpStep2: '2. Buka inbox/spam email dari Firebase dan klik link verifikasi secara langsung.',
-      helpStep3: '3. Jika link di email tidak dapat diklik langsung, tekan lama (copy link), lalu tempelkan (paste) pada kolom "Proses Link" di bawah.',
-      helpClose: 'Mengerti',
-      alerts: {
-        emptyFields: 'Email dan password wajib diisi!', loginSuccess: 'Berhasil Masuk!', loginFailed: 'Gagal Login: Email belum terdaftar atau password salah.',
-        regSuccess: 'Pendaftaran berhasil! Silakan langsung klik Login.', regFailed: 'Gagal Daftar: ', emptyResetFields: 'Email wajib diisi!',
-        resetSuccess: 'Link reset password berhasil dikirim! Silakan cek inbox/spam email Anda.', resetFailed: 'Gagal mengirim link reset: ',
-        nameEmpty: 'User Name tidak boleh kosong! Menu aplikasi akan dikunci.', nameSuccess: 'User Name berhasil diperbarui!',
-        newPassEmpty: 'Password baru tidak boleh kosong!', newPassSuccess: 'Password berhasil diubah! Silakan login ulang.',
-        updatePassFailed: 'Gagal memperbarui password: ',
-        emptyLink: 'Harap masukkan link dari email terlebih dahulu!',
-        validLink: '✅ Link valid! Silakan buat Password Baru Anda.',
-        invalidToken: '❌ Gagal memverifikasi token: ',
-        noToken: '❌ oobCode / Token tidak ditemukan di dalam link tersebut.',
-        systemError: '❌ Terjadi kesalahan: ',
-        googleFailed: 'Gagal Login Google: '
-      }
-    },
-    jp: { 
-      title: '設定', profile: 'ユーザー名', save: '保存', cancel: 'キャンセル', 
-      langTitle: '言語', currTitle: '主要通貨',
-      splitBillTitle: '割り勘フローティングボタン', splitBillDesc: 'アプリ上に割り勘計算機のフローティングボタンを表示',
-      bioTitle: '指紋認証 / Android画面ロック', bioDesc: '端末の生体認証でアプリを保護',
-      bioAlertActive: '🔒 生体認証が有効になりました！', bioAlertCancel: '❌ キャンセルされたか認証に失敗しました。',
-      themeTitle: 'テーマとツートン', modeTitle: '表示モード', dark: 'ダーク', light: 'ライト', 
-      themeChoose: 'グラデーションを選択:', authTitle: 'アカウント認証', loggedInAs: 'ログイン中:', 
-      logout: 'ログアウト', loginDesc: 'メール/パスワードまたはGoogleでログインします。', 
-      loginBtn: 'ログイン', registerBtn: '新規登録', googleBtn: 'Googleでログイン',
-      forgotTitle: 'パスワードを忘れたか？', emailLabel: 'アカウントメール', forgotBtn: 'リセットリンクを送信',
-      result: '換算結果', updateBtn: 'レート更新', updatedText: '更新時刻:', 
-      lockedMsg: '設定を変更するにはログインとユーザー名が必要です',
-      namePlaceholder: 'あなたの名前...', emailPlaceholder: 'メールアドレス...', passPlaceholder: 'パスワード...', 
-      newPassPlaceholder: '新しいパスワード...', devModalTitle: '開発者名の編集', devNameLabel: '開発者名',
-      newPassMode: '新しいパスワードを作成', recoveryActive: 'リカバリモード有効', 
-      recoveryDesc: 'アカウントの新しいパスワードを入力してください。', saveNewPass: '新しいパスワードを保存',
-      themeActive: 'アクティブ', calcPlaceholder: '金額...', 
-      manualLinkBtnBtnText: 'メールリンクが直接開かない場合の手順',
-      manualLinkPlaceholder: '直接開かない場合はメールのリンクを貼り付け...', manualLinkBtn: '処理する',
-      helpTitle: 'パスワード再設定手順',
-      helpStep1: '1. 🔐アイコンをタップしてメールアドレスを入力し、「リセットリンクを送信」を押します。',
-      helpStep2: '2. 届いたメールを確認し、記載されているリンクを直接タップします。',
-      helpStep3: '3. リンクが開かない場合は長押ししてコピーし、下の「処理する」欄に貼り付けて送信してください。',
-      helpClose: '了解',
-      alerts: {
-        emptyFields: 'メールアドレスとパスワードを入力してください！', loginSuccess: 'ログインしました！', loginFailed: 'ログイン失敗：メールアドレスが登録されていないか、パスワードが間違っています。',
-        regSuccess: '登録が完了しました！ログインしてください。', regFailed: '登録失敗：', emptyResetFields: 'メールアドレスを入力してください！',
-        resetSuccess: 'リセットリンクが送信されました！受信トレイまたは迷惑メールを確認してください。', resetFailed: 'リンクの送信に失敗しました：',
-        nameEmpty: 'ユーザー名を空にすることはできません！アプリメニューがロックされます。', nameSuccess: 'ユーザー名が更新されました！',
-        newPassEmpty: '新しいパスワードを空にすることはできません！', newPassSuccess: 'パスワードが変更されました！再度ログインしてください。',
-        updatePassFailed: 'パスワードの更新に失敗しました：',
-        emptyLink: '最初にメールのリンクを入力してください！',
-        validLink: '✅ 有効なリンクです！新しいパスワードを作成してください。',
-        invalidToken: '❌ トークンの検証に失敗しました：',
-        noToken: '❌ リンク内にトークンが見つかりません。',
-        systemError: '❌ エラーが発生しました：',
-        googleFailed: 'Googleログイン失敗：'
-      }
-    },
-    en: { 
-      title: 'Settings', profile: 'User Name', save: 'Save', cancel: 'Cancel', 
-      langTitle: 'Language', currTitle: 'Main Currency', 
-      splitBillTitle: 'Split Bill Floating Bubble', splitBillDesc: 'Show floating split bill calculator bubble across app',
-      bioTitle: 'Fingerprint / Android Lockscreen', bioDesc: 'Secure app with device biometric',
-      bioAlertActive: '🔒 Android Biometric Protection successfully enabled!', bioAlertCancel: '❌ Cancelled or Fingerprint verification failed.',
-      themeTitle: 'Theme & Two-Tone', modeTitle: 'Display Mode', dark: 'Dark Mode', light: 'Light Mode', 
-      themeChoose: 'Choose Gradient:', authTitle: 'Authentication', loggedInAs: 'Logged in as:', 
-      logout: 'Logout', loginDesc: 'Sign in with Email & Password or Google to sync data.', 
-      loginBtn: 'Login', registerBtn: 'Register', googleBtn: 'Sign in with Google',
-      forgotTitle: 'Forgot Password?', emailLabel: 'Account Email', forgotBtn: 'Send Reset Link',
-      result: 'Converted Amount', updateBtn: 'Update Rates', updatedText: 'Rates updated at:', 
-      lockedMsg: 'Login and User Name required to modify settings',
-      namePlaceholder: 'Your name...', emailPlaceholder: 'Email...', passPlaceholder: 'Password...', 
-      newPassPlaceholder: 'New Password...', devModalTitle: 'Edit Developer Name', devNameLabel: 'Developer Name',
-      newPassMode: 'Create New Password', recoveryActive: 'Recovery Mode Active', 
-      recoveryDesc: 'Enter a new password for your account.', saveNewPass: 'Save New Password',
-      themeActive: 'Active', calcPlaceholder: 'Amount...', 
-      manualLinkBtnBtnText: 'Instructions if email verification link fails to open',
-      manualLinkPlaceholder: 'Paste link from email here if direct click fails...', manualLinkBtn: 'Process Link',
-      helpTitle: 'How to Reset Password',
-      helpStep1: '1. Click the 🔐 icon, enter your email, and click "Send Reset Link".',
-      helpStep2: '2. Check your inbox/spam folder and click the verification link directly.',
-      helpStep3: '3. If clicking directly fails, copy the link and paste it into the "Process Link" box below.',
-      helpClose: 'Got it',
-      alerts: {
-        emptyFields: 'Email and password are required!', loginSuccess: 'Successfully Logged In!', loginFailed: 'Login Failed: Email not registered or incorrect password.',
-        regSuccess: 'Registration successful! Please click Login now.', regFailed: 'Registration Failed: ', emptyResetFields: 'Email is required!',
-        resetSuccess: 'Password reset link sent! Please check your inbox or spam folder.', resetFailed: 'Failed to send reset link: ',
-        nameEmpty: 'User Name cannot be empty! App menus will be locked.', nameSuccess: 'User Name updated successfully!',
-        newPassEmpty: 'New password cannot be empty!', newPassSuccess: 'Password successfully changed! Please log in again.',
-        updatePassFailed: 'Failed to update password: ',
-        emptyLink: 'Please enter the email link first!',
-        validLink: '✅ Valid link! Please create your new password.',
-        invalidToken: '❌ Failed to verify token: ',
-        noToken: '❌ Token not found inside the provided link.',
-        systemError: '❌ An error occurred: ',
-        googleFailed: 'Google Login Failed: '
-      }
-    },
-    ar: { 
-      title: 'الإعدادات', profile: 'اسم المستخدم', save: 'حفظ', cancel: 'إلغاء', 
-      langTitle: 'اللغة', currTitle: 'العملة الرئيسية',
-      splitBillTitle: 'حاسبة تقسيم الفاتورة العائمة', splitBillDesc: 'إظهار زر حاسبة تقسيم الفاتورة العائم في التطبيق',
-      bioTitle: 'البصمة / قفل شاشة أندرويد', bioDesc: 'تأمين التطبيق باستخدام البصمة',
-      bioAlertActive: '🔒 تم تفعيل الحماية الحيوية بنجاح!', bioAlertCancel: '❌ تم الإلغاء أو فشل التحقق.',  
-      themeTitle: 'السمة وتدرج اللون', modeTitle: 'وضع العرض', dark: 'ليلي', light: 'نهاري', 
-      themeChoose: 'اختر التدرج:', authTitle: 'المصادقة', loggedInAs: 'تسجيل دخول باسم:', 
-      logout: 'تسجيل خروج', loginDesc: 'تسجيل الدخول بالبريد الإلكتروني أو جوجل.', 
-      loginBtn: 'تسجيل الدخول', registerBtn: 'إنشاء حساب', googleBtn: 'تسجيل الدخول باستخدام Google',
-      forgotTitle: 'هل نسيت كلمة المرور؟', emailLabel: 'البريد الإلكتروني', forgotBtn: 'إرسال رابط',
-      result: 'النتيجة', updateBtn: 'تحديث الأسعار', updatedText: 'آخر تحديث:', 
-      lockedMsg: 'يجب تسجيل الدخول لتعديل الإعدادات',
-      namePlaceholder: 'اسمك...', emailPlaceholder: 'البريد الإلكتروني...', passPlaceholder: 'كلمة المرور...', 
-      newPassPlaceholder: 'كلمة المرور الجديدة...', devModalTitle: 'تعديل اسم المطور', devNameLabel: 'اسم المطور',
-      newPassMode: 'إنشاء كلمة مرور جديدة', recoveryActive: 'وضع الاسترداد نشط', 
-      recoveryDesc: 'أدخل كلمة مرور جديدة لحسابك.', saveNewPass: 'حفظ كلمة المرور الجديدة',
-      themeActive: 'نشط', calcPlaceholder: 'المبلغ...', 
-      manualLinkBtnBtnText: 'تعليمات إذا تعذر النقر على رابط البريد الإلكتروني',
-      manualLinkPlaceholder: 'الصق الرابط من البريد الإلكتروني هنا إذا فشل النقر المباشر...', manualLinkBtn: 'معالجة الرابط',
-      helpTitle: 'كيفية إعادة تعيين كلمة المرور',
-      helpStep1: 'انقر على رمز 🔐، وأدخل بريدك الإلكتروني ثم اضغط على "إرسال رابط".',
-      helpStep2: '2. تحقق من بريدك الإلكتروني وانقر مباشرة على رابط التحقق.',
-      helpStep3: '3. إذا تعذر النقر المباشر، انسخ الرابط والصقه في حقل "معالجة الرابط" أدناه.',
-      helpClose: 'فهمت',
-      alerts: {
-        emptyFields: 'البريد الإلكتروني وكلمة المرور مطلوبان!', loginSuccess: 'تم تسجيل الدخول بنجاح!', loginFailed: 'فشل تسجيل الدخول: البريد الإلكتروني غير مسجل أو كلمة المرور غير صحيحة.',
-        regSuccess: 'تم التسجيل بنجاح! يرجى النقر فوق تسجيل الدخول.', regFailed: 'فشل التسجيل: ', emptyResetFields: 'البريد الإلكتروني مطلوب!',
-        resetSuccess: 'تم إرسال رابط إعادة التعيين! يرجى التحقق من بريدك الإلكتروني.', resetFailed: 'فشل إرسال الرابط: ',
-        nameEmpty: 'اسم المستخدم لا يمكن أن يكون فارغاً! سيتم قفل القوائم.', nameSuccess: 'تم تحديث اسم المستخدم بنجاح!',
-        newPassEmpty: 'كلمة المرور الجديدة لا يمكن أن تكون فارغة!', newPassSuccess: 'تم تغيير كلمة المرور بنجاح! يرجى تسجيل الدخول مرة أخرى.',
-        updatePassFailed: 'فشل تحديث كلمة المرور: ',
-        emptyLink: 'يرجى إدخال الرابط من البريد الإلكتروني أولاً!',
-        validLink: '✅ رابط صالح! يرجى إنشاء كلمة المرور الجديدة.',
-        invalidToken: '❌ فشل التحقق من الرمز: ',
-        noToken: '❌ لم يتم العثور على الرمز داخل الرابط.',
-        systemError: '❌ حدث خطأ: ',
-        googleFailed: 'فشل تسجيل الدخول باستخدام Google: '
-      }
-    },
-    cn: { 
-      title: '设置', profile: '用户名', save: '保存', cancel: '取消', 
-      langTitle: '语言', currTitle: '主要货币', 
-      splitBillTitle: 'AA分摊悬浮按钮', splitBillDesc: '在应用中显示AA制计算器悬浮按钮',
-      bioTitle: '指纹 / 安卓屏幕锁', bioDesc: '使用设备生物识别保护应用',
-      bioAlertActive: '🔒 生物识别保护已激活！', bioAlertCancel: '❌ 已取消或指纹验证失败。',      
-      themeTitle: '主题与双色', modeTitle: '显示模式', dark: '深色', light: '浅色', 
-      themeChoose: '选择渐变色:', authTitle: '账户认证', loggedInAs: '登录为:', 
-      logout: '退出', loginDesc: '使用邮箱和密码或Google登录以同步数据。', 
-      loginBtn: '登录', registerBtn: '注册', googleBtn: '使用 Google 登录',
-      forgotTitle: '忘记密码？', emailLabel: '账户邮箱', forgotBtn: '发送重置链接',
-      result: '转换结果', updateBtn: '更新汇率', updatedText: '更新时间:', 
-      lockedMsg: '登录后才能修改设置',
-      namePlaceholder: '你的名字...', emailPlaceholder: '电子邮箱...', passPlaceholder: '密码...', 
-      newPassPlaceholder: '新密码...', devModalTitle: '编辑开发者名称', devNameLabel: '开发者名称',
-      newPassMode: '创建新密码', recoveryActive: '恢复模式已激活', 
-      recoveryDesc: '请输入您账户的新密码。', saveNewPass: '保存新密码',
-      themeActive: '活跃', calcPlaceholder: '金额...', 
-      manualLinkBtnBtnText: '无法直接点击邮件链接时的说明',
-      manualLinkPlaceholder: '如果无法直接点击，请在此粘贴邮件中的链接...', manualLinkBtn: '处理链接',
-      helpTitle: '如何重置密码',
-      helpStep1: '1. 点击 🔐 图标，输入您的邮箱，然后点击“发送重置链接”。',
-      helpStep2: '2. 检查您的收件箱/垃圾邮件，直接点击验证链接。',
-      helpStep3: '3. 如果无法直接点击，请复制链接并将其粘贴到下方的“处理链接”框中。',
-      helpClose: '明白了',
-      alerts: {
-        emptyFields: '电子邮件和密码不能为空！', loginSuccess: '登录成功！', loginFailed: '登录失败：邮箱未注册或密码错误。',
-        regSuccess: '注册成功！请直接点击登录。', regFailed: '注册失败：', emptyResetFields: '电子邮件不能为空！',
-        resetSuccess: '密码重置链接已发送！请检查您的收件箱或垃圾邮件。', resetFailed: '发送重置链接失败：',
-        nameEmpty: '用户名不能为空！菜单将被锁定。', nameSuccess: '用户名更新成功！',
-        newPassEmpty: '新密码不能为空！', newPassSuccess: '密码修改成功！请重新登录。',
-        updatePassFailed: '更新密码失败：',
-        emptyLink: '请先输入邮件中的链接！',
-        validLink: '✅ 链接有效！请创建新密码。',
-        invalidToken: '❌ 验证 Token 失败：',
-        noToken: '❌ 链接中未找到 Token。',
-        systemError: '❌ 发生错误：',
-        googleFailed: 'Google 登录失败：'
-      }
-    }
-  };
-
-  const t = tSettings[language] || tSettings['id'];
-  const a = t.alerts;
-
-  const getThemeNames = (lang) => {
-    const names = {
-      id: ['Tosca Modern', 'Biru Samudra', 'Ungu Royal', 'Kuning Senja', 'Pink Peach'],
-      jp: ['モダンツスカ', 'オーシャンブルー', 'ロイヤルバイオレット', 'サンセットアンバー', 'ピンクピーチ'],
-      en: ['Modern Tosca', 'Ocean Blue', 'Royal Violet', 'Sunset Amber', 'Pink Peach'],
-      ar: ['توسكا حديث', 'أزرق محيطي', 'بنفسجي ملكي', 'عنبر الغروب', 'خوخي وردي'],
-      cn: ['现代托斯卡', '海洋蓝', '皇家紫', '日落琥珀', '粉桃色']
-    };
-    return names[lang] || names.id;
-  };
-  const tNames = getThemeNames(language);
+  // Form State Utama ('cash' | 'gold' | 'stock' | 'asset')
+  const [title, setTitle] = useState('');
+  const [goalType, setGoalType] = useState('cash'); 
+  const [categoryIcon, setCategoryIcon] = useState('general');
+  const [targetAmount, setTargetAmount] = useState('');
+  const [currentAmount, setCurrentAmount] = useState('');
+  
+  // State Khusus Saham, Aset Fisik & Tanggal
+  const [initialCapital, setInitialCapital] = useState(''); 
+  const [performanceType, setPerformanceType] = useState('profit');
+  const [performancePercent, setPerformancePercent] = useState('0');
+  const [assetMarketValue, setAssetMarketValue] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [targetDate, setTargetDate] = useState('');
+  const [isFrozen, setIsFrozen] = useState(false);
 
   const activeThemeId = twoToneTheme || 'emerald';
-  const currentTheme = getThemeStyles(activeThemeId);
 
-  const themes = [
-    { id: 'tosca', name: tNames[0], gradBg: 'from-teal-400 to-cyan-600' },
-    { id: 'blue', name: tNames[1], gradBg: 'from-blue-400 to-indigo-600' },
-    { id: 'violet', name: tNames[2], gradBg: 'from-violet-400 to-purple-600' },
-    { id: 'amber', name: tNames[3], gradBg: 'from-amber-400 to-orange-600' },
-    { id: 'pinkpeach', name: tNames[4], gradBg: 'from-pink-500 to-rose-500' },
-  ];
+  useEffect(() => {
+    fetchLiveExchangeRates().then((rates) => {
+      if (rates && Object.keys(rates).length > 0) {
+        setLiveRates(rates);
+      }
+    });
+  }, []);
 
-  // --- ACTIONS HANDLERS ---
-  const handleUpdateName = (e) => {
-    e.preventDefault();
-    const trimmed = inputName.trim();
-    
-    if (!trimmed) {
-      setUserName('');
-      localStorage.removeItem('wgen_username');
-      alert(a.nameEmpty);
-      return;
+  // Reset override manual saat mata uang utama berubah
+  useEffect(() => {
+    setIsCustomGoldOverridden(false);
+  }, [mainCurrency]);
+
+  // Sinkronkan harga emas per gram real-time dari currencyService.js (Antam IDR / Gold-API XAU)
+  useEffect(() => {
+    if (isCustomGoldOverridden) return;
+    const liveGoldGram = getGoldPricePerGram(mainCurrency, liveRates);
+    if (liveGoldGram > 0) {
+      setGoldPricePerGramInMainCurrency(liveGoldGram);
+      setCustomGoldPriceInput(String(liveGoldGram));
     }
-    
-    setUserName(trimmed);
-    localStorage.setItem('wgen_username', trimmed);
-    alert(a.nameSuccess);
-  };
+  }, [mainCurrency, liveRates, isCustomGoldOverridden]);
 
-  const handleSaveDevName = (e) => {
-    e.preventDefault();
-    const finalName = inputDevName.trim() === '' ? 'Z.D Dev' : inputDevName;
-    setDevBrandName(finalName);
-    localStorage.setItem('wgen_dev_brand', finalName);
-    setIsDevModalOpen(false);
-  };
-
-  const handleCurrencyChange = (newCurr) => {
-    setMainCurrency(newCurr);
-    localStorage.setItem('wgen_main_currency', newCurr);
-  };
-
-  const handleEmailLogin = async (e) => {
-    e.preventDefault();
-    if (!email || !password) {
-      alert(a.emptyFields);
-      return;
+  // Definisi tema agar tidak error reference
+  const themeMap = {
+    emerald: {
+      icon: 'text-emerald-500',
+      gradText: 'from-emerald-500 to-teal-500',
+      btn: 'from-emerald-500 to-teal-600'
+    },
+    blue: {
+      icon: 'text-blue-500',
+      gradText: 'from-blue-500 to-cyan-500',
+      btn: 'from-blue-500 to-cyan-600'
+    },
+    amber: {
+      icon: 'text-amber-500',
+      gradText: 'from-amber-500 to-orange-500',
+      btn: 'from-amber-500 to-orange-600'
+    },
+    rose: {
+      icon: 'text-rose-500',
+      gradText: 'from-rose-500 to-pink-500',
+      btn: 'from-rose-500 to-pink-600'
+    },
+    purple: {
+      icon: 'text-purple-500',
+      gradText: 'from-purple-500 to-indigo-500',
+      btn: 'from-purple-500 to-indigo-600'
     }
+  };
+
+  const currentTheme = themeMap[activeThemeId] || themeMap.emerald;
+
+  // Konversi kurs langsung melalui engine currencyService.js
+  const convertCurrency = (amount, fromCurr, toCurr) => {
+    return convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates);
+  };
+
+  const sym = getCurrencySymbolDynamic(mainCurrency);
+
+  const formatNumberWithSeparator = (value) => {
+    if (value === undefined || value === null || value === '') return '';
+    const cleanValue = String(value).replace(/\D/g, '');
+    return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  };
+
+  const tSavings = {
+    id: {
+      title: 'Target Tabungan & Aset',
+      subtitle: 'Kelola alokasi dana tunai, tabungan emas, portofolio saham, dan aset fisik.',
+      addBtn: 'Tambah Aset / Target',
+      noGoals: 'Belum ada data tabungan atau aset. Yuk atur portofoliomu sekarang!',
+      remaining: 'Sisa Target',
+      startDateLabel: 'Mulai',
+      deadline: 'Batas Waktu',
+      addGoalTitle: 'Tambah Tabungan / Aset',
+      editGoalTitle: 'Edit Tabungan / Aset',
+      inputTitle: 'Nama Target / Aset',
+      placeholderTitle: 'mis: Dana Darurat, Mobil Baru',
+      placeholderStockTitle: 'mis: Saham BBCA, S&P 500, Apple',
+      placeholderAssetTitle: 'mis: Tanah Ciherang, Rumah, Ruko',
+      inputTypeLabel: 'Jenis Aset',
+      typeCash: '💵 Tunai',
+      typeGold: '🥇 Emas',
+      typeStock: '📈 Saham',
+      typeAsset: '🏡 Aset Fisik',
+      goldDefaultName: 'Emas Murni',
+      stockDefaultName: 'Investasi Saham',
+      assetDefaultName: 'Aset Fisik / Properti',
+      inputCategory: 'Kategori Ikon',
+      inputTarget: 'Target Nominal',
+      inputTargetOptional: 'Target Nominal (Opsional untuk Dana Darurat)',
+      inputTargetGold: 'Target Gram Emas (Opsional)',
+      inputCurrent: 'Nominal Terkumpul Saat Ini',
+      inputCurrentGold: 'Emas Terkumpul Saat Ini (Gram)',
+      inputInitialCapital: 'Modal Awal / Harga Perolehan',
+      inputMarketValue: 'Estimasi Nilai Pasar Saat Ini',
+      inputPerformancePercent: 'Performa Return (%)',
+      inputStartDateLabel: 'Tanggal Mulai Nabung / Investasi',
+      optProfit: '📈 Untung (+)',
+      optLoss: '📉 Rugi (-)',
+      totalBalance: 'Total Balance:',
+      initialCapitalLabel: 'Modal Awal:',
+      marketValueLabel: 'Nilai Pasar:',
+      performanceStatus: 'Status Performa:',
+      investmentDuration: 'Durasi Kepemilikan:',
+      totalAccumulated: 'Total Terkumpul:',
+      lastUpdated: 'Diperbarui:',
+      unitDays: 'Hari',
+      unitMonths: 'Bulan',
+      unitYears: 'Tahun',
+      useAllTimeBtn: 'Salin Total Saldo (Kumulatif)',
+      useMonthBtn: 'Salin Sisa Saldo Bulan Ini/Pilihan',
+      inputDate: 'Target Tanggal Selesai',
+      freezeLabel: 'Kunci Aset Ini (Proteksi Ekstra)',
+      freezeDesc: 'Aset dikunci dengan konfirmasi ganda saat ingin mengurangi/menghapus.',
+      goldRateSettingLabel: 'Acuan Harga Emas / Gram Hari Ini (Live)',
+      saveBtn: 'Simpan',
+      cancelBtn: 'Batal',
+      deleteConfirm: 'Apakah kamu yakin ingin menghapus data ini?',
+      frozenDeleteWarning: '⚠️ ASET INI TERKUNCI! Yakin ingin menghapus data penting ini?',
+      frozenReduceWarning: '⚠️ Aset ini dalam status TERKUNCI! Yakin ingin mengurangi nilainya?',
+      completedBadge: 'Target Tercapai! 🎉',
+      frozenBadge: 'Terkunci',
+      goldValueEst: 'Estimasi Nilai Pasar',
+      goldLivePriceRate: 'Harga Emas / Gram:',
+      stockPortfolioBadge: 'Portofolio Saham',
+      assetTrackerBadge: 'Aset & Properti',
+      copyOptAllTime: 'Total Saldo Akumulasi',
+      copyOptMonth: 'Sisa Saldo Per Bulan',
+      recommendMonthly: 'Saran Tabungan / Bulan',
+      recommendMonthlyGold: 'Saran Tabungan Emas / Bulan',
+      monthsLeft: 'bulan lagi',
+      depositBtn: '+ Setor',
+      depositTitle: 'Tambah Setoran / Nilai Aset',
+      depositAmountLabel: 'Nominal Setoran Tambahan',
+      depositAmountGoldLabel: 'Jumlah Gram Emas Tambahan',
+      depositAmountStockLabel: 'Penambahan Modal Beli Saham',
+      depositAmountAssetLabel: 'Penambahan Nilai / Renovasi Aset',
+      saveDepositBtn: 'Tambahkan',
+      forecastTitle: 'Proyeksi Inflasi & Daya Beli Tabungan',
+      forecastSubtitle: 'Analisis estimasi nilai tabungan tunai Anda dalam 1, 3, dan 5 tahun ke depan dengan asumsi tingkat inflasi.',
+      inflationRateLabel: 'Asumsi Inflasi Tahunan (%)',
+      totalCashSavings: 'Total Tabungan Tunai Saat Ini:',
+      year1Forecast: 'Proyeksi 1 Tahun:',
+      year3Forecast: 'Proyeksi 3 Tahun:',
+      year5Forecast: 'Proyeksi 5 Tahun:',
+      inflationNote: '💡 Nilai di atas mencerminkan daya beli riil setelah tergerus inflasi tahunan.',
+      catOptions: {
+        general: 'Tabungan Umum', car: 'Kendaraan / Mobil', home: 'Rumah / Properti', plane: 'Liburan / Travel',
+        laptop: 'Gadget / Elektronik', shield: 'Dana Darurat (Opsional Target)', wedding: 'Pernikahan', family: 'Keluarga', grad: 'Edukasi / Pendidikan', business: 'Usaha / Bisnis'
+      }
+    },
+    en: {
+      title: 'Savings & Assets',
+      subtitle: 'Manage cash, gold savings, stock portfolios, and physical assets.',
+      addBtn: 'Add Asset / Goal',
+      noGoals: 'No savings or asset data yet. Set your portfolio today!',
+      remaining: 'Remaining',
+      startDateLabel: 'Start',
+      deadline: 'Deadline',
+      addGoalTitle: 'Add Savings / Asset',
+      editGoalTitle: 'Edit Savings / Asset',
+      inputTitle: 'Goal / Asset Name',
+      placeholderTitle: 'e.g. Emergency Fund, New Car',
+      placeholderStockTitle: 'e.g. BBCA Stock, S&P 500, Apple',
+      placeholderAssetTitle: 'e.g. Land, House, Commercial Property',
+      inputTypeLabel: 'Asset Type',
+      typeCash: '💵 Cash',
+      typeGold: '🥇 Gold',
+      typeStock: '📈 Stocks',
+      typeAsset: '🏡 Physical Asset',
+      goldDefaultName: 'Gold',
+      stockDefaultName: 'Stock Asset',
+      assetDefaultName: 'Physical Property',
+      inputCategory: 'Category Icon',
+      inputTarget: 'Target Amount',
+      inputTargetOptional: 'Target Amount (Optional for Emergency Fund)',
+      inputTargetGold: 'Target Gold Grams (Optional)',
+      inputCurrent: 'Current Savings',
+      inputCurrentGold: 'Current Gold Grams',
+      inputInitialCapital: 'Initial Capital / Cost Basis',
+      inputMarketValue: 'Estimated Current Market Value',
+      inputPerformancePercent: 'Performance Return (%)',
+      inputStartDateLabel: 'Start Date (Savings / Invest)',
+      optProfit: '📈 Profit (+)',
+      optLoss: '📉 Loss (-)',
+      totalBalance: 'Total Balance:',
+      initialCapitalLabel: 'Initial Cost:',
+      marketValueLabel: 'Market Value:',
+      performanceStatus: 'Performance Status:',
+      investmentDuration: 'Holding Duration:',
+      totalAccumulated: 'Total Accumulated:',
+      lastUpdated: 'Last Updated:',
+      unitDays: 'Days',
+      unitMonths: 'Months',
+      unitYears: 'Years',
+      useAllTimeBtn: 'Copy Total Cumulative Balance',
+      useMonthBtn: 'Copy Selected Month Balance',
+      inputDate: 'Target Completion Date',
+      freezeLabel: 'Freeze This Asset (Protected)',
+      freezeDesc: 'Adds extra confirmation protection when attempting to reduce or delete.',
+      goldRateSettingLabel: 'Today Gold Rate / Gram (Live)',
+      saveBtn: 'Save',
+      cancelBtn: 'Cancel',
+      deleteConfirm: 'Are you sure you want to delete this data?',
+      frozenDeleteWarning: '⚠️ THIS ASSET IS FROZEN! Are you sure you want to delete it?',
+      frozenReduceWarning: '⚠️ This asset is FROZEN! Are you sure you want to reduce its value?',
+      completedBadge: 'Goal Achieved! 🎉',
+      frozenBadge: 'Protected',
+      goldValueEst: 'Market Value Estimate',
+      goldLivePriceRate: 'Gold Rate / Gram:',
+      stockPortfolioBadge: 'Stock Portfolio',
+      assetTrackerBadge: 'Assets & Property',
+      copyOptAllTime: 'Total Cumulative Net Balance',
+      copyOptMonth: 'Monthly Net Balance',
+      recommendMonthly: 'Recommended / Month',
+      recommendMonthlyGold: 'Recommended Gold / Month',
+      monthsLeft: 'months left',
+      depositBtn: '+ Deposit',
+      depositTitle: 'Add Deposit / Value',
+      depositAmountLabel: 'Additional Contribution Amount',
+      depositAmountGoldLabel: 'Additional Gold Weight (g)',
+      depositAmountStockLabel: 'Additional Stock Capital',
+      depositAmountAssetLabel: 'Additional Asset Value / Renovation',
+      saveDepositBtn: 'Add Value',
+      forecastTitle: 'Inflation & Savings Purchasing Power Forecast',
+      forecastSubtitle: 'Analyze estimated cash savings purchasing power over 1, 3, and 5 years based on inflation assumptions.',
+      inflationRateLabel: 'Annual Inflation Assumption (%)',
+      totalCashSavings: 'Total Cash Savings:',
+      year1Forecast: '1-Year Forecast:',
+      year3Forecast: '3-Year Forecast:',
+      year5Forecast: '5-Year Forecast:',
+      inflationNote: '💡 Values above reflect real purchasing power after accounting for annual inflation.',
+      catOptions: {
+        general: 'General Savings', car: 'Vehicle / Car', home: 'Home / Property', plane: 'Vacation / Travel',
+        laptop: 'Gadgets / Tech', shield: 'Emergency Fund (Optional Target)', wedding: 'Wedding', family: 'Family', grad: 'Education', business: 'Business / Capital'
+      }
+    },
+    jp: {
+      title: '貯金 & 資産目標',
+      subtitle: '現金、金（ゴールド）、株式投資、物理的資産を一元管理しましょう。',
+      addBtn: '資産・目標を追加',
+      noGoals: '貯金や資産データがありません。最初の目標を設定してみましょう！',
+      remaining: '残り目標額',
+      startDateLabel: '開始日',
+      deadline: '達成予定日',
+      addGoalTitle: '貯金・資産の追加',
+      editGoalTitle: '貯金・資産の編集',
+      inputTitle: '目標・資産名',
+      placeholderTitle: '例: 緊急資金、新車',
+      placeholderStockTitle: '例: トヨタ自動車、S&P 500、Apple',
+      placeholderAssetTitle: '例: 土地、不動産、店舗',
+      inputTypeLabel: '資産タイプ',
+      typeCash: '💵 現金',
+      typeGold: '🥇 金積立',
+      typeStock: '📈 株式',
+      typeAsset: '🏡 物理的資産',
+      goldDefaultName: '純金',
+      stockDefaultName: '株式投資',
+      assetDefaultName: '不動産・物理資産',
+      inputCategory: 'アイコンカテゴリー',
+      inputTarget: '目標金額',
+      inputTargetOptional: '目標金額 (緊急資金は任意)',
+      inputTargetGold: '目標金重量 (g) (任意)',
+      inputCurrent: '現在の貯金額',
+      inputCurrentGold: '現在の保有金重量 (g)',
+      inputInitialCapital: '初期取得原価 / 投資元本',
+      inputMarketValue: '現在の推定市場価値',
+      inputPerformancePercent: '運用リターン (%)',
+      inputStartDateLabel: '貯金・投資開始日',
+      optProfit: '📈 利益 (+)',
+      optLoss: '📉 損失 (-)',
+      totalBalance: 'トータル評価額:',
+      initialCapitalLabel: '取得原価:',
+      marketValueLabel: '時価評価:',
+      performanceStatus: '運用パフォーマンス:',
+      investmentDuration: '保有期間:',
+      totalAccumulated: '累計貯金額:',
+      lastUpdated: '最終更新:',
+      unitDays: '日',
+      unitMonths: 'ヶ月',
+      unitYears: '年',
+      useAllTimeBtn: '全期間の総残高をコピー',
+      useMonthBtn: '選択した月の残高をコピー',
+      inputDate: '達成予定日',
+      freezeLabel: 'この資産をロックする (変更保護)',
+      freezeDesc: '減額や削除時に追加の確認保護が適用されます。',
+      goldRateSettingLabel: '本日の金相場 (1gあたり)',
+      saveBtn: '保存',
+      cancelBtn: 'キャンセル',
+      deleteConfirm: 'このデータを削除してもよろしいですか？',
+      frozenDeleteWarning: '⚠️ この資産はロックされています！本当に削除しますか？',
+      frozenReduceWarning: '⚠️ この資産はロックされています！金額を減らしてもよろしいですか？',
+      completedBadge: '目標達成！ 🎉',
+      frozenBadge: 'ロック中',
+      goldValueEst: '市場推定評価額',
+      goldLivePriceRate: '金相場 / グラム:',
+      stockPortfolioBadge: '株式ポートフォリオ',
+      assetTrackerBadge: '実物資産・不動産',
+      copyOptAllTime: '全期間累計残高',
+      copyOptMonth: '月別残高',
+      recommendMonthly: '月々の推奨貯金額',
+      recommendMonthlyGold: '月々の推奨金購入量',
+      monthsLeft: 'か月残り',
+      depositBtn: '+ 入金',
+      depositTitle: '資産・入金の追加',
+      depositAmountLabel: '追加入金額',
+      depositAmountGoldLabel: '追加購入金重量 (g)',
+      depositAmountStockLabel: '追加投資元本',
+      depositAmountAssetLabel: '資産価値追加・リフォーム費',
+      saveDepositBtn: '反映',
+      forecastTitle: 'インフレ & 貯蓄購買力予測',
+      forecastSubtitle: '想定インフレ率に基づき、1年、3年、5年後の現金貯蓄の実質購買力を予測します。',
+      inflationRateLabel: '年間想定インフレ率 (%)',
+      totalCashSavings: '現在の現金貯蓄総額:',
+      year1Forecast: '1年後予測:',
+      year3Forecast: '3年後予測:',
+      year5Forecast: '5年後予測:',
+      inflationNote: '💡 上記の数値は、年間インフレによる価値低下を考慮した実質購買力を表しています。',
+      catOptions: {
+        general: '一般貯金', car: '車 / 乗り物', home: '住宅 / 不動産', plane: '旅行 / 観光',
+        laptop: '家電 / パソコン', shield: '緊急資金 (目標任意)', wedding: '結婚', family: '家族', grad: '教育 / 学費', business: '副業 / ビジネス'
+      }
+    },
+    ar: {
+      title: 'الادخار والأصول',
+      subtitle: 'إدارة النقدية، ادخار الذهب، محفظة الأسهم، والأصول المادية.',
+      addBtn: 'إضافة أصل / هدف',
+      noGoals: 'لا توجد بيانات ادخار أو أصول بعد. أضف محفظتك اليوم!',
+      remaining: 'المتبقي',
+      startDateLabel: 'تاريخ البدء',
+      deadline: 'الموعد النهائي',
+      addGoalTitle: 'إضافة ادخار / أصل',
+      editGoalTitle: 'تعديل ادخار / أصل',
+      inputTitle: 'اسم الهدف / الأصل',
+      placeholderTitle: 'مثال: صندوق الطوارئ، سيارة جديدة',
+      placeholderStockTitle: 'مثال: أسهم أبل، مؤشر S&P 500',
+      placeholderAssetTitle: 'مثال: أرض، منزل، عقار تجاري',
+      inputTypeLabel: 'نوع الأصول',
+      typeCash: '💵 نقدي',
+      typeGold: '🥇 ذهب',
+      typeStock: '📈 أسهم',
+      typeAsset: '🏡 أصل مادي',
+      goldDefaultName: 'الذهب الخالص',
+      stockDefaultName: 'استثمار الأسهم',
+      assetDefaultName: 'أصل مادي / عقار',
+      inputCategory: 'فئة الأيقونة',
+      inputTarget: 'المبلغ المستهدف',
+      inputTargetOptional: 'المبلغ المستهدف (اختياري لصندوق الطوارئ)',
+      inputTargetGold: 'مستهدف الذهب (جرام) (اختياري)',
+      inputCurrent: 'المدخرات الحالية',
+      inputCurrentGold: 'الذهب الحالي (جرام)',
+      inputInitialCapital: 'التكلفة الأولية / سعر الشراء',
+      inputMarketValue: 'القيمة السوقية الحالية التقديرية',
+      inputPerformancePercent: 'نسبة الأداء (%)',
+      inputStartDateLabel: 'تاريخ بدء الادخار / الاستثمار',
+      optProfit: '📈 ربح (+)',
+      optLoss: '📉 خسارة (-)',
+      totalBalance: 'إجمالي الرصيد:',
+      initialCapitalLabel: 'التكلفة الأولية:',
+      marketValueLabel: 'القيمة السوقية:',
+      performanceStatus: 'حالة الأداء:',
+      investmentDuration: 'مدة الاستحواذ:',
+      totalAccumulated: 'الإجمالي المتراكم:',
+      lastUpdated: 'آخر تحديث:',
+      unitDays: 'أيام',
+      unitMonths: 'أشهر',
+      unitYears: 'سنوات',
+      useAllTimeBtn: 'نسخ إجمالي الرصيد التراكمي',
+      useMonthBtn: 'نسخ رصيد الشهر المحدد',
+      inputDate: 'تاريخ الإنجاز المستهدف',
+      freezeLabel: 'تجميد هذا الأصل (محمي)',
+      freezeDesc: 'يضيف تأكيدًا إضافيًا عند محاولة تقليل المبلغ أو الحذف.',
+      goldRateSettingLabel: 'تحديد سعر الذهب اليوم / جرام',
+      saveBtn: 'حفظ',
+      cancelBtn: 'إلغاء',
+      deleteConfirm: 'هل أنت متأكد من حذف هذه البيانات؟',
+      frozenDeleteWarning: '⚠️ هذا الأصل مجمد! هل أنت متأكد من حذفه؟',
+      frozenReduceWarning: '⚠️ هذا الأصل مجمد! هل أنت متأكد من تقليل قيمته؟',
+      completedBadge: 'تم تحقيق الهدف! 🎉',
+      frozenBadge: 'محمي',
+      goldValueEst: 'القيمة التقديرية بالسوق',
+      goldLivePriceRate: 'سعر الذهب / جرام:',
+      stockPortfolioBadge: 'محفظة الأسهم',
+      assetTrackerBadge: 'الأصول والعقارات',
+      copyOptAllTime: 'إجمالي الرصيد التراكمي',
+      copyOptMonth: 'الرصيد الشهري',
+      recommendMonthly: 'الادخار الشهري المقترح',
+      recommendMonthlyGold: 'الذهب المقترح شهرياً',
+      monthsLeft: 'أشهر متبقية',
+      depositBtn: '+ إيداع',
+      depositTitle: 'إضافة إيداع / قيمة',
+      depositAmountLabel: 'مبلغ المساهمة الإضافي',
+      depositAmountGoldLabel: 'وزن الذهب الإضافي (جرام)',
+      depositAmountStockLabel: 'رأس مال إضافي للأسهم',
+      depositAmountAssetLabel: 'قيمة إضافية / تكلفة تجديد للأصل',
+      saveDepositBtn: 'تأكيد',
+      forecastTitle: 'توقعات التضخم والقوة الشرائية للادخار',
+      forecastSubtitle: 'تحليل القوة الشرائية المقدرة لمدخراتك النقدية خلال 1 و 3 و 5 سنوات بناءً على معدلات التضخم.',
+      inflationRateLabel: 'افتراض التضخم السنوي (%)',
+      totalCashSavings: 'إجمالي المدخرات النقدية الحالية:',
+      year1Forecast: 'توقعات سنة واحدة:',
+      year3Forecast: 'توقعات 3 سنوات:',
+      year5Forecast: 'توقعات 5 سنوات:',
+      inflationNote: '💡 القيم أعلاه تعكس القوة الشرائية الحقيقية بعد احتساب التضخم السنوي.',
+      catOptions: {
+        general: 'ادخار عام', car: 'مركبة / سيارة', home: 'منزل / عقار', plane: 'سفر / رحلات',
+        laptop: 'أجهزة / إلكترونيات', shield: 'صندوق الطوارئ (هدف اختياري)', wedding: 'زواج', family: 'عائلة', grad: 'تعليم / دراسة', business: 'مشروع / تجارة'
+      }
+    },
+    cn: {
+      title: '储蓄与资产',
+      subtitle: '管理现金、黄金储备、股票投资组合及实物资产。',
+      addBtn: '添加资产/目标',
+      noGoals: '暂无储蓄或资产数据。立即建立您的资产组合吧！',
+      remaining: '剩余目标',
+      startDateLabel: '起始日期',
+      deadline: '截止日期',
+      addGoalTitle: '添加储蓄/资产',
+      editGoalTitle: '编辑储蓄/资产',
+      inputTitle: '目标/资产名称',
+      placeholderTitle: '例如：应急资金、买车',
+      placeholderStockTitle: '例如：腾讯股票、标普500、苹果',
+      placeholderAssetTitle: '例如：土地、房屋、商业地产',
+      inputTypeLabel: '资产类型',
+      typeCash: '💵 现金',
+      typeGold: '🥇 黄金',
+      typeStock: '📈 股票',
+      typeAsset: '🏡 实物资产',
+      goldDefaultName: '黄金',
+      stockDefaultName: '股票资产',
+      assetDefaultName: '实物房地产',
+      inputCategory: '图标分类',
+      inputTarget: '目标金额',
+      inputTargetOptional: '目标金额 (备用金可选填)',
+      inputTargetGold: '目标金重 (克) (选填)',
+      inputCurrent: '当前已存',
+      inputCurrentGold: '当前已存金重 (克)',
+      inputInitialCapital: '初始成本 / 购入价',
+      inputMarketValue: '当前估算市值',
+      inputPerformancePercent: '投资收益率 (%)',
+      inputStartDateLabel: '开始储蓄/投资日期',
+      optProfit: '📈 盈利 (+)',
+      optLoss: '📉 亏损 (-)',
+      totalBalance: '总资产评估:',
+      initialCapitalLabel: '初始成本:',
+      marketValueLabel: '当前市值:',
+      performanceStatus: '收益状态:',
+      investmentDuration: '持有时间:',
+      totalAccumulated: '已存总额:',
+      lastUpdated: '最后更新:',
+      unitDays: '天',
+      unitMonths: '个月',
+      unitYears: '年',
+      useAllTimeBtn: '复制累计总余额',
+      useMonthBtn: '复制所选月份余额',
+      inputDate: '预计完成日期',
+      freezeLabel: '锁定此资产 (受保护)',
+      freezeDesc: '尝试减少或删除时将需要额外确认。',
+      goldRateSettingLabel: '设置今日金价 / 克',
+      saveBtn: '保存',
+      cancelBtn: '取消',
+      deleteConfirm: '您确定要删除此数据吗？',
+      frozenDeleteWarning: '⚠️ 该资产处于锁定状态！确定要删除吗？',
+      frozenReduceWarning: '⚠️ 该资产处于锁定状态！确定要减少其金额吗？',
+      completedBadge: '目标已达成！ 🎉',
+      frozenBadge: '已锁定',
+      goldValueEst: '市场预估价值',
+      goldLivePriceRate: '金价 / 克:',
+      stockPortfolioBadge: '股票持仓',
+      assetTrackerBadge: '资产与房产',
+      copyOptAllTime: '累计总余额',
+      copyOptMonth: '按月净余额',
+      recommendMonthly: '每月建议储蓄',
+      recommendMonthlyGold: '每月建议存金',
+      monthsLeft: '个月剩余',
+      depositBtn: '+ 存入',
+      depositTitle: '追加/更新资产市值',
+      depositAmountLabel: '追加金额',
+      depositAmountGoldLabel: '追加金重 (克)',
+      depositAmountStockLabel: '追加股票本金',
+      depositAmountAssetLabel: '追加资产价值/翻新投入',
+      saveDepositBtn: '确认追加',
+      forecastTitle: '通货膨胀与储蓄购买力预测',
+      forecastSubtitle: '基于通胀假设，分析未来 1 年、3 年和 5 年内现金储蓄的实际购买力。',
+      inflationRateLabel: '年度通货膨胀率假设 (%)',
+      totalCashSavings: '当前现金储蓄总额:',
+      year1Forecast: '1 年后预测:',
+      year3Forecast: '3 年后预测:',
+      year5Forecast: '5 年后预测:',
+      inflationNote: '💡 以上数值反映了扣除年度通胀后的实际购买力。',
+      catOptions: {
+        general: '通用储蓄', car: '车辆 / 购车', home: '房屋 / 不动产', plane: '旅游 / 出行',
+        laptop: '数码 / 电子产品', shield: '备用金 (目标可选)', wedding: '婚礼', family: '家庭', grad: '教育 / 培训', business: '创业 / 商业'
+      }
+    }
+  };
+
+  const t = tSavings[language] || tSavings['id'];
+
+  const formatDateOnlyByLang = (dateStr) => {
+    if (!dateStr) return '';
+    const parts = dateStr.split('-');
+    if (parts.length < 3) return dateStr;
+    const [y, m, d] = parts.map(Number);
+    const date = new Date(y, m - 1, d);
+    if (isNaN(date.getTime())) return dateStr;
+
+    const langLocales = { id: 'id-ID', en: 'en-US', jp: 'ja-JP', ar: 'ar-EG', cn: 'zh-CN' };
+    const locale = langLocales[language] || 'id-ID';
+
+    return new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date);
+  };
+
+  const formatDateTimeByLang = (isoStr) => {
+    if (!isoStr) return '';
+    const date = new Date(isoStr);
+    if (isNaN(date.getTime())) return '';
+
+    const langLocales = { id: 'id-ID', en: 'en-US', jp: 'ja-JP', ar: 'ar-EG', cn: 'zh-CN' };
+    const locale = langLocales[language] || 'id-ID';
+
+    return new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(date);
+  };
+
+  const ensureSavingsTableExists = async () => {
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      alert(a.loginSuccess);
-    } catch (error) {
-      alert(a.loginFailed);
+      await turso.execute(`
+        CREATE TABLE IF NOT EXISTS savings_goals (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          goal_type TEXT DEFAULT 'cash',
+          category_icon TEXT DEFAULT 'general',
+          target_amount REAL DEFAULT 0,
+          current_amount REAL DEFAULT 0,
+          initial_capital REAL DEFAULT 0,
+          performance_type TEXT DEFAULT 'profit',
+          performance_percent REAL DEFAULT 0,
+          start_date TEXT DEFAULT '',
+          target_date TEXT DEFAULT '',
+          is_frozen INTEGER DEFAULT 0,
+          currency TEXT DEFAULT 'IDR',
+          created_at TEXT,
+          updated_at TEXT
+        )
+      `);
+    } catch (e) {
+      // Abaikan jika offline
     }
   };
 
-  const handleEmailRegister = async (e) => {
-    e.preventDefault();
-    if (!email || !password) {
-      alert(a.emptyFields);
-      return;
-    }
+  const fetchGoals = async () => {
     try {
-      await createUserWithEmailAndPassword(auth, email, password);
-      alert(a.regSuccess);
-    } catch (error) {
-      alert(a.regFailed + error.message);
+      const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+      await ensureSavingsTableExists();
+
+      let rows = [];
+      try {
+        rows = await fetchWithOfflineFallback('savings_goals', {
+          sql: `SELECT * FROM savings_goals WHERE user_id = ? ORDER BY created_at DESC`,
+          args: [userId]
+        }, userId);
+      } catch (dbErr) {
+        // Fallback jika object store IndexedDB belum ada
+        const localCache = localStorage.getItem(`wgen_savings_cache_${userId}`);
+        rows = localCache ? JSON.parse(localCache) : [];
+      }
+
+      if (Array.isArray(rows) && rows.length > 0) {
+        localStorage.setItem(`wgen_savings_cache_${userId}`, JSON.stringify(rows));
+      }
+
+      const data = (rows || []).map(row => ({
+        id: row.id,
+        userId: row.user_id,
+        title: row.title,
+        goalType: row.goal_type || 'cash',
+        categoryIcon: row.category_icon || 'general',
+        targetAmount: row.target_amount || 0,
+        currentAmount: row.current_amount || 0,
+        initialCapital: row.initial_capital || 0,
+        performanceType: row.performance_type || 'profit',
+        performancePercent: row.performance_percent || 0,
+        startDate: row.start_date || '',
+        targetDate: row.target_date || '',
+        isFrozen: Boolean(row.is_frozen),
+        currency: row.currency || mainCurrency,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }));
+
+      setGoals(data);
+    } catch (err) {
+      console.warn('Info pengambilan savings goals:', err?.message || err);
+      setGoals([]);
     }
   };
 
-  const handleGoogleLogin = async () => {
+  const calculateFlexibleSavings = async () => {
     try {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-      alert(a.loginSuccess);
-    } catch (error) {
-      console.error('Google Login Error:', error);
-      alert(a.googleFailed + error.message);
+      const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+
+      const rows = await fetchWithOfflineFallback('transactions', {
+        sql: `SELECT * FROM transactions WHERE user_id = ?`,
+        args: [userId]
+      }, userId);
+
+      let allIncome = 0, allExpense = 0;
+      let monthIncome = 0, monthExpense = 0;
+
+      (rows || []).forEach((row) => {
+        const amt = parseFloat(row.amount) || 0;
+        const convertedAmt = convertCurrencyDynamic(amt, row.currency || mainCurrency, mainCurrency, liveRates);
+        const isInc = row.type === 'income' || row.type === 'pemasukan';
+        const isExp = row.type === 'expense' || row.type === 'pengeluaran';
+
+        if (isInc) allIncome += convertedAmt;
+        if (isExp) allExpense += convertedAmt;
+
+        if (row.date && row.date.slice(0, 7) === filterMonth) {
+          if (isInc) monthIncome += convertedAmt;
+          if (isExp) monthExpense += convertedAmt;
+        }
+      });
+
+      setAllTimeSavings(Math.max(allIncome - allExpense, 0));
+      setSelectedMonthSavings(Math.max(monthIncome - monthExpense, 0));
+    } catch (err) {
+      console.warn('Info hitung saldo fleksibel:', err?.message || err);
     }
   };
 
-  const handleForgotPassword = async (e) => {
-    e.preventDefault();
-    if (!resetEmail) {
-      alert(a.emptyResetFields);
-      return;
-    }
+  useEffect(() => {
+    fetchGoals();
+    calculateFlexibleSavings();
 
-    try {
-      await sendPasswordResetEmail(auth, resetEmail);
-      alert(a.resetSuccess);
-      setIsForgotModalOpen(false);
-      setResetEmail('');
-    } catch (error) {
-      alert(a.resetFailed + error.message);
-    }
-  };
+    const handleSync = () => {
+      fetchGoals();
+      calculateFlexibleSavings();
+    };
 
-  const handleUpdateNewPassword = async (e) => {
-    e.preventDefault();
-    if (!newPassword) {
-      alert(a.newPassEmpty);
-      return;
-    }
+    window.addEventListener('wgen-data-synced', handleSync);
+    window.addEventListener('transaction-added', calculateFlexibleSavings);
 
-    try {
-      if (auth.currentUser) {
-        await updatePassword(auth.currentUser, newPassword);
-        alert(a.newPassSuccess);
-        setIsResetMode(false);
-        await signOut(auth);
+    return () => {
+      window.removeEventListener('wgen-data-synced', handleSync);
+      window.removeEventListener('transaction-added', calculateFlexibleSavings);
+    };
+  }, [mainCurrency, filterMonth, liveRates]);
+
+  const handleOpenModal = (goal = null) => {
+    if (goal) {
+      const origCurr = goal.currency || mainCurrency;
+      setEditingId(goal.id);
+      setGoalType(goal.goalType || 'cash');
+      
+      if (goal.goalType === 'gold') {
+        setTitle(t.goldDefaultName);
+        setCategoryIcon('gold');
+        setTargetAmount(goal.targetAmount || '');
+        setCurrentAmount(goal.currentAmount || '');
+      } else if (goal.goalType === 'stock') {
+        setTitle(goal.title || t.stockDefaultName);
+        setCategoryIcon('stock');
+        setTargetAmount('');
+        setInitialCapital(convertCurrency(goal.initialCapital || 0, origCurr, mainCurrency));
+        setPerformanceType(goal.performanceType || 'profit');
+        setPerformancePercent(goal.performancePercent !== undefined ? goal.performancePercent.toString() : '0');
+      } else if (goal.goalType === 'asset') {
+        setTitle(goal.title || t.assetDefaultName);
+        setCategoryIcon('home');
+        setTargetAmount('');
+        setInitialCapital(convertCurrency(goal.initialCapital || 0, origCurr, mainCurrency));
+        setAssetMarketValue(convertCurrency(goal.currentAmount || 0, origCurr, mainCurrency));
       } else {
-        alert(a.updatePassFailed + "User tidak ditemukan.");
-      }
-    } catch (error) {
-      alert(a.updatePassFailed + error.message);
-    }
-  };
-
-  const handleLogout = async () => {
-    await signOut(auth);
-  };
-
-  const handleProcessManualLink = async (e) => {
-    e.preventDefault();
-    if (!manualLink.trim()) {
-      alert(a.emptyLink);
-      return;
-    }
-
-    try {
-      let oobCode = '';
-      if (manualLink.includes('oobCode=')) {
-        const match = manualLink.match(/oobCode=([^&]*)/);
-        if (match) oobCode = decodeURIComponent(match[1]);
+        setTitle(goal.title || '');
+        let mappedIcon = goal.categoryIcon;
+        if (mappedIcon === 'target') mappedIcon = 'general';
+        if (mappedIcon === 'heart') mappedIcon = 'wedding';
+        setCategoryIcon(mappedIcon || 'general');
+        setTargetAmount(goal.targetAmount ? convertCurrency(goal.targetAmount, origCurr, mainCurrency) : '');
+        setCurrentAmount(convertCurrency(goal.currentAmount || 0, origCurr, mainCurrency));
       }
 
-      if (oobCode) {
-        await applyActionCode(auth, oobCode);
-        alert(a.validLink);
-        setIsResetMode(true);
-        setManualLink('');
-      } else {
-        alert(a.noToken);
-      }
-    } catch (error) {
-      alert(a.systemError + error.message);
-    }
-  };
-
-  const handleSelectTheme = (thId) => {
-    if (activeThemeId === thId) {
-      setTwoToneTheme('emerald');
-      localStorage.setItem('wgen_theme', 'emerald');
+      setStartDate(goal.startDate || '');
+      setTargetDate(goal.targetDate || '');
+      setIsFrozen(!!goal.isFrozen);
     } else {
-      setTwoToneTheme(thId);
-      localStorage.setItem('wgen_theme', thId);
+      setEditingId(null);
+      setTitle('');
+      setGoalType('cash');
+      setCategoryIcon('general');
+      setTargetAmount('');
+      setCurrentAmount('');
+      setInitialCapital('');
+      setPerformanceType('profit');
+      setPerformancePercent('0');
+      setAssetMarketValue('');
+      setStartDate(new Date().toISOString().slice(0, 10));
+      setTargetDate('');
+      setIsFrozen(false);
+    }
+    setShowModal(true);
+  };
+
+  const handleApplyCopySavings = () => {
+    if (goalType !== 'cash') return;
+    if (copyMode === 'allTime') {
+      setCurrentAmount(allTimeSavings.toString());
+    } else {
+      setCurrentAmount(selectedMonthSavings.toString());
     }
   };
 
-    const currencies = [
-      { code: 'AED', label: 'AED (DH - UAE Dirham)' },
-      { code: 'AUD', label: 'AUD (A$ - Australian)' },
-      { code: 'CNY', label: 'CNY (¥ - Chinese Yuan)' },
-      { code: 'EUR', label: 'EUR (€ - Euro)' },
-      { code: 'GBP', label: 'GBP (£ - British Pound)' },
-      { code: 'IDR', label: 'IDR (Rp - Rupiah)' },
-      { code: 'JPY', label: 'JPY (¥ - Japanese Yen)' },
-      { code: 'KRW', label: 'KRW (₩ - South Korean)' },
-      { code: 'MYR', label: 'MYR (RM - Malaysian)' },
-      { code: 'SAR', label: 'SAR (﷼ - Saudi Riyal)' },
-      { code: 'SGD', label: 'SGD (S$ - Singapore)' },
-      { code: 'THB', label: 'THB (฿ - Thai Baht)' },
-      { code: 'USD', label: 'USD ($ - US Dollar)' },
-    ];
-    const languages = [
-      { code: 'id', label: 'Bahasa Indonesia' }, { code: 'jp', label: '日本語 (Japanese)' }, { code: 'en', label: 'English (US)' }, { code: 'ar', label: 'العربية (Arabic)' }, { code: 'cn', label: '中文 (Chinese)' },
-    ];
+  const handleSaveGoal = async (e) => {
+    e.preventDefault();
 
-  const cardStyles = "bg-gray-200/80 dark:bg-gray-950 border border-gray-300 dark:border-gray-900 p-5 rounded-3xl shadow-sm flex flex-col gap-4";
-  const inputStyles = "bg-gray-100/50 dark:bg-gray-900/50 p-3 rounded-xl border border-gray-300 dark:border-gray-800 text-sm font-semibold focus:outline-none";
+    let finalTitle = title;
+    if (goalType === 'gold') finalTitle = t.goldDefaultName;
+    if (goalType === 'stock' && !finalTitle.trim()) finalTitle = t.stockDefaultName;
+    if (goalType === 'asset' && !finalTitle.trim()) finalTitle = t.assetDefaultName;
 
-  const isUnlocked = Boolean(session && userName && userName.trim());
+    if (!finalTitle) return;
+
+    if (editingId) {
+      const currentGoalObj = goals.find(g => g.id === editingId);
+      if (currentGoalObj && currentGoalObj.isFrozen) {
+        let prevAmt = Number(currentGoalObj.currentAmount) || 0;
+        if (currentGoalObj.goalType === 'cash') {
+          const origCurr = currentGoalObj.currency || mainCurrency;
+          prevAmt = convertCurrency(prevAmt, origCurr, mainCurrency);
+        }
+        const newAmt = Number(currentAmount) || 0;
+
+        if (goalType === 'cash' && newAmt < prevAmt) {
+          const confirmReduce = await showConfirm(t.frozenReduceWarning);
+          if (!confirmReduce) return;
+        }
+      }
+    }
+
+    try {
+      const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+      await ensureSavingsTableExists();
+
+      let calculatedCurrentAmount = 0;
+      let calculatedInitialCapital = 0;
+
+      if (goalType === 'stock') {
+        const cap = Number(initialCapital) || 0;
+        const pct = parseFloat(performancePercent) || 0;
+        const multiplier = performanceType === 'profit' ? (1 + pct / 100) : (1 - pct / 100);
+        calculatedCurrentAmount = Math.round(cap * multiplier);
+        calculatedInitialCapital = cap;
+      } else if (goalType === 'asset') {
+        calculatedInitialCapital = Number(initialCapital) || 0;
+        calculatedCurrentAmount = Number(assetMarketValue) || 0;
+      } else {
+        calculatedCurrentAmount = Number(currentAmount) || 0;
+        calculatedInitialCapital = 0;
+      }
+
+      const finalTargetAmount = (goalType === 'stock' || goalType === 'asset' || !targetAmount) ? 0 : Number(targetAmount);
+      const finalCategoryIcon = goalType === 'gold' ? 'gold' : goalType === 'stock' ? 'stock' : goalType === 'asset' ? 'home' : categoryIcon;
+      const finalPerfType = goalType === 'stock' ? performanceType : 'profit';
+      const finalPerfPct = goalType === 'stock' ? (parseFloat(performancePercent) || 0) : 0;
+      const finalStartDate = startDate || new Date().toISOString().slice(0, 10);
+      const finalTargetDate = (goalType === 'stock' || goalType === 'asset') ? '' : targetDate;
+      const frozenVal = isFrozen ? 1 : 0;
+      const nowIso = new Date().toISOString();
+
+      if (editingId) {
+        await turso.execute({
+          sql: `UPDATE savings_goals 
+                SET title = ?, goal_type = ?, category_icon = ?, target_amount = ?, current_amount = ?, 
+                    initial_capital = ?, performance_type = ?, performance_percent = ?, start_date = ?, 
+                    target_date = ?, is_frozen = ?, currency = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?`,
+          args: [
+            finalTitle, goalType, finalCategoryIcon, finalTargetAmount, calculatedCurrentAmount,
+            calculatedInitialCapital, finalPerfType, finalPerfPct, finalStartDate,
+            finalTargetDate, frozenVal, mainCurrency, nowIso,
+            editingId, userId
+          ]
+        });
+      } else {
+        const newId = `goal_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        await turso.execute({
+          sql: `INSERT INTO savings_goals 
+                (id, user_id, title, goal_type, category_icon, target_amount, current_amount, 
+                 initial_capital, performance_type, performance_percent, start_date, target_date, 
+                 is_frozen, currency, created_at, updated_at) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            newId, userId, finalTitle, goalType, finalCategoryIcon, finalTargetAmount, calculatedCurrentAmount,
+            calculatedInitialCapital, finalPerfType, finalPerfPct, finalStartDate, finalTargetDate,
+            frozenVal, mainCurrency, nowIso, nowIso
+          ]
+        });
+      }
+
+      setShowModal(false);
+      fetchGoals();
+    } catch (err) {
+      console.error('Gagal menyimpan target tabungan:', err.message);
+    }
+  };
+  
+  const handleDeleteGoal = async (id, isGoalFrozen) => {
+    const confirmMsg = isGoalFrozen ? t.frozenDeleteWarning : t.deleteConfirm;
+    if (await showConfirm(confirmMsg)) {
+      try {
+        const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+
+        await turso.execute({
+          sql: `DELETE FROM savings_goals WHERE id = ? AND user_id = ?`,
+          args: [id, userId]
+        });
+
+        localStorage.removeItem(`wgen_savings_cache_${userId}`);
+        fetchGoals();
+      } catch (err) {
+        console.error('Gagal menghapus target:', err.message);
+      }
+    }
+  };
+
+  const handleOpenDeposit = (e, goal) => {
+    e.stopPropagation();
+    setSelectedGoalForDeposit(goal);
+    setDepositAmount('');
+    setShowDepositModal(true);
+  };
+
+  const handleSaveDeposit = async (e) => {
+    e.preventDefault();
+    if (!selectedGoalForDeposit || !depositAmount) return;
+
+    try {
+      const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+
+      let addVal = Number(depositAmount) || 0;
+      const origCurr = selectedGoalForDeposit.currency || mainCurrency;
+      const nowIso = new Date().toISOString();
+
+      if (selectedGoalForDeposit.goalType === 'cash') {
+        addVal = convertCurrency(addVal, mainCurrency, origCurr);
+        const newTotal = (Number(selectedGoalForDeposit.currentAmount) || 0) + addVal;
+
+        await turso.execute({
+          sql: `UPDATE savings_goals SET current_amount = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+          args: [newTotal, nowIso, selectedGoalForDeposit.id, userId]
+        });
+      } else if (selectedGoalForDeposit.goalType === 'stock') {
+        addVal = convertCurrency(addVal, mainCurrency, origCurr);
+        const newInitial = (Number(selectedGoalForDeposit.initialCapital) || 0) + addVal;
+        const pct = selectedGoalForDeposit.performancePercent || 0;
+        const isProf = selectedGoalForDeposit.performanceType !== 'loss';
+        const multiplier = isProf ? (1 + pct / 100) : (1 - pct / 100);
+        const newCurrent = Math.round(newInitial * multiplier);
+
+        await turso.execute({
+          sql: `UPDATE savings_goals SET initial_capital = ?, current_amount = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+          args: [newInitial, newCurrent, nowIso, selectedGoalForDeposit.id, userId]
+        });
+      } else if (selectedGoalForDeposit.goalType === 'asset') {
+        addVal = convertCurrency(addVal, mainCurrency, origCurr);
+        const newCurrentMarket = (Number(selectedGoalForDeposit.currentAmount) || 0) + addVal;
+        await turso.execute({
+          sql: `UPDATE savings_goals SET current_amount = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+          args: [newCurrentMarket, nowIso, selectedGoalForDeposit.id, userId]
+        });
+      } else if (selectedGoalForDeposit.goalType === 'gold') {
+        const newTotalGold = (Number(selectedGoalForDeposit.currentAmount) || 0) + addVal;
+        await turso.execute({
+          sql: `UPDATE savings_goals SET current_amount = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+          args: [newTotalGold, nowIso, selectedGoalForDeposit.id, userId]
+        });
+      }
+
+      setShowDepositModal(false);
+      fetchGoals();
+    } catch (err) {
+      console.error('Gagal menambahkan setoran:', err.message);
+    }
+  };
+
+  const renderGoalIcon = (iconKey) => {
+    const classStr = "w-5 h-5";
+    switch (iconKey) {
+      case 'gold': return <Coins className={`${classStr} text-amber-500`} />;
+      case 'stock': return <BarChart3 className={`${classStr} text-sky-400`} />;
+      case 'asset': case 'home': return <Home className={`${classStr} text-indigo-400`} />;
+      case 'car': return <Car className={classStr} />;
+      case 'plane': return <Plane className={classStr} />;
+      case 'laptop': return <Laptop className={classStr} />;
+      case 'shield': return <ShieldAlert className={classStr} />;
+      case 'wedding': case 'heart': return <Heart className={`${classStr} text-rose-400`} />;
+      case 'family': return <Users className={`${classStr} text-blue-400`} />;
+      case 'grad': return <GraduationCap className={classStr} />;
+      case 'business': return <Briefcase className={classStr} />;
+      case 'general': case 'target': default: return <Vault className={classStr} />;
+    }
+  };
+
+  const calculateMonthlyRecommendation = (remaining, targetDateStr) => {
+    if (!targetDateStr || remaining <= 0) return null;
+    const now = new Date();
+    const [y, m, d] = targetDateStr.split('-').map(Number);
+    const tDate = new Date(y, m - 1, d);
+
+    const monthDiff = (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth());
+    const months = Math.max(monthDiff, 1);
+
+    const recPerMonth = Math.ceil((remaining / months) * 10) / 10;
+    return { recPerMonth, months };
+  };
+
+  const calculateStockDisplay = (item) => {
+    const origCurr = item.currency || mainCurrency;
+    const initCap = convertCurrency(item.initialCapital || 0, origCurr, mainCurrency);
+    const pct = item.performancePercent || 0;
+    const isProfit = item.performanceType !== 'loss';
+
+    const diffNominal = Math.round(initCap * (pct / 100));
+    const totalBalance = isProfit ? (initCap + diffNominal) : (initCap - diffNominal);
+
+    let durationText = '';
+    if (item.startDate) {
+      const start = new Date(item.startDate);
+      const now = new Date();
+      const diffTime = Math.abs(now - start);
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      const months = Math.floor(diffDays / 30);
+      const years = (diffDays / 365).toFixed(1);
+
+      if (diffDays < 30) {
+        durationText = `${diffDays} ${t.unitDays}`;
+      } else if (months < 12) {
+        durationText = `${months} ${t.unitMonths}`;
+      } else {
+        durationText = `${years} ${t.unitYears}`;
+      }
+    }
+
+    return { initCap, totalBalance, diffNominal, pct, isProfit, durationText };
+  };
+
+  const calculateAssetDisplay = (item) => {
+    const origCurr = item.currency || mainCurrency;
+    const initCost = convertCurrency(item.initialCapital || 0, origCurr, mainCurrency);
+    const marketVal = convertCurrency(item.currentAmount || 0, origCurr, mainCurrency);
+    const diffVal = marketVal - initCost;
+    const pctGain = initCost > 0 ? Number(((diffVal / initCost) * 100).toFixed(2)) : 0;
+    const isGain = diffVal >= 0;
+
+    let durationText = '';
+    if (item.startDate) {
+      const start = new Date(item.startDate);
+      const now = new Date();
+      const diffTime = Math.abs(now - start);
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const months = Math.floor(diffDays / 30);
+      const years = (diffDays / 365).toFixed(1);
+
+      if (diffDays < 30) {
+        durationText = `${diffDays} ${t.unitDays}`;
+      } else if (months < 12) {
+        durationText = `${months} ${t.unitMonths}`;
+      } else {
+        durationText = `${years} ${t.unitYears}`;
+      }
+    }
+
+    return { initCost, marketVal, diffVal, pctGain, isGain, durationText };
+  };
+
+  const totalCashSavingsAmount = goals
+    .filter(item => item.goalType === 'cash')
+    .reduce((acc, item) => {
+      const origCurr = item.currency || mainCurrency;
+      return acc + convertCurrency(item.currentAmount || 0, origCurr, mainCurrency);
+    }, 0);
+
+  const inflationRateNum = parseFloat(annualInflationRate) || 0;
+  const forecastYear1 = Math.round(totalCashSavingsAmount / Math.pow(1 + inflationRateNum / 100, 1));
+  const forecastYear3 = Math.round(totalCashSavingsAmount / Math.pow(1 + inflationRateNum / 100, 3));
+  const forecastYear5 = Math.round(totalCashSavingsAmount / Math.pow(1 + inflationRateNum / 100, 5));
 
   return (
-    <div className="flex flex-col gap-6 max-w-xl mx-auto w-full pb-10 text-gray-800 dark:text-gray-200 relative">
-      <h2 className={`text-2xl font-extrabold tracking-tight bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-        {t.title}
-      </h2>
+    <div className="flex flex-col gap-5 max-w-xl mx-auto w-full pb-10 text-gray-800 dark:text-gray-200">
+      
+      {/* HEADER */}
+      <div className="flex justify-between items-center">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight flex items-center gap-2">
+            <Vault className={`w-6 h-6 ${currentTheme.icon}`} />
+            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+              {t.title}
+            </span>
+          </h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t.subtitle}</p>
+        </div>
 
-      {/* AUTH CARD */}
-      <div className={cardStyles}>
+        <button
+          onClick={() => handleOpenModal()}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} shadow-md flex items-center gap-1.5 transition hover:opacity-90 cursor-pointer`}
+        >
+          <Plus className="w-4 h-4" /> {t.addBtn}
+        </button>
+      </div>
+
+      {/* INFLATION & SAVINGS RATE FORECAST WIDGET */}
+      <div className="bg-gray-200/80 dark:bg-gray-950 border border-gray-300 dark:border-gray-900 p-4 rounded-3xl shadow-sm flex flex-col gap-3">
         <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <button
-              type="button"
-              onClick={() => {
-                if (!session) setIsForgotModalOpen(true);
-              }}
-              disabled={Boolean(session)}
-              className={`flex items-center gap-1.5 focus:outline-none transition ${
-                !session ? 'hover:scale-105 cursor-pointer' : 'cursor-default'
-              }`}
-              title={session ? t.authTitle : t.forgotTitle}
-            >
-              <span className="text-xl">🔐</span>
-              <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-                {isResetMode ? t.newPassMode : t.authTitle}
-              </span>
-            </button>
+          <h3 className="text-xs sm:text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-2">
+            <LineChart className="w-4 h-4 text-amber-500" />
+            {t.forecastTitle}
+          </h3>
+          <div className="flex items-center gap-1.5 bg-white dark:bg-gray-900 px-2.5 py-1 rounded-xl border border-gray-300 dark:border-gray-800">
+            <span className="text-[10px] font-bold text-gray-500">Inflasi:</span>
+            <input
+              type="number"
+              step="0.1"
+              value={annualInflationRate}
+              onChange={(e) => setAnnualInflationRate(e.target.value)}
+              className="w-12 text-xs font-extrabold bg-transparent text-amber-500 focus:outline-none text-right"
+            />
+            <span className="text-[10px] font-bold text-amber-500">%</span>
+          </div>
+        </div>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">{t.forecastSubtitle}</p>
+
+        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-gray-300/50 dark:border-gray-900">
+          <div className="p-2.5 rounded-2xl bg-white/70 dark:bg-gray-900/70 border border-gray-300 dark:border-gray-800 text-center flex flex-col justify-between">
+            <span className="text-[10px] font-bold text-gray-500">{t.year1Forecast}</span>
+            <span className="text-xs sm:text-sm font-extrabold text-rose-500 mt-1">{sym} {forecastYear1.toLocaleString()}</span>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-white/70 dark:bg-gray-900/70 border border-gray-300 dark:border-gray-800 text-center flex flex-col justify-between">
+            <span className="text-[10px] font-bold text-gray-500">{t.year3Forecast}</span>
+            <span className="text-xs sm:text-sm font-extrabold text-rose-500 mt-1">{sym} {forecastYear3.toLocaleString()}</span>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-white/70 dark:bg-gray-900/70 border border-gray-300 dark:border-gray-800 text-center flex flex-col justify-between">
+            <span className="text-[10px] font-bold text-gray-500">{t.year5Forecast}</span>
+            <span className="text-xs sm:text-sm font-extrabold text-rose-500 mt-1">{sym} {forecastYear5.toLocaleString()}</span>
           </div>
         </div>
 
-        {isResetMode ? (
-          <form onSubmit={handleUpdateNewPassword} className="flex flex-col gap-3">
-            <p className="text-xs opacity-80 mb-1 font-bold text-amber-500">
-              {t.recoveryActive}
-            </p>
-            <p className="text-xs opacity-80">
-              {t.recoveryDesc}
-            </p>
-            
-            <div className="relative flex items-center">
-              <input 
-                type={showPassword ? "text" : "password"} 
-                placeholder={t.newPassPlaceholder} 
-                value={newPassword} 
-                onChange={(e) => setNewPassword(e.target.value)} 
-                className={`${inputStyles} w-full pr-10`} 
-                autoFocus
-              />
-              <button 
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+        <p className="text-[10px] text-gray-400 dark:text-gray-500 italic mt-0.5">{t.inflationNote}</p>
+      </div>
 
-            <button
-              type="submit"
-              className={`bg-gradient-to-r ${currentTheme.btn} text-white font-bold py-2.5 rounded-xl text-xs transition shadow-md mt-1`}
-            >
-              {t.saveNewPass}
-            </button>
-          </form>
-        ) : session ? (
-          <div className="flex flex-col gap-3">
-            <p className="text-xs opacity-80">{t.loggedInAs} <strong className="text-gray-900 dark:text-white">{session.email || (session.user && session.user.email)}</strong></p>
-            <button
-              onClick={handleLogout}
-              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md"
-            >
-              <LogOut className="w-4 h-4" /> {t.logout}
-            </button>
+      {/* LIST GOALS & ASSETS */}
+      <div className="flex flex-col gap-4 mt-1">
+        {goals.length === 0 ? (
+          <div className="bg-gray-200/80 dark:bg-gray-950 border border-gray-300 dark:border-gray-900 p-8 rounded-3xl text-center flex flex-col items-center justify-center gap-2 shadow-sm">
+            <Vault className="w-12 h-12 opacity-30 text-gray-500" />
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{t.noGoals}</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-5">
-            <form onSubmit={handleEmailLogin} className="flex flex-col gap-3 border-b border-gray-300 dark:border-gray-800 pb-5">
-              <p className="text-xs opacity-80">{t.loginDesc}</p>
-              
-              <input 
-                type="email" 
-                placeholder={t.emailPlaceholder} 
-                value={email} 
-                onChange={(e) => setEmail(e.target.value)} 
-                className={inputStyles} 
-              />
+          goals.map((item) => {
+            const isGold = item.goalType === 'gold';
+            const isStock = item.goalType === 'stock';
+            const isAsset = item.goalType === 'asset';
+            const origCurr = item.currency || mainCurrency;
 
-              <div className="relative flex items-center">
-                <input 
-                  type={showPassword ? "text" : "password"} 
-                  placeholder={t.passPlaceholder} 
-                  value={password} 
-                  onChange={(e) => setPassword(e.target.value)} 
-                  className={`${inputStyles} w-full pr-10`} 
-                />
-                <button 
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            let convertedTarget = Number(item.targetAmount) || 0;
+            let convertedCurrent = Number(item.currentAmount) || 0;
 
-              <div className="flex gap-2 mt-1">
-                <button
-                  type="button"
-                  onClick={handleEmailRegister}
-                  className="flex-1 bg-gray-300 dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-bold py-2.5 rounded-xl text-xs transition hover:opacity-80"
-                >
-                  {t.registerBtn}
-                </button>
-                <button
-                  type="submit"
-                  className={`flex-1 bg-gradient-to-r ${currentTheme.btn} text-white font-bold py-2.5 rounded-xl text-xs transition shadow-md`}
-                >
-                  {t.loginBtn}
-                </button>
-              </div>
+            if (!isGold && !isStock && !isAsset) {
+              convertedTarget = convertCurrency(item.targetAmount || 0, origCurr, mainCurrency);
+              convertedCurrent = convertCurrency(item.currentAmount || 0, origCurr, mainCurrency);
+            }
+            
+            const hasTarget = convertedTarget > 0;
+            const percentage = hasTarget ? Math.min(Math.round((convertedCurrent / convertedTarget) * 100), 100) : 0;
+            const remaining = hasTarget ? Math.max(convertedTarget - convertedCurrent, 0) : 0;
+            const isCompleted = hasTarget && percentage >= 100;
 
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full mt-2 flex items-center justify-center gap-2 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-bold py-2.5 rounded-xl text-xs border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750 transition shadow-sm"
+            const recData = (!isStock && !isAsset && hasTarget) ? calculateMonthlyRecommendation(remaining, item.targetDate) : null;
+
+            const goldCurrentValueInMainCurrency = isGold ? Math.round(convertedCurrent * goldPricePerGramInMainCurrency) : 0;
+            const goldTargetValueInMainCurrency = isGold && hasTarget ? Math.round(convertedTarget * goldPricePerGramInMainCurrency) : 0;
+
+            const stockDisp = isStock ? calculateStockDisplay(item) : null;
+            const assetDisp = isAsset ? calculateAssetDisplay(item) : null;
+
+            const displayTitle = isGold ? t.goldDefaultName : isAsset ? (item.title || t.assetDefaultName) : item.title;
+            const lastUpdatedText = formatDateTimeByLang(item.updatedAt || item.createdAt);
+
+            return (
+              <div
+                key={item.id}
+                onClick={() => handleOpenModal(item)}
+                className={`bg-gray-200/80 dark:bg-gray-950 border ${item.isFrozen ? 'border-amber-500/40 dark:border-amber-500/30' : 'border-gray-300 dark:border-gray-900'} p-5 rounded-3xl shadow-sm flex flex-col gap-3 cursor-pointer hover:border-gray-400 dark:hover:border-gray-800 transition-all group relative overflow-hidden`}
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                {t.googleBtn}
-              </button>
-            </form>
-
-            <form onSubmit={handleProcessManualLink} className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setIsHelpModalOpen(true)}
-                className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-amber-500 dark:hover:text-amber-400 flex items-center gap-1.5 transition text-left w-fit focus:outline-none"
-              >
-                <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
-                <span className="underline decoration-dotted">{t.manualLinkBtnBtnText}</span>
-              </button>
-              
-              <div className="flex gap-2">
-                <input 
-                  type="text" 
-                  placeholder={t.manualLinkPlaceholder} 
-                  value={manualLink} 
-                  onChange={(e) => setManualLink(e.target.value)} 
-                  className={`flex-1 ${inputStyles} text-xs`} 
-                />
-                <button
-                  type="submit"
-                  className={`px-3 py-2 rounded-xl text-xs font-bold text-white transition bg-gradient-to-r ${currentTheme.btn}`}
-                >
-                  {t.manualLinkBtn}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-      </div>
-
-      {/* SAKELAR SPLIT BILL FLOATING BUBBLE */}
-      <div className={cardStyles}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl bg-gray-300/60 dark:bg-gray-900 ${currentTheme.icon}`}>
-              <Calculator className="w-5 h-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-bold text-gray-900 dark:text-white">{t.splitBillTitle}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">{t.splitBillDesc}</span>
-            </div>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input 
-              type="checkbox" 
-              checked={showSplitBill} 
-              onChange={handleToggleSplitBill} 
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-800 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-          </label>
-        </div>
-      </div>
-
-      {/* CARD PROTECTION BIOMETRIC ANDROID */}
-      <div className={cardStyles}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl bg-gray-300/60 dark:bg-gray-900 ${currentTheme.icon}`}>
-              <Lock className="w-5 h-5" />
-            </div>
-            <div className="flex flex-col">
-              {/* 🟢 SUDAH DINAMIS SESUAI BAHASA */}
-              <span className="text-sm font-bold text-gray-900 dark:text-white">{t.bioTitle}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">{t.bioDesc}</span>
-            </div>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input 
-              type="checkbox" 
-              checked={useBiometric} 
-              onChange={handleToggleBiometric} 
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-800 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-          </label>
-        </div>
-      </div>
-
-      {/* LANGUAGE CARD */}
-      <div className={cardStyles}>
-        <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-          <Globe className="w-5 h-5" />
-          <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.langTitle}</span>
-        </div>
-        <select value={language} onChange={(e) => { setLanguage(e.target.value); localStorage.setItem('wgen_lang', e.target.value); }} className={`${inputStyles} cursor-pointer w-full`}>
-          {languages.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-        </select>
-      </div>
-
-      {/* USER NAME CARD */}
-      <div className={cardStyles}>
-        <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <User className="w-5 h-5" /> 
-            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.profile}</span>
-          </div>
-        </div>
-        
-        <form onSubmit={handleUpdateName} className="flex gap-2 mt-1">
-          <input
-            type="text" 
-            value={inputName} 
-            onChange={(e) => setInputName(e.target.value)}
-            className={`flex-1 ${inputStyles}`} 
-            placeholder={t.namePlaceholder}
-          />
-          <button type="submit" className={`bg-gradient-to-r ${currentTheme.btn} text-white font-extrabold px-5 py-2.5 rounded-xl text-sm transition shadow-md`}>
-            {t.save}
-          </button>
-        </form>
-      </div>
-
-      <div className={`flex flex-col gap-6 relative transition ${!isUnlocked ? 'opacity-50 pointer-events-none select-none' : ''}`}>
-        
-        {!isUnlocked && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
-            <div className="bg-amber-500/90 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold pointer-events-auto backdrop-blur-md">
-              <Lock className="w-4 h-4" />
-              {t.lockedMsg}
-            </div>
-          </div>
-        )}
-
-        {/* MAIN CURRENCY CARD */}
-      <div className={cardStyles}>
-        <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <ArrowRightLeft className="w-5 h-5" />
-            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-              {t.currTitle || 'Mata Uang Utama'}
-            </span>
-          </div>
-        </div>
-
-        <select 
-          value={mainCurrency} 
-          onChange={(e) => handleCurrencyChange(e.target.value)} 
-          className={`${inputStyles} cursor-pointer w-full`}
-        >
-          {currencies.map((c) => (
-            <option key={c.code} value={c.code}>{c.label}</option>
-          ))}
-        </select>
-      </div>
-
-        {/* THEME CARD */}
-        <div className={cardStyles}>
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <Palette className="w-5 h-5" />
-            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.themeTitle}</span>
-          </div>
-          
-          <div className="flex justify-between items-center bg-gray-100/50 dark:bg-gray-900/50 p-3 rounded-2xl border border-gray-300 dark:border-gray-800">
-            <span className="text-sm font-medium">{t.modeTitle}</span>
-            <button onClick={() => setIsDarkMode(!isDarkMode)} className="p-2.5 rounded-xl bg-gray-300 dark:bg-gray-800 text-gray-900 dark:text-gray-100 hover:opacity-80 transition flex items-center justify-center">
-              {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-yellow-600" />}
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-2 mt-1">
-            <span className="text-xs font-semibold opacity-70">{t.themeChoose}</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {themes.map((th) => {
-                const isActive = activeThemeId === th.id;
-                return (
-                  <button
-                    key={th.id}
-                    onClick={() => handleSelectTheme(th.id)}
-                    className={`flex items-center justify-between p-3 rounded-xl border transition-all ${isActive ? `${currentTheme.activeRing} ring-2` : 'border-gray-300 dark:border-gray-800 bg-gray-100/30 dark:bg-gray-900/30 hover:bg-gray-200 dark:hover:bg-gray-800'}`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className={`w-4 h-4 rounded-full bg-gradient-to-br ${th.gradBg} shadow-sm`}></span>
-                      <span className={`text-xs font-bold ${isActive ? 'opacity-100' : 'opacity-70'}`}>{th.name}</span>
+                <div className="flex justify-between items-start">
+                  <div className="flex items-center gap-2.5">
+                    <div className={`p-2.5 rounded-2xl ${isGold ? 'bg-amber-500/10 text-amber-500' : isStock ? 'bg-sky-500/10 text-sky-400' : isAsset ? 'bg-indigo-500/10 text-indigo-400' : 'bg-gray-100 dark:bg-gray-900 ' + currentTheme.icon}`}>
+                      {renderGoalIcon(item.categoryIcon)}
                     </div>
-                    {isActive && <span className={`text-[10px] font-extrabold uppercase tracking-wide bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.themeActive}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+                    <div>
+                      <h3 className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white flex items-center gap-2">
+                        {displayTitle}
 
-        {/* TOMBOL DEVELOPER BRAND */}
-        <div className="flex justify-center mt-2">
-          <button 
-            type="button"
-            onDoubleClick={() => { setInputDevName(devBrandName || 'Z.D Dev'); setIsDevModalOpen(true); }}
-            className="opacity-40 hover:opacity-90 transition cursor-pointer p-1 focus:outline-none"
-            title="Edit Developer Name"
-          >
-            <Code2 className={`w-6 h-6 ${currentTheme.icon}`} />
-          </button>
-        </div>
+                        {isGold && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 border border-amber-500/30 font-bold">
+                            🥇 {item.currentAmount || 0}g
+                          </span>
+                        )}
 
+                        {isStock && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30 font-bold">
+                            {t.stockPortfolioBadge}
+                          </span>
+                        )}
+
+                        {isAsset && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 font-bold">
+                            {t.assetTrackerBadge}
+                          </span>
+                        )}
+
+                        {item.isFrozen && (
+                          <Lock className="w-3.5 h-3.5 text-amber-500" title={t.frozenBadge} />
+                        )}
+                        <Edit3 className="w-3.5 h-3.5 opacity-0 group-hover:opacity-65 transition-opacity text-gray-400" />
+                      </h3>
+
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        {item.startDate && (
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-emerald-500" /> {t.startDateLabel}: {formatDateOnlyByLang(item.startDate)}
+                          </p>
+                        )}
+
+                        {!isStock && !isAsset && item.targetDate && (
+                          <p className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            <Calendar className="w-3 h-3 text-amber-500" /> {t.deadline}: {formatDateOnlyByLang(item.targetDate)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {item.isFrozen && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 border border-amber-500/30 flex items-center gap-1">
+                        <Lock className="w-3 h-3" /> {t.frozenBadge}
+                      </span>
+                    )}
+
+                    <button
+                      onClick={(e) => handleOpenDeposit(e, item)}
+                      className="px-2.5 py-1 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/30 text-[10px] font-bold transition flex items-center gap-1"
+                    >
+                      <TrendingUp className="w-3 h-3" /> {t.depositBtn}
+                    </button>
+
+                    {isCompleted && (
+                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                        {t.completedBadge}
+                      </span>
+                    )}
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteGoal(item.id, item.isFrozen);
+                      }}
+                      className="p-1.5 text-gray-400 hover:text-rose-500 transition rounded-xl hover:bg-gray-100 dark:hover:bg-gray-900"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {isAsset ? (
+                  <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex flex-col gap-2.5 mt-1">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
+                        <Home className="w-4 h-4" /> {t.marketValueLabel}
+                      </span>
+                      <span className="text-base font-extrabold text-indigo-400">
+                        {sym} {assetDisp.marketVal.toLocaleString()}
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-indigo-500/20 grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-gray-500 dark:text-gray-400 block text-[10px]">{t.initialCapitalLabel}</span>
+                        <span className="font-extrabold text-gray-700 dark:text-gray-300">{sym} {assetDisp.initCost.toLocaleString()}</span>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-gray-500 dark:text-gray-400 block text-[10px]">{t.performanceStatus}</span>
+                        <span className={`font-extrabold flex items-center justify-end gap-1 ${assetDisp.isGain ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          {assetDisp.isGain ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                          {assetDisp.isGain ? '+' : '-'}{sym} {Math.abs(assetDisp.diffVal).toLocaleString()} ({assetDisp.isGain ? '+' : '-'}{assetDisp.pctGain}%)
+                        </span>
+                      </div>
+                    </div>
+
+                    {assetDisp.durationText && (
+                      <div className="flex items-center justify-between text-[10px] opacity-80 pt-1 border-t border-indigo-500/10 text-indigo-300">
+                        <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {t.investmentDuration}</span>
+                        <span className="font-bold">{assetDisp.durationText}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : isStock ? (
+                  <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex flex-col gap-2.5 mt-1">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+                        <BarChart3 className="w-4 h-4" /> {t.totalBalance}
+                      </span>
+                      <span className="text-base font-extrabold text-sky-400">
+                        {sym} {stockDisp.totalBalance.toLocaleString()}
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-sky-500/20 grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-gray-500 dark:text-gray-400 block text-[10px]">{t.initialCapitalLabel}</span>
+                        <span className="font-extrabold text-gray-700 dark:text-gray-300">{sym} {stockDisp.initCap.toLocaleString()}</span>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-gray-500 dark:text-gray-400 block text-[10px]">{t.performanceStatus}</span>
+                        <span className={`font-extrabold flex items-center justify-end gap-1 ${stockDisp.isProfit ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          {stockDisp.isProfit ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                          {stockDisp.isProfit ? '+' : '-'}{sym} {stockDisp.diffNominal.toLocaleString()} ({stockDisp.isProfit ? '+' : '-'}{stockDisp.pct}%)
+                        </span>
+                      </div>
+                    </div>
+
+                    {stockDisp.durationText && (
+                      <div className="flex items-center justify-between text-[10px] opacity-80 pt-1 border-t border-sky-500/10 text-sky-300">
+                        <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {t.investmentDuration}</span>
+                        <span className="font-bold">{stockDisp.durationText}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {hasTarget ? (
+                      <>
+                        <div className="flex justify-between text-xs font-bold">
+                          <span className="text-gray-500 dark:text-gray-400">{percentage}%</span>
+                          <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                            {isGold ? `${convertedCurrent}g / ${convertedTarget}g` : `${sym} ${convertedCurrent.toLocaleString()} / ${sym} ${convertedTarget.toLocaleString()}`}
+                          </span>
+                        </div>
+
+                        <div className="w-full bg-gray-300 dark:bg-gray-800 h-3 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full bg-gradient-to-r ${isGold ? 'from-amber-400 to-yellow-500' : currentTheme.btn} transition-all duration-500 rounded-full`}
+                            style={{ width: `${percentage}%` }}
+                          ></div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex justify-between items-center text-xs font-bold py-1">
+                        <span className="text-gray-500 dark:text-gray-400">{t.totalAccumulated}</span>
+                        <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent font-extrabold text-sm`}>
+                          {isGold ? `${convertedCurrent} g` : `${sym} ${convertedCurrent.toLocaleString()}`}
+                        </span>
+                      </div>
+                    )}
+
+                    {isGold && (
+                      <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-[10px] font-bold text-amber-600 dark:text-amber-400 flex flex-col gap-1">
+                        <div className="flex justify-between items-center">
+                          <span className="flex items-center gap-1">
+                            <Coins className="w-3 h-3 text-amber-500" /> {t.goldValueEst}:
+                          </span>
+                          <span>
+                            {sym} {goldCurrentValueInMainCurrency.toLocaleString()}
+                            {hasTarget && ` / ${sym} ${goldTargetValueInMainCurrency.toLocaleString()}`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-[9px] opacity-80 pt-0.5 border-t border-amber-500/10">
+                          <span>{t.goldLivePriceRate}</span>
+                          <span>{sym} {goldPricePerGramInMainCurrency.toLocaleString()} / g</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {hasTarget && (
+                      <div className="flex justify-between items-center text-[11px] font-medium text-gray-500 dark:text-gray-400 pt-0.5 flex-wrap gap-1">
+                        <span className="font-semibold">
+                          {t.remaining}: <strong className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent font-bold`}>
+                            {isGold ? `${remaining} g` : `${sym} ${remaining.toLocaleString()}`}
+                          </strong>
+                        </span>
+
+                        {recData && !isCompleted && (
+                          <span className="text-[10px] font-semibold bg-gray-100 dark:bg-gray-900 px-2 py-0.5 rounded-lg border border-gray-300 dark:border-gray-800 text-gray-600 dark:text-gray-300">
+                            💡 {isGold ? t.recommendMonthlyGold : t.recommendMonthly}: <strong className="text-emerald-500 font-bold">{isGold ? `${recData.recPerMonth} g` : `${sym} ${recData.recPerMonth.toLocaleString()}`}</strong> ({recData.months} {t.monthsLeft})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {lastUpdatedText && (
+                  <div className="flex items-center gap-1 text-[10px] text-gray-400 dark:text-gray-500 pt-2 border-t border-gray-300/50 dark:border-gray-900">
+                    <RefreshCw className="w-3 h-3 opacity-70" />
+                    <span>{t.lastUpdated}</span>
+                    <span className="font-semibold">{lastUpdatedText}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
       </div>
 
-      {/* POPUP MODAL CARA LUPA PASSWORD */}
-      {isHelpModalOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 w-full max-w-sm p-6 rounded-3xl shadow-2xl flex flex-col gap-4">
+      {/* MODAL EDIT / TAMBAH TARGET & ASSET */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveGoal}
+            className="bg-white dark:bg-gray-900 rounded-3xl max-w-md w-full p-5 flex flex-col gap-4 shadow-2xl border border-gray-200 dark:border-gray-800"
+          >
             <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-amber-500" />
-                <h3 className="text-base font-bold">{t.helpTitle}</h3>
-              </div>
-              <button 
-                onClick={() => setIsHelpModalOpen(false)}
-                className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition"
+              <h3 className="font-extrabold text-sm text-gray-900 dark:text-white flex items-center gap-2">
+                <Coins className={`w-4 h-4 ${currentTheme.icon}`} />
+                {editingId ? t.editGoalTitle : t.addGoalTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 rounded-full text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex flex-col gap-3 text-xs opacity-90 leading-relaxed py-1">
-              <p>{t.helpStep1}</p>
-              <p>{t.helpStep2}</p>
-              <p>{t.helpStep3}</p>
-            </div>
-
-            <button 
-              type="button"
-              onClick={() => setIsHelpModalOpen(false)}
-              className={`w-full mt-2 bg-gradient-to-r ${currentTheme.btn} text-white font-bold py-2.5 rounded-xl text-xs shadow-md`}
-            >
-              {t.helpClose}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* FORGOT PASSWORD MODAL */}
-      {isForgotModalOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 w-full max-w-sm p-6 rounded-3xl shadow-2xl flex flex-col gap-5">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-gray-100 dark:bg-gray-800">
-                  <span className="text-xl">🔐</span>
+            <div className="flex flex-col gap-3 max-h-[65vh] overflow-y-auto pr-1">
+              <div>
+                <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputTypeLabel}</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoalType('cash');
+                      if (['gold', 'stock', 'asset'].includes(categoryIcon)) setCategoryIcon('general');
+                    }}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex items-center justify-center cursor-pointer ${goalType === 'cash' ? 'bg-emerald-500/10 border-emerald-500 text-emerald-500' : 'bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500'}`}
+                  >
+                    {t.typeCash}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoalType('gold');
+                      setTitle(t.goldDefaultName);
+                      setCategoryIcon('gold');
+                    }}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex items-center justify-center cursor-pointer ${goalType === 'gold' ? 'bg-amber-500/10 border-amber-500 text-amber-500' : 'bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500'}`}
+                  >
+                    {t.typeGold}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoalType('stock');
+                      if (title === t.goldDefaultName || title === t.assetDefaultName) setTitle('');
+                      setCategoryIcon('stock');
+                    }}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex items-center justify-center cursor-pointer ${goalType === 'stock' ? 'bg-sky-500/10 border-sky-500 text-sky-400' : 'bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500'}`}
+                  >
+                    {t.typeStock}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoalType('asset');
+                      if (!title.trim() || title === t.goldDefaultName) setTitle(t.assetDefaultName);
+                      setCategoryIcon('home');
+                    }}
+                    className={`p-2 rounded-xl border text-xs font-bold transition flex items-center justify-center cursor-pointer ${goalType === 'asset' ? 'bg-indigo-500/10 border-indigo-500 text-indigo-400' : 'bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500'}`}
+                  >
+                    {t.typeAsset}
+                  </button>
                 </div>
-                <h3 className="text-lg font-bold">{t.forgotTitle}</h3>
               </div>
-              <button 
-                onClick={() => setIsForgotModalOpen(false)}
-                className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <form onSubmit={handleForgotPassword} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t.emailLabel}</label>
-                <input 
-                  type="email" 
-                  value={resetEmail} 
-                  onChange={(e) => setResetEmail(e.target.value)}
-                  className={inputStyles}
-                  placeholder="email@domain.com"
+              {goalType === 'gold' && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col gap-1.5">
+                  <label className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                    <Settings2 className="w-3.5 h-3.5" /> {t.goldRateSettingLabel} ({sym})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatNumberWithSeparator(customGoldPriceInput)}
+                    onChange={(e) => {
+                      const rawValue = e.target.value.replace(/\D/g, '');
+                      setCustomGoldPriceInput(rawValue);
+                      setIsCustomGoldOverridden(true);
+                      if (Number(rawValue) > 0) {
+                        setGoldPricePerGramInMainCurrency(Number(rawValue));
+                      }
+                    }}
+                    className="w-full p-2 rounded-xl border border-amber-500/30 bg-white dark:bg-gray-900 text-xs font-bold text-amber-600 dark:text-amber-400 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputTitle}</label>
+                <input
+                  type="text"
+                  required
+                  disabled={goalType === 'gold'}
+                  value={goalType === 'gold' ? t.goldDefaultName : title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={goalType === 'stock' ? t.placeholderStockTitle : goalType === 'asset' ? t.placeholderAssetTitle : t.placeholderTitle}
+                  className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current disabled:opacity-60 disabled:cursor-not-allowed"
                 />
               </div>
 
-              <div className="flex gap-2 justify-end pt-2">
-                <button 
-                  type="button"
-                  onClick={() => setIsForgotModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-sm font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                >
-                  {t.cancel}
-                </button>
-                <button 
-                  type="submit"
-                  disabled={!resetEmail}
-                  className={`bg-gradient-to-r ${currentTheme.btn} text-white font-extrabold px-5 py-2.5 rounded-xl text-sm transition shadow-md ${!resetEmail ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  {t.forgotBtn}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* DEVELOPER BRAND EDIT MODAL */}
-      {isDevModalOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 w-full max-w-sm p-6 rounded-3xl shadow-2xl flex flex-col gap-5">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-xl bg-gray-100 dark:bg-gray-800 ${currentTheme.icon}`}>
-                  <Code2 className="w-5 h-5" />
+              {goalType === 'cash' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputCategory}</label>
+                  <select
+                    value={categoryIcon}
+                    onChange={(e) => setCategoryIcon(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current cursor-pointer"
+                  >
+                    <option value="general">🏦 {t.catOptions.general}</option>
+                    <option value="car">🚗 {t.catOptions.car}</option>
+                    <option value="home">🏠 {t.catOptions.home}</option>
+                    <option value="plane">✈️ {t.catOptions.plane}</option>
+                    <option value="laptop">💻 {t.catOptions.laptop}</option>
+                    <option value="shield">🛡️ {t.catOptions.shield}</option>
+                    <option value="wedding">💍 {t.catOptions.wedding}</option>
+                    <option value="family">👨‍👩‍👧‍👦 {t.catOptions.family}</option>
+                    <option value="grad">🎓 {t.catOptions.grad}</option>
+                    <option value="business">💼 {t.catOptions.business}</option>
+                  </select>
                 </div>
-                <h3 className="text-lg font-bold">{t.devModalTitle}</h3>
-              </div>
-              <button 
-                onClick={() => setIsDevModalOpen(false)}
-                className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+              )}
 
-            <form onSubmit={handleSaveDevName} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-semibold text-gray-500 dark:text-gray-400">{t.devNameLabel}</label>
-                <input 
-                  type="text" 
-                  value={inputDevName} 
-                  onChange={(e) => setInputDevName(e.target.value)}
-                  className={inputStyles}
-                  placeholder="Z.D Dev"
-                  autoFocus
+              <div>
+                <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                  {t.inputStartDateLabel}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current cursor-pointer"
                 />
               </div>
 
-              <div className="flex gap-2 justify-end pt-2">
-                <button 
-                  type="button"
-                  onClick={() => setIsDevModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-sm font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                >
-                  {t.cancel}
-                </button>
-                <button 
-                  type="submit"
-                  className={`bg-gradient-to-r ${currentTheme.btn} text-white font-extrabold px-5 py-2.5 rounded-xl text-sm transition shadow-md`}
-                >
-                  {t.save}
-                </button>
+              {goalType !== 'stock' && goalType !== 'asset' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                    {goalType === 'gold' 
+                      ? t.inputTargetGold 
+                      : categoryIcon === 'shield' 
+                      ? t.inputTargetOptional 
+                      : `${t.inputTarget} (${sym})`}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required={goalType === 'cash' && categoryIcon !== 'shield'}
+                    value={formatNumberWithSeparator(targetAmount)}
+                    onChange={(e) => {
+                      const rawValue = e.target.value.replace(/\D/g, '');
+                      setTargetAmount(rawValue);
+                    }}
+                    placeholder="1.000.000"
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                  />
+                </div>
+              )}
+
+              {goalType === 'stock' && (
+                <>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputInitialCapital} ({sym})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatNumberWithSeparator(initialCapital)}
+                      onChange={(e) => {
+                        const rawValue = e.target.value.replace(/\D/g, '');
+                        setInitialCapital(rawValue);
+                      }}
+                      placeholder="10.000"
+                      className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputPerformancePercent}
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        value={performanceType}
+                        onChange={(e) => setPerformanceType(e.target.value)}
+                        className={`p-2.5 rounded-xl border text-xs font-bold focus:outline-none cursor-pointer ${
+                          performanceType === 'profit' 
+                            ? 'bg-emerald-500/10 border-emerald-500 text-emerald-500' 
+                            : 'bg-rose-500/10 border-rose-500 text-rose-500'
+                        }`}
+                      >
+                        <option value="profit">{t.optProfit}</option>
+                        <option value="loss">{t.optLoss}</option>
+                      </select>
+
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          required
+                          value={performancePercent}
+                          onChange={(e) => setPerformancePercent(e.target.value)}
+                          placeholder="2.55"
+                          className="w-full p-2.5 pr-8 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-current"
+                        />
+                        <span className="absolute right-3 top-2.5 text-xs font-bold text-gray-400">%</span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {goalType === 'asset' && (
+                <>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputInitialCapital} ({sym})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatNumberWithSeparator(initialCapital)}
+                      onChange={(e) => {
+                        const rawValue = e.target.value.replace(/\D/g, '');
+                        setInitialCapital(rawValue);
+                      }}
+                      placeholder="100.000.000"
+                      className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputMarketValue} ({sym})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatNumberWithSeparator(assetMarketValue)}
+                      onChange={(e) => {
+                        const rawValue = e.target.value.replace(/\D/g, '');
+                        setAssetMarketValue(rawValue);
+                      }}
+                      placeholder="120.000.000"
+                      className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                    />
+                  </div>
+                </>
+              )}
+
+              {goalType !== 'stock' && goalType !== 'asset' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                    {goalType === 'gold' ? t.inputCurrentGold : `${t.inputCurrent} (${sym})`}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatNumberWithSeparator(currentAmount)}
+                    onChange={(e) => {
+                      const rawValue = e.target.value.replace(/\D/g, '');
+                      setCurrentAmount(rawValue);
+                    }}
+                    placeholder="0"
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                  />
+                  
+                  {goalType === 'cash' && (
+                    <div className="mt-2.5 p-2.5 rounded-2xl bg-gray-100/70 dark:bg-gray-800/70 border border-gray-200 dark:border-gray-700/80 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                        <div className="flex items-center gap-1.5">
+                          <input 
+                            type="radio" 
+                            id="optAllTime" 
+                            name="copyMode" 
+                            checked={copyMode === 'allTime'} 
+                            onChange={() => setCopyMode('allTime')} 
+                            className="cursor-pointer"
+                          />
+                          <label htmlFor="optAllTime" className="cursor-pointer">{t.copyOptAllTime}</label>
+                        </div>
+                        <span className="font-extrabold text-emerald-500">{sym} {allTimeSavings.toLocaleString()}</span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                        <div className="flex items-center gap-1.5">
+                          <input 
+                            type="radio" 
+                            id="optMonth" 
+                            name="copyMode" 
+                            checked={copyMode === 'month'} 
+                            onChange={() => setCopyMode('month')} 
+                            className="cursor-pointer"
+                          />
+                          <label htmlFor="optMonth" className="cursor-pointer">{t.copyOptMonth}</label>
+                        </div>
+
+                        {copyMode === 'month' && (
+                          <input 
+                            type="month" 
+                            value={filterMonth} 
+                            onChange={(e) => setFilterMonth(e.target.value)} 
+                            className="bg-white dark:bg-gray-900 px-1.5 py-0.5 rounded-lg border border-gray-300 dark:border-gray-700 text-[9px] font-bold cursor-pointer"
+                          />
+                        )}
+
+                        <span className="font-extrabold text-emerald-500">{sym} {selectedMonthSavings.toLocaleString()}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleApplyCopySavings}
+                        className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-[10px] font-bold transition border border-emerald-500/20 cursor-pointer"
+                      >
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                        {copyMode === 'allTime' ? t.useAllTimeBtn : t.useMonthBtn}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {goalType !== 'stock' && goalType !== 'asset' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputDate}</label>
+                  <input
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current cursor-pointer"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col gap-1 mt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isFrozen}
+                    onChange={(e) => setIsFrozen(e.target.checked)}
+                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" /> {t.freezeLabel}
+                  </span>
+                </label>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 pl-6">
+                  {t.freezeDesc}
+                </p>
               </div>
-            </form>
-          </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
+              >
+                <Check className="w-4 h-4" /> {t.saveBtn}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
+      {/* MODAL DEPOSIT / TAMBAH NILAI ASET */}
+      {showDepositModal && selectedGoalForDeposit && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[210] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveDeposit}
+            className="bg-white dark:bg-gray-900 rounded-3xl max-w-sm w-full p-5 flex flex-col gap-4 shadow-2xl border border-gray-200 dark:border-gray-800"
+          >
+            <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
+              <h3 className="font-extrabold text-sm text-gray-900 dark:text-white flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+                {t.depositTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowDepositModal(false)}
+                className="p-1 rounded-full text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                {selectedGoalForDeposit.goalType === 'gold' ? t.goldDefaultName : selectedGoalForDeposit.title}
+                {selectedGoalForDeposit.goalType === 'gold' && <span className="text-amber-500 font-bold">(🥇 Gram)</span>}
+                {selectedGoalForDeposit.goalType === 'stock' && <span className="text-sky-400 font-bold">(📈 Saham)</span>}
+                {selectedGoalForDeposit.goalType === 'asset' && <span className="text-indigo-400 font-bold">(🏡 Aset)</span>}
+                {selectedGoalForDeposit.isFrozen && <Lock className="w-3.5 h-3.5 text-amber-500" />}
+              </span>
+
+              <label className="text-[11px] font-bold text-gray-500 mt-1 block">
+                {selectedGoalForDeposit.goalType === 'gold' 
+                  ? t.depositAmountGoldLabel 
+                  : selectedGoalForDeposit.goalType === 'stock'
+                  ? `${t.depositAmountStockLabel} (${sym})`
+                  : selectedGoalForDeposit.tag === 'asset' || selectedGoalForDeposit.goalType === 'asset'
+                  ? `${t.depositAmountAssetLabel} (${sym})`
+                  : `${t.depositAmountLabel} (${sym})`}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                autoFocus
+                value={formatNumberWithSeparator(depositAmount)}
+                onChange={(e) => {
+                  const rawValue = e.target.value.replace(/\D/g, '');
+                  setDepositAmount(rawValue);
+                }}
+                placeholder={selectedGoalForDeposit.goalType === 'gold' ? "1" : "50.000"}
+                className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setShowDepositModal(false)}
+                className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
+              >
+                <Check className="w-4 h-4" /> {t.saveDepositBtn}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
