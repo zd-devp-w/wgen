@@ -1,16 +1,48 @@
 // src/lib/currencyService.js
 import { Preferences } from '@capacitor/preferences';
 
+const GRAM_PER_TROY_OUNCE = 31.1034768;
+
 /**
- * Helper sinkronisasi kurs JPY -> IDR ke Native Android Widget
+ * Helper sinkronisasi semua kurs valas & harga emas ke Native Android Widget
  */
 async function syncRateToAndroidWidget(rates) {
   try {
-    if (rates && rates.JPY && rates.IDR) {
-      const jpyToIdr = (rates.IDR / rates.JPY).toFixed(2);
+    if (!rates || !rates.IDR) return;
+
+    const idrRate = Number(rates.IDR);
+    const widgetRates = {
+      USD: idrRate
+    };
+
+    // Hitung semua kurs valas terhadap IDR
+    Object.keys(rates).forEach((code) => {
+      if (code !== 'USD' && code !== 'IDR' && code !== 'XAU' && code !== 'GOLD_IDR') {
+        const val = Number(rates[code]);
+        if (val > 0) {
+          widgetRates[code] = Number((idrRate / val).toFixed(4));
+        }
+      }
+    });
+
+    // Sinkronkan Harga Emas per Gram -> IDR (key: XAU di widget)
+    if (rates.GOLD_IDR && Number(rates.GOLD_IDR) > 0) {
+      widgetRates.XAU = Math.round(Number(rates.GOLD_IDR));
+    } else if (rates.XAU && Number(rates.XAU) > 0) {
+      const spotUSDPerGram = (1 / Number(rates.XAU)) / GRAM_PER_TROY_OUNCE;
+      widgetRates.XAU = Math.round(spotUSDPerGram * idrRate * 1.12);
+    }
+
+    await Preferences.set({
+      key: 'wgen_live_rates_json',
+      value: JSON.stringify(widgetRates)
+    });
+
+    // Pertahankan key JPY lama untuk kompatibilitas mundur
+    if (widgetRates.JPY) {
       await Preferences.set({
         key: 'wgen_jpy_to_idr',
-        value: String(jpyToIdr)
+        value: widgetRates.JPY.toFixed(2)
       });
     }
   } catch (e) {
@@ -31,42 +63,83 @@ function getLocalCachedRates() {
 }
 
 /**
+ * Helper internal: Fetch Spot Emas XAU/USD Real-Time (Gold-API -> Backup GoldPrice.dev)
+ */
+async function fetchSpotGoldUsdPerOunce() {
+  // Primary: Gold-API.com (Real-time 30s, keyless, unlimited)
+  try {
+    const res = await fetch('https://api.gold-api.com/price/XAU', { cache: 'no-cache' });
+    const data = await res.json();
+    if (data && Number(data.price) > 0) {
+      return Number(data.price);
+    }
+  } catch (e) {
+    console.warn('⚠️ Gold-API primary gagal, beralih ke backup:', e);
+  }
+
+  // Backup: GoldPrice.dev (Delay 15 menit, keyless)
+  try {
+    const backupRes = await fetch('https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT', { cache: 'no-cache' });
+    const backupData = await backupRes.json();
+    const rawPrice = backupData?.symbols?.[0]?.price;
+    if (rawPrice && Number(rawPrice) > 0) {
+      return Number(rawPrice);
+    }
+  } catch (e2) {
+    console.warn('⚠️ GoldPrice.dev backup juga gagal:', e2);
+  }
+
+  return 0;
+}
+
+/**
  * Fetch Kurs Live Valas & Harga Emas Terbaru
  */
 export async function fetchLiveExchangeRates() {
   const cachedRates = getLocalCachedRates() || {};
   const cachedTime = localStorage.getItem('wgen_rates_updated');
-  
-  // Refresh cache jika sudah lebih dari 1 jam
-  const ONE_HOUR = 60 * 60 * 1000;
-  if (cachedRates && cachedTime && (Date.now() - Number(cachedTime) < ONE_HOUR) && cachedRates.GOLD_IDR) {
+
+  // Refresh cache jika sudah lebih dari 15 menit (agar emas & valas tetap segar)
+  const CACHE_TTL = 15 * 60 * 1000;
+  if (cachedRates && cachedTime && (Date.now() - Number(cachedTime) < CACHE_TTL) && cachedRates.GOLD_IDR && cachedRates.XAU) {
     syncRateToAndroidWidget(cachedRates);
     return cachedRates;
   }
 
   let liveRates = { ...cachedRates };
 
-  // 1. Fetch Kurs Valas & XAU (USD Base)
-  try {
-    const response = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-cache' });
-    const data = await response.json();
-    if (data && data.result === 'success' && data.rates) {
-      liveRates = { ...liveRates, ...data.rates };
-    }
-  } catch (error) {
-    console.warn("⚠️ Gagal fetch kurs valas live:", error);
+  // 1. Fetch Kurs Valas (USD Base) & Spot Emas XAU/USD secara paralel
+  const [fxResult, xauUsdPerOz] = await Promise.all([
+    fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-cache' })
+      .then((res) => res.json())
+      .catch((err) => {
+        console.warn('⚠️ Gagal fetch kurs valas live:', err);
+        return null;
+      }),
+    fetchSpotGoldUsdPerOunce()
+  ]);
+
+  if (fxResult && fxResult.result === 'success' && fxResult.rates) {
+    liveRates = { ...liveRates, ...fxResult.rates };
+  }
+
+  // Simpan XAU dalam format basis USD (1 USD = sekian Troy Ounce XAU) agar konsisten dengan open.er-api
+  if (xauUsdPerOz > 0) {
+    liveRates.XAU = 1 / xauUsdPerOz;
   }
 
   // 2. Fetch Live Harga Emas Antam khusus IDR (Logam Mulia)
+  let antamFetched = false;
   try {
     const goldRes = await fetch('https://logam-mulia-api.vercel.app/prices/hargaemas-org');
     const goldData = await goldRes.json();
-    
+
     if (goldData && goldData.data && goldData.data[0] && goldData.data[0].harga) {
       const rawPrice = goldData.data[0].harga.replace(/[^0-9]/g, '');
       const antamGramPrice = parseFloat(rawPrice);
       if (antamGramPrice > 0) {
         liveRates.GOLD_IDR = antamGramPrice;
+        antamFetched = true;
       }
     }
   } catch (gErr) {
@@ -75,22 +148,22 @@ export async function fetchLiveExchangeRates() {
       const backupData = await backupRes.json();
       if (backupData && backupData.price) {
         liveRates.GOLD_IDR = parseFloat(backupData.price);
+        antamFetched = true;
       }
     } catch (err2) {
-      console.warn("⚠️ Gagal fetch API Emas Antam live, memakai data spot fallback.");
+      console.warn('⚠️ API Emas Antam offline, hitung otomatis dari Spot XAU Real-Time.');
     }
   }
 
-  // Fallback IDR jika API Antam offline: Spot World USD * IDR * 1.12 (Premi Fisik Antam)
-  if (!liveRates.GOLD_IDR && liveRates.XAU && liveRates.IDR) {
-    const GRAM_PER_TROY_OUNCE = 31.1034768;
+  // Kalkulasi otomatis GOLD_IDR dari Spot XAU Real-Time (Gold-API) + Premi Antam 12%
+  if (!antamFetched && liveRates.XAU && liveRates.IDR) {
     const spotUSDPerGram = (1 / liveRates.XAU) / GRAM_PER_TROY_OUNCE;
     liveRates.GOLD_IDR = Math.round(spotUSDPerGram * liveRates.IDR * 1.12);
   }
 
   // Simpan ke storage web & sinkronkan ke Widget Android
   localStorage.setItem('wgen_cached_rates', JSON.stringify(liveRates));
-  localStorage.setItem('wgen_rates_updated', Date.now());
+  localStorage.setItem('wgen_rates_updated', String(Date.now()));
   await syncRateToAndroidWidget(liveRates);
 
   return liveRates;
@@ -100,15 +173,13 @@ export async function fetchLiveExchangeRates() {
  * Menghitung Harga Emas Real per Gram dalam Mata Uang Tujuan
  */
 export function getGoldPricePerGram(targetCurrency = 'IDR', liveRates = null) {
-  const activeRates = (liveRates && Object.keys(liveRates).length > 0) 
-    ? liveRates 
+  const activeRates = (liveRates && Object.keys(liveRates).length > 0)
+    ? liveRates
     : getLocalCachedRates();
 
   if (!activeRates) return 0;
 
-  const GRAM_PER_TROY_OUNCE = 31.1034768;
-
-  // 1. KHUSUS IDR -> Emas Fisik Antam
+  // 1. KHUSUS IDR -> Emas Fisik Antam / Spot IDR
   if (targetCurrency === 'IDR') {
     if (activeRates.GOLD_IDR && activeRates.GOLD_IDR > 0) {
       return Math.round(activeRates.GOLD_IDR);
@@ -117,19 +188,19 @@ export function getGoldPricePerGram(targetCurrency = 'IDR', liveRates = null) {
       const spotUSDPerGram = (1 / activeRates.XAU) / GRAM_PER_TROY_OUNCE;
       return Math.round(spotUSDPerGram * activeRates.IDR * 1.12);
     }
-    return 2545000;
+    return 0;
   }
 
-  // 2. JPY / USD / MATA UANG LAIN -> Spot Emas Murni Dunia
+  // 2. JPY / USD / MATA UANG LAIN -> Spot Emas Murni Dunia (dari Gold-API)
   if (activeRates.XAU && activeRates.XAU > 0) {
     const goldUSDPerOunce = 1 / activeRates.XAU;
     const goldUSDPerGram = goldUSDPerOunce / GRAM_PER_TROY_OUNCE;
 
-    const targetRate = activeRates[targetCurrency] || 1;
-    const localTaxMultiplier = (targetCurrency === 'JPY') ? 1.035 : 1.0; 
+    const targetRate = targetCurrency === 'USD' ? 1 : (activeRates[targetCurrency] || 1);
+    const localTaxMultiplier = (targetCurrency === 'JPY') ? 1.035 : 1.0;
 
     const finalPrice = goldUSDPerGram * targetRate * localTaxMultiplier;
-    return Math.round(finalPrice);
+    return targetCurrency === 'USD' ? Number(finalPrice.toFixed(2)) : Math.round(finalPrice);
   }
 
   return 0;
@@ -142,7 +213,6 @@ export function convertCurrencyDynamic(amount, fromCurr = 'USD', toCurr = 'IDR',
   const amt = parseFloat(amount) || 0;
   if (amt === 0) return 0;
 
-  // 🟢 PERBAIKAN 1: Sanitasi String & Early Return kalau dari & ke currency-nya SAMA
   const cleanFrom = (fromCurr || 'USD').toUpperCase();
   const cleanTo = (toCurr || 'USD').toUpperCase();
   if (cleanFrom === cleanTo) return amt;
@@ -155,8 +225,11 @@ export function convertCurrencyDynamic(amount, fromCurr = 'USD', toCurr = 'IDR',
 
   const cryptoCodes = ['BTC', 'ETH', 'USDT'];
 
-  // Konversi dari/ke Emas (XAU)
+  // Konversi dari Emas (XAU)
   if (cleanFrom === 'XAU') {
+    if (cleanTo === 'IDR') {
+      return amt * getGoldPricePerGram('IDR', activeRates);
+    }
     const goldPriceUSD = getGoldPricePerGram('USD', activeRates);
     const totalUSD = amt * goldPriceUSD;
     if (cryptoCodes.includes(cleanTo)) {
@@ -166,7 +239,12 @@ export function convertCurrencyDynamic(amount, fromCurr = 'USD', toCurr = 'IDR',
     return totalUSD * toRate;
   }
 
+  // Konversi ke Emas (XAU)
   if (cleanTo === 'XAU') {
+    if (cleanFrom === 'IDR') {
+      const goldIdr = getGoldPricePerGram('IDR', activeRates);
+      return goldIdr > 0 ? amt / goldIdr : 0;
+    }
     let amtInUSD = 0;
     if (cryptoCodes.includes(cleanFrom)) {
       amtInUSD = activeRates[cleanFrom] ? amt / activeRates[cleanFrom] : 0;
@@ -178,7 +256,7 @@ export function convertCurrencyDynamic(amount, fromCurr = 'USD', toCurr = 'IDR',
     return goldPriceUSD > 0 ? amtInUSD / goldPriceUSD : 0;
   }
 
-  // 🟢 PERBAIKAN 2: Konversi Valas / Crypto biasa (Pastikan USD SELALU = 1)
+  // Konversi Valas / Crypto biasa (Pastikan USD SELALU = 1)
   const rateFrom = cleanFrom === 'USD' ? 1 : (activeRates[cleanFrom] || 1);
   const rateTo = cleanTo === 'USD' ? 1 : (activeRates[cleanTo] || 1);
 

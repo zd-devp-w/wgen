@@ -26,6 +26,7 @@ import java.util.Locale;
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
     public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
+    private static final double GRAM_PER_TROY_OUNCE = 31.1034768;
     private static final List<String> DEFAULT_CURRENCIES = Arrays.asList(
         "JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"
     );
@@ -188,7 +189,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             } catch (Exception ignored) {}
         }
 
-        // Cek key JPY bawaan dari currencyService.js (wgen_jpy_to_idr)
         if ("JPY".equals(curr)) {
             String jpyStr = prefs.getString("wgen_jpy_to_idr", null);
             if (jpyStr != null) {
@@ -196,12 +196,22 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             }
         }
 
-        String legacyStr = prefs.getString("wgen_rate_" + curr, null);
-        if (legacyStr != null) {
-            try { return Double.parseDouble(legacyStr); } catch (Exception ignored) {}
-        }
-
         return 0.0;
+    }
+
+    private static String httpGet(String urlString) throws Exception {
+        URL url = new URL(urlString);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+
+        BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) sb.append(line);
+        reader.close();
+        return sb.toString();
     }
 
     public static void fetchLiveRateInBackground(Context context) {
@@ -218,96 +228,101 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                     } catch (Exception ignored) {}
                 }
 
-                // 1. Fetch Kurs Valas (USD Base)
-                URL url = new URL("https://open.er-api.com/v6/latest/USD");
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
+                // 1. Fetch Kurs Valas (USD Base) - identik dengan currencyService.js
+                double idrRate = cachedRates.optDouble("USD", 0);
+                try {
+                    JSONObject json = new JSONObject(httpGet("https://open.er-api.com/v6/latest/USD"));
+                    if ("success".equals(json.optString("result"))) {
+                        JSONObject rates = json.getJSONObject("rates");
+                        idrRate = rates.getDouble("IDR");
+                        cachedRates.put("USD", idrRate);
 
-                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) sb.append(line);
-                reader.close();
-
-                JSONObject json = new JSONObject(sb.toString());
-                if ("success".equals(json.optString("result"))) {
-                    JSONObject rates = json.getJSONObject("rates");
-                    double idr = rates.getDouble("IDR");
-                    cachedRates.put("USD", idr);
-
-                    for (String code : currList) {
-                        if ("USD".equals(code) || "XAU".equals(code)) continue;
-                        if (rates.has(code)) {
-                            double r = rates.getDouble(code);
-                            if (r > 0) {
-                                cachedRates.put(code, idr / r);
+                        for (String code : currList) {
+                            if ("USD".equals(code) || "XAU".equals(code)) continue;
+                            if (rates.has(code)) {
+                                double r = rates.getDouble(code);
+                                if (r > 0) {
+                                    // Format 4 desimal sama seperti syncRateToAndroidWidget di JS
+                                    double val = Math.round((idrRate / r) * 10000.0) / 10000.0;
+                                    cachedRates.put(code, val);
+                                }
                             }
                         }
                     }
-                }
+                } catch (Exception ignored) {}
 
-                // 2. Fetch Harga Emas Antam Live jika XAU ada di daftar widget
+                // 2. Fetch Harga Emas per Gram -> IDR (urutan fallback persis sama dengan currencyService.js)
                 if (currList.contains("XAU")) {
-                    double goldIdr = fetchAntamGoldPrice();
+                    double goldIdr = fetchSyncedGoldIdr(idrRate);
                     if (goldIdr > 0) {
-                        cachedRates.put("XAU", goldIdr);
+                        cachedRates.put("XAU", Math.round(goldIdr));
                     }
                 }
 
-                prefs.edit()
-                    .putString("wgen_live_rates_json", cachedRates.toString())
-                    .apply();
+                SharedPreferences.Editor editor = prefs.edit();
+                editor.putString("wgen_live_rates_json", cachedRates.toString());
+                if (cachedRates.has("JPY")) {
+                    editor.putString("wgen_jpy_to_idr", String.format(Locale.US, "%.2f", cachedRates.getDouble("JPY")));
+                }
+                editor.apply();
 
                 updateAllWidgets(context);
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private static double fetchAntamGoldPrice() {
-        // Primary API: Harga Emas Antam
+    /**
+     * Urutan sumber harga emas identik dengan currencyService.js:
+     * 1. Antam Logam Mulia (logam-mulia-api)
+     * 2. Backup Antam (indonesia-currency-api)
+     * 3. Spot Real-Time Gold-API (api.gold-api.com/price/XAU) -> Gram -> IDR * 1.12
+     * 4. Backup Spot GoldPrice.dev -> Gram -> IDR * 1.12
+     */
+    private static double fetchSyncedGoldIdr(double idrRate) {
+        // 1. Primary Antam IDR
         try {
-            URL goldUrl = new URL("https://logam-mulia-api.vercel.app/prices/hargaemas-org");
-            HttpURLConnection conn = (HttpURLConnection) goldUrl.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
-
-            BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-
-            JSONObject goldJson = new JSONObject(sb.toString());
+            JSONObject goldJson = new JSONObject(httpGet("https://logam-mulia-api.vercel.app/prices/hargaemas-org"));
             if (goldJson.has("data")) {
                 String rawHarga = goldJson.getJSONArray("data").getJSONObject(0).optString("harga", "");
                 String cleanDigits = rawHarga.replaceAll("[^0-9]", "");
                 if (!cleanDigits.isEmpty()) {
-                    return Double.parseDouble(cleanDigits);
+                    double price = Double.parseDouble(cleanDigits);
+                    if (price > 0) return Math.round(price);
                 }
             }
         } catch (Exception ignored) {}
 
-        // Backup API
+        // 2. Backup Antam IDR
         try {
-            URL backupUrl = new URL("https://indonesia-currency-api.vercel.app/api/gold");
-            HttpURLConnection conn = (HttpURLConnection) backupUrl.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
-
-            BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-
-            JSONObject backupJson = new JSONObject(sb.toString());
+            JSONObject backupJson = new JSONObject(httpGet("https://indonesia-currency-api.vercel.app/api/gold"));
             double price = backupJson.optDouble("price", 0);
-            if (price > 0) return price;
+            if (price > 0) return Math.round(price);
         } catch (Exception ignored) {}
+
+        // 3. Fallback Spot XAU Real-Time dari Gold-API + Premi Antam 12%
+        if (idrRate > 0) {
+            try {
+                JSONObject spotJson = new JSONObject(httpGet("https://api.gold-api.com/price/XAU"));
+                double xauUsdPerOz = spotJson.optDouble("price", 0);
+                if (xauUsdPerOz > 0) {
+                    double spotUsdPerGram = xauUsdPerOz / GRAM_PER_TROY_OUNCE;
+                    return Math.round(spotUsdPerGram * idrRate * 1.12);
+                }
+            } catch (Exception ignored) {}
+
+            // 4. Backup Spot XAU dari GoldPrice.dev
+            try {
+                JSONObject devJson = new JSONObject(httpGet("https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT"));
+                if (devJson.has("symbols")) {
+                    String priceStr = devJson.getJSONArray("symbols").getJSONObject(0).optString("price", "0");
+                    double xauUsdPerOz = Double.parseDouble(priceStr);
+                    if (xauUsdPerOz > 0) {
+                        double spotUsdPerGram = xauUsdPerOz / GRAM_PER_TROY_OUNCE;
+                        return Math.round(spotUsdPerGram * idrRate * 1.12);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
 
         return 0;
     }
