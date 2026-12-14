@@ -61,7 +61,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         int primaryColor;
         int secondaryColor;
         int pillBgColor;
-        switch (theme) {
+       switch (theme) {
             case "blue": // Ocean Blue
                 primaryColor = Color.parseColor(isDark ? "#38BDF8" : "#0284C7");
                 secondaryColor = Color.parseColor(isDark ? "#818CF8" : "#4F46E5");
@@ -77,15 +77,21 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 secondaryColor = Color.parseColor(isDark ? "#FB923C" : "#EA580C");
                 pillBgColor = Color.parseColor(isDark ? "#451A03" : "#FEF3C7");
                 break;
-            case "rose": // Pink Peach
-                primaryColor = Color.parseColor(isDark ? "#FB7185" : "#E11D48");
-                secondaryColor = Color.parseColor(isDark ? "#F472B6" : "#DB2777");
-                pillBgColor = Color.parseColor(isDark ? "#4C0519" : "#FFE4E6");
+            case "pinkpeach": // Pink Peach (cocok dengan ID di Settings.jsx)
+            case "rose":
+                primaryColor = Color.parseColor(isDark ? "#F472B6" : "#DB2777");
+                secondaryColor = Color.parseColor(isDark ? "#FB7185" : "#E11D48");
+                pillBgColor = Color.parseColor(isDark ? "#500724" : "#FCE7F3");
+                break;
+            case "tosca": // Modern Tosca
+                primaryColor = Color.parseColor(isDark ? "#2DD4BF" : "#0D9488");
+                secondaryColor = Color.parseColor(isDark ? "#22D3EE" : "#0891B2");
+                pillBgColor = Color.parseColor(isDark ? "#134E4A" : "#CCFBF1");
                 break;
             case "emerald":
-            default: // Modern Tosca (Default)
+            default: // Emerald (Default)
                 primaryColor = Color.parseColor(isDark ? "#34D399" : "#059669");
-                secondaryColor = Color.parseColor(isDark ? "#22D3EE" : "#0D9488");
+                secondaryColor = Color.parseColor(isDark ? "#2DD4BF" : "#0D9488");
                 pillBgColor = Color.parseColor(isDark ? "#064E3B" : "#D1FAE5");
                 break;
         }

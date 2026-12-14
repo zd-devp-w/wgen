@@ -4,7 +4,6 @@ import { getThemeStyles } from './Settings';
 
 const WgenNumpadContext = createContext(null);
 
-// 1. PROVIDER + GLOBAL NUMPAD UI (Cukup pasang 1x di App.jsx)
 export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkMode = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeId, setActiveId] = useState(null);
@@ -97,13 +96,11 @@ export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkM
   ];
 
   return (
-    <WgenNumpadContext.Provider value={{ isOpen, activeId, openNumpad, closeNumpad }}>
+    <WgenNumpadContext.Provider value={{ isOpen, activeId, openNumpad, closeNumpad, currentTheme }}>
       {children}
 
-      {/* SPACER OTOMATIS: Supaya halaman bisa di-scroll sampai baris ke-10 saat Numpad muncul */}
       {isOpen && <div className="h-[320px] w-full shrink-0 pointer-events-none" />}
 
-      {/* UI NUMPAD MENGAMBANG */}
       {isOpen && (
         <div
           className={`fixed bottom-0 left-0 right-0 z-[999] ${isDarkMode ? 'dark' : ''} animate-fadeIn select-none`}
@@ -117,7 +114,7 @@ export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkM
                 </span>
                 {label && (
                   <span className="text-[10px] opacity-60 truncate">
-                    • {label}
+                    - {label}
                   </span>
                 )}
               </div>
@@ -139,7 +136,7 @@ export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkM
                       key={btn.val}
                       type="button"
                       onClick={closeNumpad}
-                      className={`h-12 rounded-xl font-bold text-xs text-white shadow-sm active:scale-95 transition flex items-center justify-center bg-gradient-to-r ${currentTheme.gradBg || 'from-emerald-500 to-teal-600'}`}
+                      className={`h-12 rounded-xl font-bold text-xs text-white shadow-sm active:scale-95 transition flex items-center justify-center bg-gradient-to-r ${currentTheme.btn}`}
                     >
                       OK
                     </button>
@@ -149,7 +146,7 @@ export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkM
                 let style = "bg-white dark:bg-gray-900 text-gray-900 dark:text-white border-gray-300/80 dark:border-gray-800";
                 if (btn.style === 'danger') style = "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/20";
                 if (btn.style === 'op') style = `bg-gray-300/70 dark:bg-gray-800 ${currentTheme.icon} border-gray-300 dark:border-gray-700`;
-                if (btn.style === 'eq') style = `bg-emerald-500/15 ${currentTheme.icon} border-emerald-500/30 font-black`;
+                if (btn.style === 'eq') style = `${currentTheme.activeRing} ${currentTheme.icon} font-black`;
                 if (btn.style === 'action') style = "bg-gray-300/70 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-700";
 
                 return (
@@ -171,7 +168,6 @@ export function WgenNumpadProvider({ children, twoToneTheme = 'emerald', isDarkM
   );
 }
 
-// 2. KOMPONEN INPUT ANGKA (Tinggal import ini di menu mana pun)
 export function WgenNumpadInput({
   value = '',
   displayValue,
@@ -188,6 +184,7 @@ export function WgenNumpadInput({
   const inputRef = useRef(null);
   const context = useContext(WgenNumpadContext);
   const isFocused = context?.isOpen && context?.activeId === id;
+  const theme = context?.currentTheme || getThemeStyles('emerald');
 
   const handleTap = () => {
     if (onFocusCustom) onFocusCustom();
@@ -198,7 +195,6 @@ export function WgenNumpadInput({
       onChange: (newVal) => onChange && onChange(newVal),
     });
 
-    // Otomatis scroll kotak input yang diklik ke atas Numpad
     setTimeout(() => {
       inputRef.current?.scrollIntoView({
         behavior: 'smooth',
@@ -214,7 +210,7 @@ export function WgenNumpadInput({
       ref={inputRef}
       onClick={handleTap}
       className={`cursor-pointer select-none flex items-center gap-1 min-w-0 transition-all scroll-mb-[330px] ${
-        isFocused ? 'ring-2 ring-emerald-500/40' : ''
+        isFocused ? `ring-2 ${theme.activeRing}` : ''
       } ${className}`}
     >
       {prefix && <span className="shrink-0">{prefix}</span>}
@@ -226,7 +222,7 @@ export function WgenNumpadInput({
           <span className="opacity-40">{placeholder}</span>
         )}
         {isFocused && (
-          <span className="w-[2px] h-4 bg-emerald-500 ml-0.5 animate-pulse inline-block shrink-0" />
+          <span className={`w-[2px] h-4 bg-current ml-0.5 animate-pulse inline-block shrink-0 ${theme.icon}`} />
         )}
       </div>
 
