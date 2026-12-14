@@ -18,6 +18,11 @@ import java.util.Locale;
 
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
+    public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
+
+    // Daftar mata uang & emas yang bisa diganti-ganti langsung di widget
+    private static final String[] CURRENCY_LIST = {"JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"};
+
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int appWidgetId : appWidgetIds) {
@@ -26,33 +31,84 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         fetchLiveRateInBackground(context);
     }
 
-    public static double getSavedRate(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
-        String rateStr = prefs.getString("wgen_jpy_to_idr", "105.0");
-        try {
-            return Double.parseDouble(rateStr);
-        } catch (Exception e) {
-            return 105.0;
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (ACTION_CYCLE_CURRENCY.equals(intent.getAction())) {
+            SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+            int idx = prefs.getInt("wgen_widget_curr_idx", 0);
+            idx = (idx + 1) % CURRENCY_LIST.length;
+            prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
+
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
+            for (int id : ids) {
+                renderWidget(context, manager, id);
+            }
+            fetchLiveRateInBackground(context);
         }
     }
 
     public static void renderWidget(Context context, AppWidgetManager manager, int widgetId) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
+        SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
 
-        double rate = getSavedRate(context);
+        int idx = prefs.getInt("wgen_widget_curr_idx", 0);
+        if (idx < 0 || idx >= CURRENCY_LIST.length) idx = 0;
+        String activeCurr = CURRENCY_LIST[idx];
+
+        // Ambil kurs tersimpan untuk mata uang aktif
+        double rate = getSavedRateFor(prefs, activeCurr);
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("id", "ID"));
-        nf.setMaximumFractionDigits(2);
+
+        if ("XAU".equals(activeCurr)) {
+            views.setTextViewText(R.id.tv_widget_pair, "EMAS → IDR");
+            views.setTextViewText(R.id.tv_widget_sub, "1 Gram");
+            nf.setMaximumFractionDigits(0);
+        } else {
+            views.setTextViewText(R.id.tv_widget_pair, activeCurr + " → IDR");
+            views.setTextViewText(R.id.tv_widget_sub, "1 " + activeCurr);
+            nf.setMaximumFractionDigits(rate < 1000 ? 2 : 0);
+        }
+
         views.setTextViewText(R.id.tv_widget_rate, "Rp " + nf.format(rate));
 
-        // Arahkan langsung ke Sub-App Kalkulator React (?mode=widget_calc)
-        Intent intent = new Intent(context, CalculatorSubActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-            context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        // 1. Klik area kartu utama -> Buka Sub-App Kalkulator React
+        Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
+        openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPending = PendingIntent.getActivity(
+            context, 0, openCalcIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
+        views.setOnClickPendingIntent(R.id.widget_root, openPending);
 
-        views.setOnClickPendingIntent(R.id.widget_root, pendingIntent);
+        // 2. Klik bagian atas (JPY -> IDR ⇄) -> Ganti mata uang berikutnya
+        Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
+        cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
+        PendingIntent cyclePending = PendingIntent.getBroadcast(
+            context, 1, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.btn_widget_cycle_pair, cyclePending);
+
         manager.updateAppWidget(widgetId, views);
+    }
+
+    private static double getSavedRateFor(SharedPreferences prefs, String curr) {
+        String valStr = prefs.getString("wgen_rate_" + curr, null);
+        if (valStr != null) {
+            try { return Double.parseDouble(valStr); } catch (Exception ignored) {}
+        }
+        // Fallback default sebelum fetch selesai
+        switch (curr) {
+            case "JPY": return 114.0;
+            case "USD": return 16250.0;
+            case "XAU": return 2406000.0;
+            case "SGD": return 12100.0;
+            case "SAR": return 4330.0;
+            case "EUR": return 17600.0;
+            case "MYR": return 3650.0;
+            case "KRW": return 11.8;
+            default: return 100.0;
+        }
     }
 
     public static void fetchLiveRateInBackground(Context context) {
@@ -73,12 +129,30 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 JSONObject json = new JSONObject(sb.toString());
                 if ("success".equals(json.optString("result"))) {
                     JSONObject rates = json.getJSONObject("rates");
-                    double usdToIdr = rates.getDouble("IDR");
-                    double usdToJpy = rates.getDouble("JPY");
-                    double jpyToIdr = usdToIdr / usdToJpy;
+                    double idr = rates.getDouble("IDR");
 
-                    SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
-                    prefs.edit().putString("wgen_jpy_to_idr", String.valueOf(jpyToIdr)).apply();
+                    SharedPreferences.Editor editor = context
+                        .getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
+                        .edit();
+
+                    editor.putString("wgen_rate_USD", String.valueOf(idr));
+                    for (String code : CURRENCY_LIST) {
+                        if ("USD".equals(code)) continue;
+                        if ("XAU".equals(code) && rates.has("XAU")) {
+                            double xau = rates.getDouble("XAU");
+                            if (xau > 0) {
+                                // Spot per gram * IDR * 1.12 (estimasi Antam)
+                                double goldGramIdr = ((1.0 / xau) / 31.1034768) * idr * 1.12;
+                                editor.putString("wgen_rate_XAU", String.valueOf(goldGramIdr));
+                            }
+                        } else if (rates.has(code)) {
+                            double r = rates.getDouble(code);
+                            if (r > 0) {
+                                editor.putString("wgen_rate_" + code, String.valueOf(idr / r));
+                            }
+                        }
+                    }
+                    editor.apply();
 
                     AppWidgetManager manager = AppWidgetManager.getInstance(context);
                     int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
