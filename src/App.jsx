@@ -559,6 +559,47 @@ export default function App() {
       mainCurrency
     });
   }, [isDarkMode, twoToneTheme, mainCurrency]);
+  // Sinkronisasi ulang tema & dark mode saat Sub-App Kalkulator dibuka / kembali fokus
+  useEffect(() => {
+    if (!isWidgetCalcMode) return;
+
+    const reloadThemeFromStorage = async () => {
+      try {
+        // Baca dari localStorage maupun Capacitor Preferences
+        const { Preferences } = await import('@capacitor/preferences');
+        const { value: darkPref } = await Preferences.get({ key: 'wgen_widget_dark_mode' });
+        const { value: themePref } = await Preferences.get({ key: 'wgen_widget_theme' });
+
+        if (darkPref !== null) {
+          setIsDarkMode(darkPref === 'true');
+        } else {
+          const savedDark = localStorage.getItem('wgen_dark_mode');
+          if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
+        }
+
+        if (themePref) {
+          setTwoToneTheme(themePref);
+        } else {
+          const savedTheme = localStorage.getItem('wgen_theme');
+          if (savedTheme) setTwoToneTheme(savedTheme);
+        }
+      } catch {
+        const savedDark = localStorage.getItem('wgen_dark_mode');
+        const savedTheme = localStorage.getItem('wgen_theme');
+        if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
+        if (savedTheme) setTwoToneTheme(savedTheme);
+      }
+    };
+
+    reloadThemeFromStorage();
+    window.addEventListener('focus', reloadThemeFromStorage);
+    document.addEventListener('visibilitychange', reloadThemeFromStorage);
+    return () => {
+      window.removeEventListener('focus', reloadThemeFromStorage);
+      document.removeEventListener('visibilitychange', reloadThemeFromStorage);
+    };
+  }, [isWidgetCalcMode]);
+
   
   // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
@@ -572,7 +613,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <img src={logoWGen} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
             </div>
-            <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`}>
               WGEN Sub-App
             </span>
           </div>
