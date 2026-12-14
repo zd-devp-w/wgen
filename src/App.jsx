@@ -42,6 +42,7 @@ import TransactionForm from './TransactionForm';
 import Settings, { getThemeStyles } from './Settings';
 import LoanApplyPage from './LoanApplyPage';
 import { WgenNumpadProvider } from './WgenNumpad';
+import { syncWidgetSettings } from './lib/widgetThemeSync';
 
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -551,8 +552,14 @@ export default function App() {
     if (isDarkMode) root.classList.add('dark');
     root.classList.add(`theme-${twoToneTheme}`);
     localStorage.setItem('wgen_dark_mode', JSON.stringify(isDarkMode));
-  }, [isDarkMode, twoToneTheme]);
 
+    syncWidgetSettings({
+      darkMode: isDarkMode,
+      theme: twoToneTheme,
+      mainCurrency
+    });
+  }, [isDarkMode, twoToneTheme, mainCurrency]);
+  
   // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
   // =========================================================================

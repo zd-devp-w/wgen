@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.io.BufferedReader;
@@ -19,8 +21,6 @@ import java.util.Locale;
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
     public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
-
-    // Daftar mata uang & emas yang bisa diganti-ganti langsung di widget
     private static final String[] CURRENCY_LIST = {"JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"};
 
     @Override
@@ -53,11 +53,61 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
         SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
 
+        // 1. Baca Display Mode (Dark / Light) & Two-Tone Theme dari Settings
+        boolean isDark = !"false".equals(prefs.getString("wgen_widget_dark_mode", "true"));
+        String theme = prefs.getString("wgen_widget_theme", "emerald");
+
+        // Tentukan warna aksen berdasarkan 5 pilihan Two-Tone di Settings
+        int primaryColor;
+        int secondaryColor;
+        int pillBgColor;
+        switch (theme) {
+            case "blue": // Ocean Blue
+                primaryColor = Color.parseColor(isDark ? "#38BDF8" : "#0284C7");
+                secondaryColor = Color.parseColor(isDark ? "#818CF8" : "#4F46E5");
+                pillBgColor = Color.parseColor(isDark ? "#172554" : "#E0F2FE");
+                break;
+            case "violet": // Royal Violet
+                primaryColor = Color.parseColor(isDark ? "#A78BFA" : "#7C3AED");
+                secondaryColor = Color.parseColor(isDark ? "#E879F9" : "#C026D3");
+                pillBgColor = Color.parseColor(isDark ? "#2E1065" : "#F3E8FF");
+                break;
+            case "amber": // Sunset Amber
+                primaryColor = Color.parseColor(isDark ? "#FBBF24" : "#D97706");
+                secondaryColor = Color.parseColor(isDark ? "#FB923C" : "#EA580C");
+                pillBgColor = Color.parseColor(isDark ? "#451A03" : "#FEF3C7");
+                break;
+            case "rose": // Pink Peach
+                primaryColor = Color.parseColor(isDark ? "#FB7185" : "#E11D48");
+                secondaryColor = Color.parseColor(isDark ? "#F472B6" : "#DB2777");
+                pillBgColor = Color.parseColor(isDark ? "#4C0519" : "#FFE4E6");
+                break;
+            case "emerald":
+            default: // Modern Tosca (Default)
+                primaryColor = Color.parseColor(isDark ? "#34D399" : "#059669");
+                secondaryColor = Color.parseColor(isDark ? "#22D3EE" : "#0D9488");
+                pillBgColor = Color.parseColor(isDark ? "#064E3B" : "#D1FAE5");
+                break;
+        }
+
+        // Terapkan warna background card (Dark: gray-950 #030712 | Light: white #FFFFFF)
+        int cardBgColor = Color.parseColor(isDark ? "#030712" : "#FFFFFF");
+        int rateTextColor = Color.parseColor(isDark ? "#F9FAFB" : "#111827");
+        int subTextColor = Color.parseColor(isDark ? "#9CA3AF" : "#6B7280");
+
+        views.setInt(R.id.widget_root, "setBackgroundColor", cardBgColor);
+        views.setInt(R.id.btn_widget_cycle_pair, "setBackgroundColor", pillBgColor);
+        views.setTextColor(R.id.tv_widget_pair, primaryColor);
+        views.setTextColor(R.id.tv_widget_swap_icon, secondaryColor);
+        views.setTextColor(R.id.tv_widget_rate, rateTextColor);
+        views.setTextColor(R.id.tv_widget_sub, subTextColor);
+        views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
+
+        // 2. Tentukan mata uang aktif
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
         if (idx < 0 || idx >= CURRENCY_LIST.length) idx = 0;
         String activeCurr = CURRENCY_LIST[idx];
 
-        // Ambil kurs tersimpan untuk mata uang aktif
         double rate = getSavedRateFor(prefs, activeCurr);
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("id", "ID"));
 
@@ -73,7 +123,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         views.setTextViewText(R.id.tv_widget_rate, "Rp " + nf.format(rate));
 
-        // 1. Klik area kartu utama -> Buka Sub-App Kalkulator React
+        // 3. Klik area utama -> Buka Sub-App Kalkulator
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -81,7 +131,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_root, openPending);
 
-        // 2. Klik bagian atas (JPY -> IDR ⇄) -> Ganti mata uang berikutnya
+        // 4. Klik pill atas -> Ganti mata uang
         Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
         PendingIntent cyclePending = PendingIntent.getBroadcast(
@@ -97,11 +147,10 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         if (valStr != null) {
             try { return Double.parseDouble(valStr); } catch (Exception ignored) {}
         }
-        // Fallback default sebelum fetch selesai
         switch (curr) {
-            case "JPY": return 114.0;
+            case "JPY": return 114.08;
             case "USD": return 16250.0;
-            case "XAU": return 2406000.0;
+            case "XAU": return 2406917.0;
             case "SGD": return 12100.0;
             case "SAR": return 4330.0;
             case "EUR": return 17600.0;
@@ -141,7 +190,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                         if ("XAU".equals(code) && rates.has("XAU")) {
                             double xau = rates.getDouble("XAU");
                             if (xau > 0) {
-                                // Spot per gram * IDR * 1.12 (estimasi Antam)
                                 double goldGramIdr = ((1.0 / xau) / 31.1034768) * idr * 1.12;
                                 editor.putString("wgen_rate_XAU", String.valueOf(goldGramIdr));
                             }

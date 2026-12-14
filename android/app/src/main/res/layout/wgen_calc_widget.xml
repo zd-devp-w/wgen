@@ -6,17 +6,18 @@
     android:orientation="vertical"
     android:gravity="center_vertical"
     android:padding="10dp"
+    android:clipToOutline="true"
     android:background="@drawable/widget_bg">
 
-    <!-- Baris Atas: Tombol Ganti Mata Uang (Klik untuk cycle JPY -> USD -> XAU -> SGD -> SAR) -->
     <LinearLayout
         android:id="@+id/btn_widget_cycle_pair"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="3dp"
+        android:paddingHorizontal="7dp"
+        android:paddingVertical="3.5dp"
+        android:clipToOutline="true"
         android:background="@drawable/widget_pill_bg">
 
         <TextView
@@ -25,35 +26,34 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="JPY → IDR"
-            android:textColor="#10B981"
+            android:textColor="#34D399"
             android:textSize="10sp"
             android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="none" />
 
         <TextView
+            android:id="@+id/tv_widget_swap_icon"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="⇄"
-            android:textColor="#34D399"
+            android:textColor="#22D3EE"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Baris Tengah: Nominal Kurs Live -->
     <TextView
         android:id="@+id/tv_widget_rate"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="6dp"
         android:text="Rp 114,08"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
+        android:textColor="#F9FAFB"
+        android:textSize="14.5sp"
         android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end" />
 
-    <!-- Baris Bawah: Indikator WGEN & Aksi Buka Kalkulator -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -67,15 +67,16 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="1 JPY"
-            android:textColor="#94A3B8"
+            android:textColor="#9CA3AF"
             android:textSize="9sp"
             android:maxLines="1" />
 
         <TextView
+            android:id="@+id/tv_widget_calc_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="CALC ↗"
-            android:textColor="#F43F5E"
+            android:textColor="#34D399"
             android:textSize="9sp"
             android:textStyle="bold" />
     </LinearLayout>
