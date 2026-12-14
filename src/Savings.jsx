@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { 
-  Vault, Coins, Plus, Trash2, Target, Calendar, Check, X, Edit3, 
-  ArrowDownLeft, Car, Home, Plane, Laptop, ShieldAlert, Heart, GraduationCap, Briefcase, TrendingUp, TrendingDown, Lock, BarChart3, Settings2, Clock, Users, RefreshCw, Landmark, PieChart, LineChart
+  Vault, Coins, Plus, Trash2, Calendar, Check, X, Edit3, 
+  ArrowDownLeft, Car, Home, Plane, Laptop, ShieldAlert, Heart, GraduationCap, Briefcase, TrendingUp, TrendingDown, Lock, BarChart3, Settings2, Clock, Users, RefreshCw, LineChart
 } from 'lucide-react';
 
 // Client Turso & Firebase Auth
@@ -10,10 +10,14 @@ import { auth } from './lib/firebase';
 
 // Helper Fetch Offline Fallback
 import { fetchWithOfflineFallback } from './lib/dbService';
-// Currency Service
-import { fetchLiveExchangeRates, convertCurrencyDynamic } from './lib/currencyService';
+// Currency Service (Sinkron penuh dengan Kalkulator & Widget)
+import {
+  fetchLiveExchangeRates,
+  convertCurrencyDynamic,
+  getGoldPricePerGram,
+  getCurrencySymbolDynamic
+} from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
-
 
 export default function Savings({ mainCurrency, language, twoToneTheme }) {
   const [goals, setGoals] = useState([]);
@@ -23,12 +27,26 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
   const [selectedGoalForDeposit, setSelectedGoalForDeposit] = useState(null);
   const [depositAmount, setDepositAmount] = useState('');
 
-  // State Harga Emas per Gram
-  const [goldPricePerGramInMainCurrency, setGoldPricePerGramInMainCurrency] = useState(20550);
-  const [customGoldPriceInput, setCustomGoldPriceInput] = useState('20550');
+  // State Kurs & Harga Emas per Gram Live (Sinkron dengan currencyService.js)
+  const [liveRates, setLiveRates] = useState(() => {
+    try {
+      const cached = localStorage.getItem('wgen_cached_rates');
+      return cached ? JSON.parse(cached) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [goldPricePerGramInMainCurrency, setGoldPricePerGramInMainCurrency] = useState(() => {
+    return getGoldPricePerGram(mainCurrency) || 0;
+  });
+  const [customGoldPriceInput, setCustomGoldPriceInput] = useState(() => {
+    const initial = getGoldPricePerGram(mainCurrency) || 0;
+    return initial > 0 ? String(initial) : '';
+  });
+  const [isCustomGoldOverridden, setIsCustomGoldOverridden] = useState(false);
 
   // State Inflasi & Forecast Settings
-  const [annualInflationRate, setAnnualInflationRate] = useState('3.0'); // Default 3%
+  const [annualInflationRate, setAnnualInflationRate] = useState('3.0');
 
   // State Sumber Saldo Fleksibel
   const [allTimeSavings, setAllTimeSavings] = useState(0);
@@ -48,21 +66,37 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
   
   // State Khusus Saham, Aset Fisik & Tanggal
   const [initialCapital, setInitialCapital] = useState(''); 
-  const [performanceType, setPerformanceType] = useState('profit'); // 'profit' | 'loss'
+  const [performanceType, setPerformanceType] = useState('profit');
   const [performancePercent, setPerformancePercent] = useState('0');
-  const [assetMarketValue, setAssetMarketValue] = useState(''); // Untuk Tipe Aset Fisik
+  const [assetMarketValue, setAssetMarketValue] = useState('');
   const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [isFrozen, setIsFrozen] = useState(false);
 
   const activeThemeId = twoToneTheme || 'emerald';
-  const [liveRates, setLiveRates] = useState({});
-       useEffect(() => {
-        fetchLiveExchangeRates().then(rates => {
-        if (rates) setLiveRates(rates);
-       });
+
+  useEffect(() => {
+    fetchLiveExchangeRates().then((rates) => {
+      if (rates && Object.keys(rates).length > 0) {
+        setLiveRates(rates);
+      }
+    });
   }, []);
 
+  // Reset override manual saat mata uang utama berubah
+  useEffect(() => {
+    setIsCustomGoldOverridden(false);
+  }, [mainCurrency]);
+
+  // Sinkronkan harga emas per gram real-time dari currencyService.js (Antam IDR / Gold-API XAU)
+  useEffect(() => {
+    if (isCustomGoldOverridden) return;
+    const liveGoldGram = getGoldPricePerGram(mainCurrency, liveRates);
+    if (liveGoldGram > 0) {
+      setGoldPricePerGramInMainCurrency(liveGoldGram);
+      setCustomGoldPriceInput(String(liveGoldGram));
+    }
+  }, [mainCurrency, liveRates, isCustomGoldOverridden]);
 
   // Definisi tema agar tidak error reference
   const themeMap = {
@@ -95,29 +129,18 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
 
   const currentTheme = themeMap[activeThemeId] || themeMap.emerald;
 
-  // Tabel Nilai Tukar Kurs
+  // Konversi kurs langsung melalui engine currencyService.js
   const convertCurrency = (amount, fromCurr, toCurr) => {
     return convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates);
   };
 
-  const getCurrencySymbol = (code) => {
-    const symbols = { JPY: '¥', IDR: 'Rp', USD: '$', EUR: '€', GBP: '£', SGD: 'S$', MYR: 'RM', KRW: '₩', THB: '฿', AUD: 'A$', CNY: '¥', AED: 'DH' };
-    return symbols[code] || code;
-  };
-  const sym = getCurrencySymbol(mainCurrency);
+  const sym = getCurrencySymbolDynamic(mainCurrency);
 
   const formatNumberWithSeparator = (value) => {
     if (value === undefined || value === null || value === '') return '';
     const cleanValue = String(value).replace(/\D/g, '');
     return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   };
-
-  useEffect(() => {
-    const baseJpyGoldPrice = 20550;
-    const adjustedGoldPrice = convertCurrency(baseJpyGoldPrice, 'JPY', mainCurrency);
-    setGoldPricePerGramInMainCurrency(adjustedGoldPrice);
-    setCustomGoldPriceInput(adjustedGoldPrice.toString());
-  }, [mainCurrency]);
 
   const tSavings = {
     id: {
@@ -169,7 +192,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       inputDate: 'Target Tanggal Selesai',
       freezeLabel: 'Kunci Aset Ini (Proteksi Ekstra)',
       freezeDesc: 'Aset dikunci dengan konfirmasi ganda saat ingin mengurangi/menghapus.',
-      goldRateSettingLabel: 'Set Acuan Harga Emas / Gram Hari Ini',
+      goldRateSettingLabel: 'Acuan Harga Emas / Gram Hari Ini (Live)',
       saveBtn: 'Simpan',
       cancelBtn: 'Batal',
       deleteConfirm: 'Apakah kamu yakin ingin menghapus data ini?',
@@ -255,7 +278,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       inputDate: 'Target Completion Date',
       freezeLabel: 'Freeze This Asset (Protected)',
       freezeDesc: 'Adds extra confirmation protection when attempting to reduce or delete.',
-      goldRateSettingLabel: 'Set Today Gold Rate / Gram',
+      goldRateSettingLabel: 'Today Gold Rate / Gram (Live)',
       saveBtn: 'Save',
       cancelBtn: 'Cancel',
       deleteConfirm: 'Are you sure you want to delete this data?',
@@ -430,9 +453,9 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       goldRateSettingLabel: 'تحديد سعر الذهب اليوم / جرام',
       saveBtn: 'حفظ',
       cancelBtn: 'إلغاء',
-      deleteConfirm: 'هل أنت تأكد من حذف هذه البيانات؟',
-      frozenDeleteWarning: '⚠️ هذا الأصل مجمد! هل أنت تأكد من حذفه؟',
-      frozenReduceWarning: '⚠️ هذا الأصل مجمد! هل أنت تأكد من تقليل قيمته؟',
+      deleteConfirm: 'هل أنت متأكد من حذف هذه البيانات؟',
+      frozenDeleteWarning: '⚠️ هذا الأصل مجمد! هل أنت متأكد من حذفه؟',
+      frozenReduceWarning: '⚠️ هذا الأصل مجمد! هل أنت متأكد من تقليل قيمته؟',
       completedBadge: 'تم تحقيق الهدف! 🎉',
       frozenBadge: 'محمي',
       goldValueEst: 'القيمة التقديرية بالسوق',
@@ -590,18 +613,76 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
     }).format(date);
   };
 
+  const ensureSavingsTableExists = async () => {
+    try {
+      await turso.execute(`
+        CREATE TABLE IF NOT EXISTS savings_goals (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          goal_type TEXT DEFAULT 'cash',
+          category_icon TEXT DEFAULT 'general',
+          target_amount REAL DEFAULT 0,
+          current_amount REAL DEFAULT 0,
+          initial_capital REAL DEFAULT 0,
+          performance_type TEXT DEFAULT 'profit',
+          performance_percent REAL DEFAULT 0,
+          start_date TEXT DEFAULT '',
+          target_date TEXT DEFAULT '',
+          is_frozen INTEGER DEFAULT 0,
+          currency TEXT DEFAULT 'IDR',
+          created_at TEXT,
+          updated_at TEXT
+        )
+      `);
+
+      // Migrasi otomatis jika tabel savings_goals sudah ada dari versi lama
+      const alterColumns = [
+        "ALTER TABLE savings_goals ADD COLUMN goal_type TEXT DEFAULT 'cash'",
+        "ALTER TABLE savings_goals ADD COLUMN category_icon TEXT DEFAULT 'general'",
+        "ALTER TABLE savings_goals ADD COLUMN initial_capital REAL DEFAULT 0",
+        "ALTER TABLE savings_goals ADD COLUMN performance_type TEXT DEFAULT 'profit'",
+        "ALTER TABLE savings_goals ADD COLUMN performance_percent REAL DEFAULT 0",
+        "ALTER TABLE savings_goals ADD COLUMN start_date TEXT DEFAULT ''",
+        "ALTER TABLE savings_goals ADD COLUMN target_date TEXT DEFAULT ''",
+        "ALTER TABLE savings_goals ADD COLUMN is_frozen INTEGER DEFAULT 0",
+        "ALTER TABLE savings_goals ADD COLUMN currency TEXT DEFAULT 'IDR'",
+        "ALTER TABLE savings_goals ADD COLUMN updated_at TEXT"
+      ];
+
+      for (const sql of alterColumns) {
+        try {
+          await turso.execute(sql);
+        } catch (_) {
+          // Abaikan error "duplicate column name" jika kolom sudah ada
+        }
+      }
+    } catch (e) {
+      console.warn('Turso schema check skipped:', e?.message);
+    }
+  };
   const fetchGoals = async () => {
     try {
-      // 🟢 Fallback UID agar aman saat offline
       const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+      await ensureSavingsTableExists();
 
-      // 🟢 Ambil data lewat dbService (Otomatis IndexedDB saat offline)
-      const rows = await fetchWithOfflineFallback('savings_goals', {
-        sql: `SELECT * FROM savings_goals WHERE user_id = ? ORDER BY created_at DESC`,
-        args: [userId]
-      }, userId);
+      let rows = [];
+      try {
+        rows = await fetchWithOfflineFallback('savings_goals', {
+          sql: `SELECT * FROM savings_goals WHERE user_id = ? ORDER BY created_at DESC`,
+          args: [userId]
+        }, userId);
+      } catch (dbErr) {
+        // Fallback jika object store IndexedDB belum ada
+        const localCache = localStorage.getItem(`wgen_savings_cache_${userId}`);
+        rows = localCache ? JSON.parse(localCache) : [];
+      }
 
-      const data = rows.map(row => ({
+      if (Array.isArray(rows) && rows.length > 0) {
+        localStorage.setItem(`wgen_savings_cache_${userId}`, JSON.stringify(rows));
+      }
+
+      const data = (rows || []).map(row => ({
         id: row.id,
         userId: row.user_id,
         title: row.title,
@@ -622,17 +703,15 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
 
       setGoals(data);
     } catch (err) {
-      console.error('Gagal mengambil data savings goals:', err.message);
+      console.warn('Info pengambilan savings goals:', err?.message || err);
       setGoals([]);
     }
   };
 
   const calculateFlexibleSavings = async () => {
     try {
-      // 🟢 Fallback UID
       const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
-      // 🟢 Ambil transaksi via offline fallback
       const rows = await fetchWithOfflineFallback('transactions', {
         sql: `SELECT * FROM transactions WHERE user_id = ?`,
         args: [userId]
@@ -641,9 +720,9 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       let allIncome = 0, allExpense = 0;
       let monthIncome = 0, monthExpense = 0;
 
-      rows.forEach((row) => {
+      (rows || []).forEach((row) => {
         const amt = parseFloat(row.amount) || 0;
-        const convertedAmt = convertCurrency(amt, row.currency || mainCurrency, mainCurrency);
+        const convertedAmt = convertCurrencyDynamic(amt, row.currency || mainCurrency, mainCurrency, liveRates);
         const isInc = row.type === 'income' || row.type === 'pemasukan';
         const isExp = row.type === 'expense' || row.type === 'pengeluaran';
 
@@ -659,7 +738,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       setAllTimeSavings(Math.max(allIncome - allExpense, 0));
       setSelectedMonthSavings(Math.max(monthIncome - monthExpense, 0));
     } catch (err) {
-      console.error('Gagal menghitung saldo fleksibel:', err.message);
+      console.warn('Info hitung saldo fleksibel:', err?.message || err);
     }
   };
 
@@ -667,7 +746,6 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
     fetchGoals();
     calculateFlexibleSavings();
 
-    // 🟢 Listener auto-sync ketika koneksi kembali online
     const handleSync = () => {
       fetchGoals();
       calculateFlexibleSavings();
@@ -680,7 +758,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
       window.removeEventListener('wgen-data-synced', handleSync);
       window.removeEventListener('transaction-added', calculateFlexibleSavings);
     };
-  }, [mainCurrency, filterMonth]);
+  }, [mainCurrency, filterMonth, liveRates]);
 
   const handleOpenModal = (goal = null) => {
     if (goal) {
@@ -774,8 +852,8 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
     }
 
     try {
-      // 🟢 Fallback UID
       const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+      await ensureSavingsTableExists();
 
       let calculatedCurrentAmount = 0;
       let calculatedInitialCapital = 0;
@@ -840,11 +918,10 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
     }
   };
   
- const handleDeleteGoal = async (id, isGoalFrozen) => {
+  const handleDeleteGoal = async (id, isGoalFrozen) => {
     const confirmMsg = isGoalFrozen ? t.frozenDeleteWarning : t.deleteConfirm;
     if (await showConfirm(confirmMsg)) {
       try {
-        // 🟢 Fallback UID agar aman saat offline
         const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
         await turso.execute({
@@ -852,6 +929,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
           args: [id, userId]
         });
 
+        localStorage.removeItem(`wgen_savings_cache_${userId}`);
         fetchGoals();
       } catch (err) {
         console.error('Gagal menghapus target:', err.message);
@@ -871,7 +949,6 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
     if (!selectedGoalForDeposit || !depositAmount) return;
 
     try {
-      // 🟢 Fallback UID agar aman saat offline
       const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
       let addVal = Number(depositAmount) || 0;
@@ -1326,7 +1403,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
                         <span className="font-semibold">
                           {t.remaining}: <strong className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent font-bold`}>
                             {isGold ? `${remaining} g` : `${sym} ${remaining.toLocaleString()}`}
-                        </strong>
+                          </strong>
                         </span>
 
                         {recData && !isCompleted && (
@@ -1435,6 +1512,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
                     onChange={(e) => {
                       const rawValue = e.target.value.replace(/\D/g, '');
                       setCustomGoldPriceInput(rawValue);
+                      setIsCustomGoldOverridden(true);
                       if (Number(rawValue) > 0) {
                         setGoldPricePerGramInMainCurrency(Number(rawValue));
                       }
@@ -1524,7 +1602,7 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
                     </label>
                     <input
                       type="text"
-                    inputMode="numeric"
+                      inputMode="numeric"
                       required
                       value={formatNumberWithSeparator(initialCapital)}
                       onChange={(e) => {
@@ -1566,244 +1644,244 @@ export default function Savings({ mainCurrency, language, twoToneTheme }) {
                         />
                         <span className="absolute right-3 top-2.5 text-xs font-bold text-gray-400">%</span>
                       </div>
+                    </div>
                   </div>
-                </div>
                 </>
-            )}
+              )}
 
-            {goalType === 'asset' && (
-              <>
-                <div>
-                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">
-                    {t.inputInitialCapital} ({sym})
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={formatNumberWithSeparator(initialCapital)}
-                    onChange={(e) => {
-                      const rawValue = e.target.value.replace(/\D/g, '');
-                      setInitialCapital(rawValue);
-                    }}
-                    placeholder="100.000.000"
-                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">
-                    {t.inputMarketValue} ({sym})
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={formatNumberWithSeparator(assetMarketValue)}
-                    onChange={(e) => {
-                      const rawValue = e.target.value.replace(/\D/g, '');
-                      setAssetMarketValue(rawValue);
-                    }}
-                    placeholder="120.000.000"
-                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
-                  />
-                </div>
-              </>
-            )}
-
-            {goalType !== 'stock' && goalType !== 'asset' && (
-              <div>
-                <label className="text-[11px] font-bold text-gray-500 mb-1 block">
-                  {goalType === 'gold' ? t.inputCurrentGold : `${t.inputCurrent} (${sym})`}
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatNumberWithSeparator(currentAmount)}
-                  onChange={(e) => {
-                    const rawValue = e.target.value.replace(/\D/g, '');
-                    setCurrentAmount(rawValue);
-                  }}
-                  placeholder="0"
-                  className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
-                />
-                
-                {goalType === 'cash' && (
-                  <div className="mt-2.5 p-2.5 rounded-2xl bg-gray-100/70 dark:bg-gray-800/70 border border-gray-200 dark:border-gray-700/80 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
-                      <div className="flex items-center gap-1.5">
-                        <input 
-                          type="radio" 
-                          id="optAllTime" 
-                          name="copyMode" 
-                          checked={copyMode === 'allTime'} 
-                          onChange={() => setCopyMode('allTime')} 
-                          className="cursor-pointer"
-                        />
-                        <label htmlFor="optAllTime" className="cursor-pointer">{t.copyOptAllTime}</label>
-                      </div>
-                      <span className="font-extrabold text-emerald-500">{sym} {allTimeSavings.toLocaleString()}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
-                      <div className="flex items-center gap-1.5">
-                        <input 
-                          type="radio" 
-                          id="optMonth" 
-                          name="copyMode" 
-                          checked={copyMode === 'month'} 
-                          onChange={() => setCopyMode('month')} 
-                          className="cursor-pointer"
-                        />
-                        <label htmlFor="optMonth" className="cursor-pointer">{t.copyOptMonth}</label>
-                      </div>
-
-                      {copyMode === 'month' && (
-                        <input 
-                          type="month" 
-                          value={filterMonth} 
-                          onChange={(e) => setFilterMonth(e.target.value)} 
-                          className="bg-white dark:bg-gray-900 px-1.5 py-0.5 rounded-lg border border-gray-300 dark:border-gray-700 text-[9px] font-bold cursor-pointer"
-                        />
-                      )}
-
-                      <span className="font-extrabold text-emerald-500">{sym} {selectedMonthSavings.toLocaleString()}</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleApplyCopySavings}
-                      className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-[10px] font-bold transition border border-emerald-500/20 cursor-pointer"
-                    >
-                      <ArrowDownLeft className="w-3.5 h-3.5" />
-                      {copyMode === 'allTime' ? t.useAllTimeBtn : t.useMonthBtn}
-                    </button>
+              {goalType === 'asset' && (
+                <>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputInitialCapital} ({sym})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatNumberWithSeparator(initialCapital)}
+                      onChange={(e) => {
+                        const rawValue = e.target.value.replace(/\D/g, '');
+                        setInitialCapital(rawValue);
+                      }}
+                      placeholder="100.000.000"
+                      className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                    />
                   </div>
-                )}
-              </div>
-            )}
 
-            {goalType !== 'stock' && goalType !== 'asset' && (
-              <div>
-                <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputDate}</label>
-                <input
-                  type="date"
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current cursor-pointer"
-                />
-              </div>
-            )}
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                      {t.inputMarketValue} ({sym})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatNumberWithSeparator(assetMarketValue)}
+                      onChange={(e) => {
+                        const rawValue = e.target.value.replace(/\D/g, '');
+                        setAssetMarketValue(rawValue);
+                      }}
+                      placeholder="120.000.000"
+                      className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                    />
+                  </div>
+                </>
+              )}
 
-            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col gap-1 mt-1">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isFrozen}
-                  onChange={(e) => setIsFrozen(e.target.checked)}
-                  className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 cursor-pointer"
-                />
-                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5" /> {t.freezeLabel}
-                </span>
-              </label>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 pl-6">
-                {t.freezeDesc}
-              </p>
+              {goalType !== 'stock' && goalType !== 'asset' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">
+                    {goalType === 'gold' ? t.inputCurrentGold : `${t.inputCurrent} (${sym})`}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatNumberWithSeparator(currentAmount)}
+                    onChange={(e) => {
+                      const rawValue = e.target.value.replace(/\D/g, '');
+                      setCurrentAmount(rawValue);
+                    }}
+                    placeholder="0"
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+                  />
+                  
+                  {goalType === 'cash' && (
+                    <div className="mt-2.5 p-2.5 rounded-2xl bg-gray-100/70 dark:bg-gray-800/70 border border-gray-200 dark:border-gray-700/80 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                        <div className="flex items-center gap-1.5">
+                          <input 
+                            type="radio" 
+                            id="optAllTime" 
+                            name="copyMode" 
+                            checked={copyMode === 'allTime'} 
+                            onChange={() => setCopyMode('allTime')} 
+                            className="cursor-pointer"
+                          />
+                          <label htmlFor="optAllTime" className="cursor-pointer">{t.copyOptAllTime}</label>
+                        </div>
+                        <span className="font-extrabold text-emerald-500">{sym} {allTimeSavings.toLocaleString()}</span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                        <div className="flex items-center gap-1.5">
+                          <input 
+                            type="radio" 
+                            id="optMonth" 
+                            name="copyMode" 
+                            checked={copyMode === 'month'} 
+                            onChange={() => setCopyMode('month')} 
+                            className="cursor-pointer"
+                          />
+                          <label htmlFor="optMonth" className="cursor-pointer">{t.copyOptMonth}</label>
+                        </div>
+
+                        {copyMode === 'month' && (
+                          <input 
+                            type="month" 
+                            value={filterMonth} 
+                            onChange={(e) => setFilterMonth(e.target.value)} 
+                            className="bg-white dark:bg-gray-900 px-1.5 py-0.5 rounded-lg border border-gray-300 dark:border-gray-700 text-[9px] font-bold cursor-pointer"
+                          />
+                        )}
+
+                        <span className="font-extrabold text-emerald-500">{sym} {selectedMonthSavings.toLocaleString()}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleApplyCopySavings}
+                        className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-[10px] font-bold transition border border-emerald-500/20 cursor-pointer"
+                      >
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                        {copyMode === 'allTime' ? t.useAllTimeBtn : t.useMonthBtn}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {goalType !== 'stock' && goalType !== 'asset' && (
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 mb-1 block">{t.inputDate}</label>
+                  <input
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current cursor-pointer"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col gap-1 mt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isFrozen}
+                    onChange={(e) => setIsFrozen(e.target.checked)}
+                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" /> {t.freezeLabel}
+                  </span>
+                </label>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 pl-6">
+                  {t.freezeDesc}
+                </p>
+              </div>
             </div>
-        </div>
 
-        <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
-          <button
-            type="button"
-            onClick={() => setShowModal(false)}
-            className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
-          >
-            {t.cancelBtn}
-          </button>
-          <button
-            type="submit"
-            className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
-          >
-            <Check className="w-4 h-4" /> {t.saveBtn}
-          </button>
+            <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
+              >
+                <Check className="w-4 h-4" /> {t.saveBtn}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
-    </div>
-  )}
+      )}
 
-  {/* MODAL DEPOSIT / TAMBAH NILAI ASET */}
-  {showDepositModal && selectedGoalForDeposit && (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[210] flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSaveDeposit}
-        className="bg-white dark:bg-gray-900 rounded-3xl max-w-sm w-full p-5 flex flex-col gap-4 shadow-2xl border border-gray-200 dark:border-gray-800"
-      >
-        <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
-          <h3 className="font-extrabold text-sm text-gray-900 dark:text-white flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
-            {t.depositTitle}
-          </h3>
-          <button
-            type="button"
-            onClick={() => setShowDepositModal(false)}
-            className="p-1 rounded-full text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+      {/* MODAL DEPOSIT / TAMBAH NILAI ASET */}
+      {showDepositModal && selectedGoalForDeposit && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[210] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveDeposit}
+            className="bg-white dark:bg-gray-900 rounded-3xl max-w-sm w-full p-5 flex flex-col gap-4 shadow-2xl border border-gray-200 dark:border-gray-800"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
+              <h3 className="font-extrabold text-sm text-gray-900 dark:text-white flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+                {t.depositTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowDepositModal(false)}
+                className="p-1 rounded-full text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-            {selectedGoalForDeposit.goalType === 'gold' ? t.goldDefaultName : selectedGoalForDeposit.title}
-            {selectedGoalForDeposit.goalType === 'gold' && <span className="text-amber-500 font-bold">(🥇 Gram)</span>}
-            {selectedGoalForDeposit.goalType === 'stock' && <span className="text-sky-400 font-bold">(📈 Saham)</span>}
-            {selectedGoalForDeposit.goalType === 'asset' && <span className="text-indigo-400 font-bold">(🏡 Aset)</span>}
-            {selectedGoalForDeposit.isFrozen && <Lock className="w-3.5 h-3.5 text-amber-500" />}
-          </span>
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                {selectedGoalForDeposit.goalType === 'gold' ? t.goldDefaultName : selectedGoalForDeposit.title}
+                {selectedGoalForDeposit.goalType === 'gold' && <span className="text-amber-500 font-bold">(🥇 Gram)</span>}
+                {selectedGoalForDeposit.goalType === 'stock' && <span className="text-sky-400 font-bold">(📈 Saham)</span>}
+                {selectedGoalForDeposit.goalType === 'asset' && <span className="text-indigo-400 font-bold">(🏡 Aset)</span>}
+                {selectedGoalForDeposit.isFrozen && <Lock className="w-3.5 h-3.5 text-amber-500" />}
+              </span>
 
-          <label className="text-[11px] font-bold text-gray-500 mt-1 block">
-            {selectedGoalForDeposit.goalType === 'gold' 
-              ? t.depositAmountGoldLabel 
-              : selectedGoalForDeposit.goalType === 'stock'
-              ? `${t.depositAmountStockLabel} (${sym})`
-              : selectedGoalForDeposit.tag === 'asset' || selectedGoalForDeposit.goalType === 'asset'
-              ? `${t.depositAmountAssetLabel} (${sym})`
-              : `${t.depositAmountLabel} (${sym})`}
-          </label>
-          <input
-            type="text"
-            inputMode="numeric"
-            required
-            autoFocus
-            value={formatNumberWithSeparator(depositAmount)}
-            onChange={(e) => {
-              const rawValue = e.target.value.replace(/\D/g, '');
-              setDepositAmount(rawValue);
-            }}
-            placeholder={selectedGoalForDeposit.goalType === 'gold' ? "1" : "50.000"}
-            className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
-          />
-        </div>
+              <label className="text-[11px] font-bold text-gray-500 mt-1 block">
+                {selectedGoalForDeposit.goalType === 'gold' 
+                  ? t.depositAmountGoldLabel 
+                  : selectedGoalForDeposit.goalType === 'stock'
+                  ? `${t.depositAmountStockLabel} (${sym})`
+                  : selectedGoalForDeposit.tag === 'asset' || selectedGoalForDeposit.goalType === 'asset'
+                  ? `${t.depositAmountAssetLabel} (${sym})`
+                  : `${t.depositAmountLabel} (${sym})`}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                autoFocus
+                value={formatNumberWithSeparator(depositAmount)}
+                onChange={(e) => {
+                  const rawValue = e.target.value.replace(/\D/g, '');
+                  setDepositAmount(rawValue);
+                }}
+                placeholder={selectedGoalForDeposit.goalType === 'gold' ? "1" : "50.000"}
+                className="w-full p-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-current"
+              />
+            </div>
 
-        <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
-          <button
-            type="button"
-            onClick={() => setShowDepositModal(false)}
-            className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
-          >
-            {t.cancelBtn}
-          </button>
-          <button
-            type="submit"
-            className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
-          >
-            <Check className="w-4 h-4" /> {t.saveDepositBtn}
-          </button>
+            <div className="flex gap-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setShowDepositModal(false)}
+                className="flex-1 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+              >
+                {t.cancelBtn}
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 py-2 text-xs font-bold text-white bg-gradient-to-r ${currentTheme.btn} rounded-xl shadow-md transition hover:opacity-90 flex items-center justify-center gap-1`}
+              >
+                <Check className="w-4 h-4" /> {t.saveDepositBtn}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
-    </div>
-  )}
+      )}
     </div>
   );
 }
