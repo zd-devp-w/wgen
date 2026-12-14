@@ -49,7 +49,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             idx = (idx + 1) % currList.size();
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
 
-            // Render instan pakai cache kurs live terakhir, lalu update API di background
             updateAllWidgets(context);
             fetchLiveRateInBackground(context);
         }
@@ -63,7 +62,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         }
     }
 
-    // Ambil daftar mata uang dinamis dari CapacitorStorage (kalau user kustomisasi di app)
     private static List<String> getActiveCurrencies(SharedPreferences prefs) {
         String rawList = prefs.getString("wgen_widget_currencies", null);
         if (rawList != null && !rawList.isEmpty()) {
@@ -84,7 +82,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
         SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
 
-        // --- Styling Tema & Dark Mode ---
         boolean isDark = !"false".equalsIgnoreCase(prefs.getString("wgen_widget_dark_mode", "true"));
         String theme = prefs.getString("wgen_widget_theme", "emerald");
 
@@ -142,7 +139,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
-        // --- Mata uang aktif & Kurs Live ---
         List<String> currList = getActiveCurrencies(prefs);
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
         if (idx < 0 || idx >= currList.size()) idx = 0;
@@ -163,7 +159,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "Memuat...");
 
-        // --- PendingIntents ---
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -182,7 +177,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     }
 
     private static double getLiveCachedRate(SharedPreferences prefs, String curr) {
-        // 1. Prioritas: baca dari JSON cache live terbaru (wgen_live_rates_json)
         String jsonStr = prefs.getString("wgen_live_rates_json", null);
         if (jsonStr != null) {
             try {
@@ -194,19 +188,37 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             } catch (Exception ignored) {}
         }
 
-        // 2. Fallback: cek format key lama (wgen_rate_XXX)
+        // Cek key JPY bawaan dari currencyService.js (wgen_jpy_to_idr)
+        if ("JPY".equals(curr)) {
+            String jpyStr = prefs.getString("wgen_jpy_to_idr", null);
+            if (jpyStr != null) {
+                try { return Double.parseDouble(jpyStr); } catch (Exception ignored) {}
+            }
+        }
+
         String legacyStr = prefs.getString("wgen_rate_" + curr, null);
         if (legacyStr != null) {
             try { return Double.parseDouble(legacyStr); } catch (Exception ignored) {}
         }
 
-        // 3. Kembalikan 0 jika belum pernah fetch sama sekali (tampil "Memuat..." lalu terisi otomatis)
         return 0.0;
     }
 
     public static void fetchLiveRateInBackground(Context context) {
         new Thread(() -> {
             try {
+                SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+                List<String> currList = getActiveCurrencies(prefs);
+
+                JSONObject cachedRates = new JSONObject();
+                String existingJson = prefs.getString("wgen_live_rates_json", null);
+                if (existingJson != null) {
+                    try {
+                        cachedRates = new JSONObject(existingJson);
+                    } catch (Exception ignored) {}
+                }
+
+                // 1. Fetch Kurs Valas (USD Base)
                 URL url = new URL("https://open.er-api.com/v6/latest/USD");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
@@ -223,37 +235,80 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 if ("success".equals(json.optString("result"))) {
                     JSONObject rates = json.getJSONObject("rates");
                     double idr = rates.getDouble("IDR");
-
-                    SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
-                    List<String> currList = getActiveCurrencies(prefs);
-
-                    JSONObject cachedRates = new JSONObject();
                     cachedRates.put("USD", idr);
 
-                    // Hitung & simpan semua mata uang yang ada di API (bukan cuma 8 hardcoded)
                     for (String code : currList) {
-                        if ("USD".equals(code)) continue;
-                        if ("XAU".equals(code) && rates.has("XAU")) {
-                            double xau = rates.getDouble("XAU");
-                            if (xau > 0) {
-                                double goldGramIdr = ((1.0 / xau) / 31.1034768) * idr * 1.12;
-                                cachedRates.put("XAU", goldGramIdr);
-                            }
-                        } else if (rates.has(code)) {
+                        if ("USD".equals(code) || "XAU".equals(code)) continue;
+                        if (rates.has(code)) {
                             double r = rates.getDouble(code);
                             if (r > 0) {
                                 cachedRates.put(code, idr / r);
                             }
                         }
                     }
-
-                    prefs.edit()
-                        .putString("wgen_live_rates_json", cachedRates.toString())
-                        .apply();
-
-                    updateAllWidgets(context);
                 }
+
+                // 2. Fetch Harga Emas Antam Live jika XAU ada di daftar widget
+                if (currList.contains("XAU")) {
+                    double goldIdr = fetchAntamGoldPrice();
+                    if (goldIdr > 0) {
+                        cachedRates.put("XAU", goldIdr);
+                    }
+                }
+
+                prefs.edit()
+                    .putString("wgen_live_rates_json", cachedRates.toString())
+                    .apply();
+
+                updateAllWidgets(context);
             } catch (Exception ignored) {}
         }).start();
+    }
+
+    private static double fetchAntamGoldPrice() {
+        // Primary API: Harga Emas Antam
+        try {
+            URL goldUrl = new URL("https://logam-mulia-api.vercel.app/prices/hargaemas-org");
+            HttpURLConnection conn = (HttpURLConnection) goldUrl.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+
+            BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+
+            JSONObject goldJson = new JSONObject(sb.toString());
+            if (goldJson.has("data")) {
+                String rawHarga = goldJson.getJSONArray("data").getJSONObject(0).optString("harga", "");
+                String cleanDigits = rawHarga.replaceAll("[^0-9]", "");
+                if (!cleanDigits.isEmpty()) {
+                    return Double.parseDouble(cleanDigits);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // Backup API
+        try {
+            URL backupUrl = new URL("https://indonesia-currency-api.vercel.app/api/gold");
+            HttpURLConnection conn = (HttpURLConnection) backupUrl.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+
+            BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+
+            JSONObject backupJson = new JSONObject(sb.toString());
+            double price = backupJson.optDouble("price", 0);
+            if (price > 0) return price;
+        } catch (Exception ignored) {}
+
+        return 0;
     }
 }
