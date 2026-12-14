@@ -80,14 +80,12 @@
             android:exported="false" />
 
         <activity
-            android:name=".CalculatorPopupActivity"
-            android:label="WGEN Calculator Popup"
+            android:name=".CalculatorSubActivity"
+            android:label="WGEN Calculator"
             android:taskAffinity="com.zdwgen.app.calculatorpopup"
             android:launchMode="singleTask"
-            android:supportsPictureInPicture="true"
-            android:resizeableActivity="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
-            android:theme="@style/Theme.AppCompat.NoActionBar"
+            android:theme="@style/AppTheme.NoActionBar"
             android:exported="false" />
 
         <provider
