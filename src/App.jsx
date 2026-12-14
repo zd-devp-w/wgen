@@ -545,49 +545,49 @@ export default function App() {
     }
   }, [isIsolatedMode, isInitializing, isLocked, activeTab]);
 
+  
   // Sinkronisasi Dark Mode & Tema ke <html>
+ // 1. Sinkronisasi Dark Mode & Tema ke <html> (UNTUK MAIN APP)
   useEffect(() => {
     const root = document.documentElement;
     root.className = '';
     if (isDarkMode) root.classList.add('dark');
     root.classList.add(`theme-${twoToneTheme}`);
-    localStorage.setItem('wgen_dark_mode', JSON.stringify(isDarkMode));
 
+    // Jika sedang buka Sub-App Widget, jangan timpa storage!
+    if (isWidgetCalcMode) return;
+
+    localStorage.setItem('wgen_dark_mode', JSON.stringify(isDarkMode));
     syncWidgetSettings({
       darkMode: isDarkMode,
       theme: twoToneTheme,
-      mainCurrency
+      mainCurrency,
+      language
     });
-  }, [isDarkMode, twoToneTheme, mainCurrency]);
-  // Sinkronisasi ulang tema & dark mode saat Sub-App Kalkulator dibuka / kembali fokus
+  }, [isDarkMode, twoToneTheme, mainCurrency, language, isWidgetCalcMode]);
+
+  // 2. Baca Tema & Dark Mode dari Main App saat Sub-App Widget dibuka
   useEffect(() => {
     if (!isWidgetCalcMode) return;
 
     const reloadThemeFromStorage = async () => {
       try {
-        // Baca dari localStorage maupun Capacitor Preferences
         const { Preferences } = await import('@capacitor/preferences');
         const { value: darkPref } = await Preferences.get({ key: 'wgen_widget_dark_mode' });
         const { value: themePref } = await Preferences.get({ key: 'wgen_widget_theme' });
+        const { value: langPref } = await Preferences.get({ key: 'wgen_widget_lang' });
 
         if (darkPref !== null) {
           setIsDarkMode(darkPref === 'true');
-        } else {
-          const savedDark = localStorage.getItem('wgen_dark_mode');
-          if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
         }
-
         if (themePref) {
           setTwoToneTheme(themePref);
-        } else {
-          const savedTheme = localStorage.getItem('wgen_theme');
-          if (savedTheme) setTwoToneTheme(savedTheme);
         }
-      } catch {
-        const savedDark = localStorage.getItem('wgen_dark_mode');
-        const savedTheme = localStorage.getItem('wgen_theme');
-        if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
-        if (savedTheme) setTwoToneTheme(savedTheme);
+        if (langPref) {
+          setLanguage(langPref);
+        }
+      } catch (err) {
+        console.error('Gagal load theme widget:', err);
       }
     };
 
@@ -599,8 +599,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', reloadThemeFromStorage);
     };
   }, [isWidgetCalcMode]);
-
-  
+   
   // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
   // =========================================================================
