@@ -1,5 +1,7 @@
 package com.zdwgen.app;
 
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -297,5 +299,18 @@ public class MainActivity extends BridgeActivity {
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }
+    }
+
+    // 4. AUTO-REFRESH WARNA & TEMA WIDGET SAAT KELUAR DARI APLIKASI UTAMA
+    @Override
+    public void onPause() {
+        super.onPause();
+        try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(this);
+            int[] ids = manager.getAppWidgetIds(new ComponentName(this, WgenCalculatorWidget.class));
+            for (int id : ids) {
+                WgenCalculatorWidget.renderWidget(this, manager, id);
+            }
+        } catch (Exception ignored) {}
     }
 }

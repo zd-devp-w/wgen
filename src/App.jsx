@@ -15,7 +15,8 @@ import {
   AlertCircle,
   Download,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  X
 } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -56,7 +57,6 @@ const CurrencyCalculator = lazy(() => import('./CurrencyCalculator'));
 
 const macSpring = { type: 'spring', stiffness: 450, damping: 25 };
 const MAIN_TABS = ['home', 'transaksi', 'calculator', 'settings'];
-const SUB_TABS = ['none', 'budgeting', 'report', 'savings', 'debtmanager'];
 
 const pageVariants = {
   enter: (direction) => ({
@@ -95,7 +95,9 @@ const TRANSLATIONS = {
     updateTitle: 'Pembaruan Wajib',
     updateDesc: 'Versi baru aplikasi sudah tersedia di GitHub. Silakan update melalui browser untuk melanjutkan.',
     updateBtn: 'Update via Browser',
-    defaultReleaseNotes: 'Pembaruan sistem dan peningkatan performa aplikasi.'
+    defaultReleaseNotes: 'Pembaruan sistem dan peningkatan performa aplikasi.',
+    cancelBtn: 'Batal',
+    okBtn: 'Oke'
   },
   jp: {
     home: 'ホーム', transaksi: '取引', calculator: '計算機', settings: '設定',
@@ -113,7 +115,9 @@ const TRANSLATIONS = {
     updateTitle: '必須アップデート',
     updateDesc: '新しいバージョンが公開されました。ブラウザからアップデートしてください。',
     updateBtn: 'ブラウザで更新',
-    defaultReleaseNotes: 'システムの更新とパフォーマンスの改善。'
+    defaultReleaseNotes: 'システムの更新とパフォーマンスの改善。',
+    cancelBtn: 'キャンセル',
+    okBtn: 'OK'
   },
   en: {
     home: 'Home', transaksi: 'Transactions', calculator: 'Calculator', settings: 'Settings',
@@ -131,7 +135,9 @@ const TRANSLATIONS = {
     updateTitle: 'Mandatory Update',
     updateDesc: 'A new version is available on GitHub. Please update via browser to continue.',
     updateBtn: 'Update via Browser',
-    defaultReleaseNotes: 'System updates and performance improvements.'
+    defaultReleaseNotes: 'System updates and performance improvements.',
+    cancelBtn: 'Cancel',
+    okBtn: 'OK'
   },
   ar: {
     home: 'الرئيسية', transaksi: 'المعاملات', calculator: 'الحاسبة', settings: 'الإعدادات',
@@ -149,7 +155,9 @@ const TRANSLATIONS = {
     updateTitle: 'تحديث إجباري',
     updateDesc: 'يتوفر إصدار جديد من التطبيق. يرجى التحديث عبر المتصفح للمتابعة.',
     updateBtn: 'التحديث عبر المتصفح',
-    defaultReleaseNotes: 'تحديثات النظام وتحسينات الأداء.'
+    defaultReleaseNotes: 'تحديثات النظام وتحسينات الأداء.',
+    cancelBtn: 'إلغاء',
+    okBtn: 'موافق'
   },
   cn: {
     home: '首页', transaksi: '交易', calculator: '计算器', settings: '设置',
@@ -167,7 +175,9 @@ const TRANSLATIONS = {
     updateTitle: '强制更新',
     updateDesc: 'GitHub 上已发布新版本，请通过浏览器更新后继续使用。',
     updateBtn: '通过浏览器更新',
-    defaultReleaseNotes: '系统更新与性能优化。'
+    defaultReleaseNotes: '系统更新与性能优化。',
+    cancelBtn: '取消',
+    okBtn: '确定'
   }
 };
 
@@ -352,6 +362,8 @@ export default function App() {
     LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
       const targetRoute = action?.notification?.extra?.route;
       if (targetRoute === 'debtmanager') {
+        setShowDebtManager(true);
+        localStorage.setItem('wgen_show_debt_manager', 'true');
         setActiveTab('transaksi');
         setTransactionSubTab('debtmanager');
       }
@@ -381,7 +393,7 @@ export default function App() {
 
   // --- STATE BIOMETRIK LOCKSCREEN ---
   const [isBiometricLocked, setIsBiometricLocked] = useState(() => {
-    if (isIsolatedMode) return false;
+    if (isIsolatedMode || !Capacitor.isNativePlatform()) return false;
     return localStorage.getItem('wgen_use_biometric') === 'true';
   });
 
@@ -419,6 +431,10 @@ export default function App() {
   const t = TRANSLATIONS[language] || TRANSLATIONS.id;
   const systemT = TRANSLATIONS[getDeviceSystemLanguage()] || TRANSLATIONS.id;
 
+  const availableSubTabs = showDebtManager
+    ? ['none', 'budgeting', 'report', 'savings', 'debtmanager']
+    : ['none', 'budgeting', 'report', 'savings'];
+
   const handleUnlockBiometric = async () => {
     if (isPromptingBio.current) return;
     isPromptingBio.current = true;
@@ -432,9 +448,9 @@ export default function App() {
     }
   };
 
-  // Biometric Startup & Background Resume Listener
+  // Biometric Startup & Background Resume Listener (Khusus Native Platform)
   useEffect(() => {
-    if (isIsolatedMode) return;
+    if (isIsolatedMode || !Capacitor.isNativePlatform()) return;
 
     let isMounted = true;
     let appStateListener;
@@ -545,6 +561,13 @@ export default function App() {
     }
   }, [isIsolatedMode, isInitializing, isLocked, activeTab]);
 
+  // Reset sub-tab jika DebtManager dinonaktifkan saat sedang terbuka
+  useEffect(() => {
+    if (!showDebtManager && transactionSubTab === 'debtmanager') {
+      setTransactionSubTab('none');
+    }
+  }, [showDebtManager, transactionSubTab]);
+
   // Sinkronisasi Dark Mode & Tema ke <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -559,7 +582,47 @@ export default function App() {
       mainCurrency
     });
   }, [isDarkMode, twoToneTheme, mainCurrency]);
-  
+
+  // Sinkronisasi ulang tema & dark mode saat Sub-App Kalkulator dibuka / kembali fokus
+  useEffect(() => {
+    if (!isWidgetCalcMode) return;
+
+    const reloadThemeFromStorage = async () => {
+      try {
+        const { Preferences } = await import('@capacitor/preferences');
+        const { value: darkPref } = await Preferences.get({ key: 'wgen_widget_dark_mode' });
+        const { value: themePref } = await Preferences.get({ key: 'wgen_widget_theme' });
+
+        if (darkPref !== null) {
+          setIsDarkMode(darkPref === 'true');
+        } else {
+          const savedDark = localStorage.getItem('wgen_dark_mode');
+          if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
+        }
+
+        if (themePref) {
+          setTwoToneTheme(themePref);
+        } else {
+          const savedTheme = localStorage.getItem('wgen_theme');
+          if (savedTheme) setTwoToneTheme(savedTheme);
+        }
+      } catch {
+        const savedDark = localStorage.getItem('wgen_dark_mode');
+        const savedTheme = localStorage.getItem('wgen_theme');
+        if (savedDark !== null) setIsDarkMode(JSON.parse(savedDark));
+        if (savedTheme) setTwoToneTheme(savedTheme);
+      }
+    };
+
+    reloadThemeFromStorage();
+    window.addEventListener('focus', reloadThemeFromStorage);
+    document.addEventListener('visibilitychange', reloadThemeFromStorage);
+    return () => {
+      window.removeEventListener('focus', reloadThemeFromStorage);
+      document.removeEventListener('visibilitychange', reloadThemeFromStorage);
+    };
+  }, [isWidgetCalcMode]);
+
   // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
   // =========================================================================
@@ -567,17 +630,15 @@ export default function App() {
     return (
       <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
         <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-6 relative transition-colors duration-300 overflow-x-hidden select-none">
-          {/* Header Ringkas Sub-App */}
           <div className="px-3 pt-3 pb-1 max-w-2xl mx-auto w-full flex justify-between items-center z-10">
             <div className="flex items-center gap-2">
               <img src={logoWGen} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
             </div>
-            <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`}>
               WGEN Sub-App
             </span>
           </div>
 
-          {/* Konten Utama Rate & Gold Calculator */}
           <main className="flex-1 px-3 py-2 max-w-2xl mx-auto w-full flex flex-col">
             <Suspense
               fallback={
@@ -644,7 +705,6 @@ export default function App() {
     }
   };
 
-  // Geser HANYA aktif jika disentuh langsung pada alat bantu bilah Dock bawah
   const handleDockTouchStart = (e) => {
     dockTouchStartX.current = e.touches[0].clientX;
     dockTouchStartY.current = e.touches[0].clientY;
@@ -663,7 +723,6 @@ export default function App() {
     }
   };
 
-  // Geser khusus pada Sub-Menu Transaksi
   const handleSubTouchStart = (e) => {
     subTouchStartX.current = e.touches[0].clientX;
     subTouchStartY.current = e.touches[0].clientY;
@@ -674,11 +733,11 @@ export default function App() {
     const diffY = subTouchStartY.current - e.changedTouches[0].clientY;
 
     if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 45) {
-      const currentIndex = SUB_TABS.indexOf(transactionSubTab);
-      if (diffX > 0 && currentIndex < SUB_TABS.length - 1) {
-        setTransactionSubTab(SUB_TABS[currentIndex + 1]);
+      const currentIndex = availableSubTabs.indexOf(transactionSubTab);
+      if (diffX > 0 && currentIndex < availableSubTabs.length - 1) {
+        setTransactionSubTab(availableSubTabs[currentIndex + 1]);
       } else if (diffX < 0 && currentIndex > 0) {
-        setTransactionSubTab(SUB_TABS[currentIndex - 1]);
+        setTransactionSubTab(availableSubTabs[currentIndex - 1]);
       }
     }
   };
@@ -727,6 +786,13 @@ export default function App() {
   }
 
   const currentMainIndex = MAIN_TABS.indexOf(activeTab);
+
+  const subMenuItems = [
+    { key: 'budgeting', label: t.subBudget, Icon: PieChart },
+    { key: 'report', label: t.subReport, Icon: BarChart3 },
+    { key: 'savings', label: t.subSavings, Icon: Vault },
+    ...(showDebtManager ? [{ key: 'debtmanager', label: t.subDebt, Icon: CreditCard }] : [])
+  ];
 
   return (
     <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
@@ -829,14 +895,14 @@ export default function App() {
                       onClick={() => handleDialogClose(false)}
                       className="flex-1 py-3 rounded-2xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs cursor-pointer"
                     >
-                      Batal
+                      {t.cancelBtn}
                     </motion.button>
                     <motion.button
                       whileTap={{ scale: 0.95 }}
                       onClick={() => handleDialogClose(true)}
                       className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-bold text-xs shadow-lg cursor-pointer"
                     >
-                      Oke
+                      {t.okBtn}
                     </motion.button>
                   </div>
                 ) : (
@@ -845,7 +911,7 @@ export default function App() {
                     onClick={() => handleDialogClose(true)}
                     className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
                   >
-                    Oke
+                    {t.okBtn}
                   </motion.button>
                 )}
               </motion.div>
@@ -853,25 +919,53 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {!isLocked && showQuickAddModal && (
-          <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex flex-col justify-end touch-none overscroll-none">
-            <div className="w-full max-w-md mx-auto bg-white dark:bg-gray-900 rounded-t-l flex flex-col overflow-hidden shadow-2xl h-[calc(100vh)] mt-auto touch-auto">
-              <div className="sticky top-0 bg-white dark:bg-gray-900 p-3 px-4 flex justify-between items-center z-10 shrink-0" />
-              <div className="p-4 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
-                <TransactionForm
-                  onSuccess={() => {
-                    setShowQuickAddModal(false);
-                    setRefreshTrigger((prev) => prev + 1);
-                    window.dispatchEvent(new Event('transaction-added'));
-                  }}
-                  mainCurrency={mainCurrency}
-                  language={language}
-                  twoToneTheme={twoToneTheme}
-                />
-              </div>
-            </div>
-          </div>
-        )}
+        {/* MODAL QUICK ADD TRANSAKSI */}
+        <AnimatePresence>
+          {!isLocked && showQuickAddModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex flex-col justify-end touch-none overscroll-none"
+            >
+              <motion.div
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%' }}
+                transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+                className="w-full max-w-md mx-auto bg-white dark:bg-gray-900 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl h-[92dvh] sm:h-[88dvh] mt-auto touch-auto border-t border-gray-200 dark:border-gray-800"
+              >
+                <div className="sticky top-0 bg-white dark:bg-gray-900 px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center z-10 shrink-0">
+                  <span className="text-xs font-extrabold tracking-wide text-gray-800 dark:text-gray-100">
+                    {t.addTitle}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAddModal(false)}
+                    aria-label="Tutup Form"
+                    className="p-1.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-4 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
+                  <TransactionForm
+                    onSuccess={() => {
+                      setShowQuickAddModal(false);
+                      setRefreshTrigger((prev) => prev + 1);
+                      window.dispatchEvent(new Event('transaction-added'));
+                    }}
+                    onCancel={() => setShowQuickAddModal(false)}
+                    mainCurrency={mainCurrency}
+                    language={language}
+                    twoToneTheme={twoToneTheme}
+                  />
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Header */}
         <div className="px-3 sm:px-4 pt-3 sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
@@ -953,6 +1047,10 @@ export default function App() {
                       key={refreshTrigger}
                       onNavigateTab={(targetTab) => {
                         if (['budgeting', 'report', 'savings', 'debtmanager'].includes(targetTab)) {
+                          if (targetTab === 'debtmanager') {
+                            setShowDebtManager(true);
+                            localStorage.setItem('wgen_show_debt_manager', 'true');
+                          }
                           handleTabChange('transaksi', targetTab);
                         } else {
                           handleTabChange(targetTab);
@@ -975,12 +1073,7 @@ export default function App() {
                         onTouchEnd={handleSubTouchEnd}
                         className="flex items-center justify-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit max-w-full mx-auto transition-colors duration-300"
                       >
-                        {[
-                          { key: 'budgeting', label: t.subBudget, Icon: PieChart },
-                          { key: 'report', label: t.subReport, Icon: BarChart3 },
-                          { key: 'savings', label: t.subSavings, Icon: Vault },
-                          { key: 'debtmanager', label: t.subDebt, Icon: CreditCard }
-                        ].map(({ key, label, Icon }) => (
+                        {subMenuItems.map(({ key, label, Icon }) => (
                           <MacDockIcon
                             key={key}
                             mouseX={subMouseX}
@@ -1040,7 +1133,7 @@ export default function App() {
                               </SavingsPinGate>
                             )}
 
-                            {transactionSubTab === 'debtmanager' && (
+                            {transactionSubTab === 'debtmanager' && showDebtManager && (
                               <DebtManager
                                 language={language}
                                 mainCurrency={mainCurrency}
@@ -1131,7 +1224,7 @@ export default function App() {
                 icon={ReceiptText}
                 label={t.transaksi}
                 isActive={activeTab === 'transaksi'}
-                onClick={() => handleTabChange('transaksi')}
+                onClick={() => handleTabChange('transaksi', 'none')}
                 currentTheme={currentTheme}
               />
 
