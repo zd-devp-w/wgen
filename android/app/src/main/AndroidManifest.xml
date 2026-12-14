@@ -68,26 +68,15 @@
         </activity>
 
         <!-- SUB-APP KALKULATOR KURS & EMAS (FLOATING / PICTURE-IN-PICTURE) -->
-        <activity
-            android:name=".CalculatorSubActivity"
-            android:label="WGEN Calculator"
-            android:taskAffinity="com.zdwgen.app.calculator"
-            android:launchMode="singleTask"
-            android:supportsPictureInPicture="true"
-            android:resizeableActivity="true"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
-            android:theme="@style/Theme.AppCompat.NoActionBar"
-            android:exported="false" />
-
-        <activity
+        
+       <activity
             android:name=".CalculatorSubActivity"
             android:label="WGEN Calculator"
             android:taskAffinity="com.zdwgen.app.calculatorpopup"
             android:launchMode="singleTask"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
-            android:theme="@style/AppTheme.NoActionBar"
+            android:theme="@style/Theme.AppCompat.NoActionBar"
             android:exported="false" />
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
