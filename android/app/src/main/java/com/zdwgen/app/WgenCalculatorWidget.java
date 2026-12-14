@@ -42,7 +42,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         double rate = getSavedRate(context);
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("id", "ID"));
         nf.setMaximumFractionDigits(2);
-        views.setTextViewText(R.id.tv_widget_rate, "1 JPY ≈ Rp " + nf.format(rate));
+        views.setTextViewText(R.id.tv_widget_rate, "Rp " + nf.format(rate));
 
         // Arahkan langsung ke Sub-App Kalkulator React (?mode=widget_calc)
         Intent intent = new Intent(context, CalculatorSubActivity.class);
