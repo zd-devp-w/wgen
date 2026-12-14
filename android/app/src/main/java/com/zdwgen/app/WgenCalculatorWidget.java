@@ -7,21 +7,28 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.widget.RemoteViews;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
     public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
-    private static final String[] CURRENCY_LIST = {"JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"};
+    private static final List<String> DEFAULT_CURRENCIES = Arrays.asList(
+        "JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"
+    );
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -36,85 +43,112 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         super.onReceive(context, intent);
         if (ACTION_CYCLE_CURRENCY.equals(intent.getAction())) {
             SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+            List<String> currList = getActiveCurrencies(prefs);
+
             int idx = prefs.getInt("wgen_widget_curr_idx", 0);
-            idx = (idx + 1) % CURRENCY_LIST.length;
+            idx = (idx + 1) % currList.size();
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
 
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
-            for (int id : ids) {
-                renderWidget(context, manager, id);
-            }
+            // Render instan pakai cache kurs live terakhir, lalu update API di background
+            updateAllWidgets(context);
             fetchLiveRateInBackground(context);
         }
+    }
+
+    public static void updateAllWidgets(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
+        for (int id : ids) {
+            renderWidget(context, manager, id);
+        }
+    }
+
+    // Ambil daftar mata uang dinamis dari CapacitorStorage (kalau user kustomisasi di app)
+    private static List<String> getActiveCurrencies(SharedPreferences prefs) {
+        String rawList = prefs.getString("wgen_widget_currencies", null);
+        if (rawList != null && !rawList.isEmpty()) {
+            try {
+                JSONArray arr = new JSONArray(rawList);
+                List<String> dynamicList = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    String code = arr.optString(i, "").trim().toUpperCase(Locale.ROOT);
+                    if (!code.isEmpty()) dynamicList.add(code);
+                }
+                if (!dynamicList.isEmpty()) return dynamicList;
+            } catch (Exception ignored) {}
+        }
+        return DEFAULT_CURRENCIES;
     }
 
     public static void renderWidget(Context context, AppWidgetManager manager, int widgetId) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
         SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
 
-        // 1. Baca Display Mode (Dark / Light) & Two-Tone Theme dari Settings
-        boolean isDark = !"false".equals(prefs.getString("wgen_widget_dark_mode", "true"));
+        // --- Styling Tema & Dark Mode ---
+        boolean isDark = !"false".equalsIgnoreCase(prefs.getString("wgen_widget_dark_mode", "true"));
         String theme = prefs.getString("wgen_widget_theme", "emerald");
 
-        // Tentukan warna aksen berdasarkan 5 pilihan Two-Tone di Settings
-        int primaryColor;
-        int secondaryColor;
-        int pillBgColor;
-       switch (theme) {
-            case "blue": // Ocean Blue
+        int primaryColor, secondaryColor, pillBgColor;
+        switch (theme) {
+            case "blue":
                 primaryColor = Color.parseColor(isDark ? "#38BDF8" : "#0284C7");
                 secondaryColor = Color.parseColor(isDark ? "#818CF8" : "#4F46E5");
                 pillBgColor = Color.parseColor(isDark ? "#172554" : "#E0F2FE");
                 break;
-            case "violet": // Royal Violet
+            case "violet":
                 primaryColor = Color.parseColor(isDark ? "#A78BFA" : "#7C3AED");
                 secondaryColor = Color.parseColor(isDark ? "#E879F9" : "#C026D3");
                 pillBgColor = Color.parseColor(isDark ? "#2E1065" : "#F3E8FF");
                 break;
-            case "amber": // Sunset Amber
+            case "amber":
                 primaryColor = Color.parseColor(isDark ? "#FBBF24" : "#D97706");
                 secondaryColor = Color.parseColor(isDark ? "#FB923C" : "#EA580C");
                 pillBgColor = Color.parseColor(isDark ? "#451A03" : "#FEF3C7");
                 break;
-            case "pinkpeach": // Pink Peach (cocok dengan ID di Settings.jsx)
+            case "pinkpeach":
             case "rose":
                 primaryColor = Color.parseColor(isDark ? "#F472B6" : "#DB2777");
                 secondaryColor = Color.parseColor(isDark ? "#FB7185" : "#E11D48");
                 pillBgColor = Color.parseColor(isDark ? "#500724" : "#FCE7F3");
                 break;
-            case "tosca": // Modern Tosca
+            case "tosca":
                 primaryColor = Color.parseColor(isDark ? "#2DD4BF" : "#0D9488");
                 secondaryColor = Color.parseColor(isDark ? "#22D3EE" : "#0891B2");
                 pillBgColor = Color.parseColor(isDark ? "#134E4A" : "#CCFBF1");
                 break;
             case "emerald":
-            default: // Emerald (Default)
+            default:
                 primaryColor = Color.parseColor(isDark ? "#34D399" : "#059669");
                 secondaryColor = Color.parseColor(isDark ? "#2DD4BF" : "#0D9488");
                 pillBgColor = Color.parseColor(isDark ? "#064E3B" : "#D1FAE5");
                 break;
         }
 
-        // Terapkan warna background card (Dark: gray-950 #030712 | Light: white #FFFFFF)
         int cardBgColor = Color.parseColor(isDark ? "#030712" : "#FFFFFF");
         int rateTextColor = Color.parseColor(isDark ? "#F9FAFB" : "#111827");
         int subTextColor = Color.parseColor(isDark ? "#9CA3AF" : "#6B7280");
 
-        views.setInt(R.id.widget_root, "setBackgroundColor", cardBgColor);
-        views.setInt(R.id.btn_widget_cycle_pair, "setBackgroundColor", pillBgColor);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(cardBgColor));
+            views.setColorStateList(R.id.btn_widget_cycle_pair, "setBackgroundTintList", ColorStateList.valueOf(pillBgColor));
+        } else {
+            views.setInt(R.id.widget_root, "setBackgroundColor", cardBgColor);
+            views.setInt(R.id.btn_widget_cycle_pair, "setBackgroundColor", pillBgColor);
+        }
+
         views.setTextColor(R.id.tv_widget_pair, primaryColor);
         views.setTextColor(R.id.tv_widget_swap_icon, secondaryColor);
         views.setTextColor(R.id.tv_widget_rate, rateTextColor);
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
-        // 2. Tentukan mata uang aktif
+        // --- Mata uang aktif & Kurs Live ---
+        List<String> currList = getActiveCurrencies(prefs);
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
-        if (idx < 0 || idx >= CURRENCY_LIST.length) idx = 0;
-        String activeCurr = CURRENCY_LIST[idx];
+        if (idx < 0 || idx >= currList.size()) idx = 0;
+        String activeCurr = currList.get(idx);
 
-        double rate = getSavedRateFor(prefs, activeCurr);
+        double rate = getLiveCachedRate(prefs, activeCurr);
         NumberFormat nf = NumberFormat.getNumberInstance(new Locale("id", "ID"));
 
         if ("XAU".equals(activeCurr)) {
@@ -124,12 +158,12 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         } else {
             views.setTextViewText(R.id.tv_widget_pair, activeCurr + " → IDR");
             views.setTextViewText(R.id.tv_widget_sub, "1 " + activeCurr);
-            nf.setMaximumFractionDigits(rate < 1000 ? 2 : 0);
+            nf.setMaximumFractionDigits(rate > 0 && rate < 1000 ? 2 : 0);
         }
 
-        views.setTextViewText(R.id.tv_widget_rate, "Rp " + nf.format(rate));
+        views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "Memuat...");
 
-        // 3. Klik area utama -> Buka Sub-App Kalkulator
+        // --- PendingIntents ---
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -137,7 +171,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_root, openPending);
 
-        // 4. Klik pill atas -> Ganti mata uang
         Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
         PendingIntent cyclePending = PendingIntent.getBroadcast(
@@ -148,22 +181,27 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         manager.updateAppWidget(widgetId, views);
     }
 
-    private static double getSavedRateFor(SharedPreferences prefs, String curr) {
-        String valStr = prefs.getString("wgen_rate_" + curr, null);
-        if (valStr != null) {
-            try { return Double.parseDouble(valStr); } catch (Exception ignored) {}
+    private static double getLiveCachedRate(SharedPreferences prefs, String curr) {
+        // 1. Prioritas: baca dari JSON cache live terbaru (wgen_live_rates_json)
+        String jsonStr = prefs.getString("wgen_live_rates_json", null);
+        if (jsonStr != null) {
+            try {
+                JSONObject obj = new JSONObject(jsonStr);
+                if (obj.has(curr)) {
+                    double val = obj.getDouble(curr);
+                    if (val > 0) return val;
+                }
+            } catch (Exception ignored) {}
         }
-        switch (curr) {
-            case "JPY": return 114.08;
-            case "USD": return 16250.0;
-            case "XAU": return 2406917.0;
-            case "SGD": return 12100.0;
-            case "SAR": return 4330.0;
-            case "EUR": return 17600.0;
-            case "MYR": return 3650.0;
-            case "KRW": return 11.8;
-            default: return 100.0;
+
+        // 2. Fallback: cek format key lama (wgen_rate_XXX)
+        String legacyStr = prefs.getString("wgen_rate_" + curr, null);
+        if (legacyStr != null) {
+            try { return Double.parseDouble(legacyStr); } catch (Exception ignored) {}
         }
+
+        // 3. Kembalikan 0 jika belum pernah fetch sama sekali (tampil "Memuat..." lalu terisi otomatis)
+        return 0.0;
     }
 
     public static void fetchLiveRateInBackground(Context context) {
@@ -186,33 +224,34 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                     JSONObject rates = json.getJSONObject("rates");
                     double idr = rates.getDouble("IDR");
 
-                    SharedPreferences.Editor editor = context
-                        .getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
-                        .edit();
+                    SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+                    List<String> currList = getActiveCurrencies(prefs);
 
-                    editor.putString("wgen_rate_USD", String.valueOf(idr));
-                    for (String code : CURRENCY_LIST) {
+                    JSONObject cachedRates = new JSONObject();
+                    cachedRates.put("USD", idr);
+
+                    // Hitung & simpan semua mata uang yang ada di API (bukan cuma 8 hardcoded)
+                    for (String code : currList) {
                         if ("USD".equals(code)) continue;
                         if ("XAU".equals(code) && rates.has("XAU")) {
                             double xau = rates.getDouble("XAU");
                             if (xau > 0) {
                                 double goldGramIdr = ((1.0 / xau) / 31.1034768) * idr * 1.12;
-                                editor.putString("wgen_rate_XAU", String.valueOf(goldGramIdr));
+                                cachedRates.put("XAU", goldGramIdr);
                             }
                         } else if (rates.has(code)) {
                             double r = rates.getDouble(code);
                             if (r > 0) {
-                                editor.putString("wgen_rate_" + code, String.valueOf(idr / r));
+                                cachedRates.put(code, idr / r);
                             }
                         }
                     }
-                    editor.apply();
 
-                    AppWidgetManager manager = AppWidgetManager.getInstance(context);
-                    int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
-                    for (int id : ids) {
-                        renderWidget(context, manager, id);
-                    }
+                    prefs.edit()
+                        .putString("wgen_live_rates_json", cachedRates.toString())
+                        .apply();
+
+                    updateAllWidgets(context);
                 }
             } catch (Exception ignored) {}
         }).start();
