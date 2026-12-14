@@ -263,6 +263,10 @@ export function DockAddIcon({ mouseX, onClick, label }) {
 export default function App() {
   const hostname = window.location.hostname.toLowerCase();
   const pathname = window.location.pathname.toLowerCase();
+  const searchParams = new URLSearchParams(window.location.search);
+
+  // Deteksi mode Sub-App Kalkulator dari Android Widget (?mode=widget_calc)
+  const isWidgetCalcMode = searchParams.get('mode') === 'widget_calc';
 
   // Deteksi mode local development (npm run dev)
   const isLocalDev =
@@ -280,8 +284,10 @@ export default function App() {
   const isPublicApplyRoute =
     isFormOnlySite ||
     pathname.startsWith('/apply') ||
-    Boolean(new URLSearchParams(window.location.search).get('token')) ||
-    Boolean(new URLSearchParams(window.location.search).get('ticket'));
+    Boolean(searchParams.get('token')) ||
+    Boolean(searchParams.get('ticket'));
+
+  const isIsolatedMode = isPublicApplyRoute || isWidgetCalcMode;
 
   const mainMouseX = useMotionValue(Infinity);
   const subMouseX = useMotionValue(Infinity);
@@ -330,7 +336,7 @@ export default function App() {
 
   // --- ANDROID LOCAL NOTIFICATIONS & GITHUB FORCED UPDATE CHECKER ---
   useEffect(() => {
-    if (isPublicApplyRoute || !Capacitor.isNativePlatform()) return;
+    if (isIsolatedMode || !Capacitor.isNativePlatform()) return;
 
     initAndroidNotifications();
 
@@ -357,7 +363,7 @@ export default function App() {
         notifListener.remove();
       }
     };
-  }, [isPublicApplyRoute]);
+  }, [isIsolatedMode]);
 
   const handleDialogClose = (result) => {
     if (customDialog?.resolve) {
@@ -374,7 +380,7 @@ export default function App() {
 
   // --- STATE BIOMETRIK LOCKSCREEN ---
   const [isBiometricLocked, setIsBiometricLocked] = useState(() => {
-    if (isPublicApplyRoute) return false;
+    if (isIsolatedMode) return false;
     return localStorage.getItem('wgen_use_biometric') === 'true';
   });
 
@@ -387,7 +393,7 @@ export default function App() {
     return savedMode !== null ? JSON.parse(savedMode) : true;
   });
 
-  const [isInitializing, setIsInitializing] = useState(!isPublicApplyRoute);
+  const [isInitializing, setIsInitializing] = useState(!isIsolatedMode);
   const [isResetMode, setIsResetMode] = useState(false);
 
   const [userName, setUserName] = useState(() => localStorage.getItem('wgen_username') || '');
@@ -427,7 +433,7 @@ export default function App() {
 
   // Biometric Startup & Background Resume Listener
   useEffect(() => {
-    if (isPublicApplyRoute) return;
+    if (isIsolatedMode) return;
 
     let isMounted = true;
     let appStateListener;
@@ -490,11 +496,11 @@ export default function App() {
         appStateListener.remove();
       }
     };
-  }, [isPublicApplyRoute]);
+  }, [isIsolatedMode]);
 
   // Firebase Auth & Splash Timer
   useEffect(() => {
-    if (isPublicApplyRoute) return;
+    if (isIsolatedMode) return;
 
     let isMounted = true;
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
@@ -518,25 +524,25 @@ export default function App() {
       clearTimeout(timer);
       unsubscribeAuth();
     };
-  }, [isPublicApplyRoute]);
+  }, [isIsolatedMode]);
 
   // Auto-open Quick Add Modal setelah login siap
   useEffect(() => {
-    if (!isPublicApplyRoute && !isInitializing && session && currentUserName.trim() && !hasAutoOpened.current) {
+    if (!isIsolatedMode && !isInitializing && session && currentUserName.trim() && !hasAutoOpened.current) {
       setShowQuickAddModal(true);
       hasAutoOpened.current = true;
     }
-  }, [isPublicApplyRoute, isInitializing, session, currentUserName]);
+  }, [isIsolatedMode, isInitializing, session, currentUserName]);
 
   // Redirect ke Settings jika akun belum login / username kosong
   useEffect(() => {
-    if (!isPublicApplyRoute && !isInitializing && isLocked && activeTab !== 'settings') {
+    if (!isIsolatedMode && !isInitializing && isLocked && activeTab !== 'settings') {
       const autoRedirect = setTimeout(() => {
         setActiveTab('settings');
       }, 350);
       return () => clearTimeout(autoRedirect);
     }
-  }, [isPublicApplyRoute, isInitializing, isLocked, activeTab]);
+  }, [isIsolatedMode, isInitializing, isLocked, activeTab]);
 
   // Sinkronisasi Dark Mode & Tema ke <html>
   useEffect(() => {
@@ -546,7 +552,44 @@ export default function App() {
     root.classList.add(`theme-${twoToneTheme}`);
     localStorage.setItem('wgen_dark_mode', JSON.stringify(isDarkMode));
   }, [isDarkMode, twoToneTheme]);
-  
+
+  // =========================================================================
+  // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
+  // =========================================================================
+  if (isWidgetCalcMode) {
+    return (
+      <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
+        <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-6 relative transition-colors duration-300 overflow-x-hidden select-none">
+          {/* Header Ringkas Sub-App */}
+          <div className="px-3 pt-3 pb-1 max-w-2xl mx-auto w-full flex justify-between items-center z-10">
+            <div className="flex items-center gap-2">
+              <img src={logoWGen} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
+            </div>
+            <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              WGEN Sub-App
+            </span>
+          </div>
+
+          {/* Konten Utama Rate & Gold Calculator */}
+          <main className="flex-1 px-3 py-2 max-w-2xl mx-auto w-full flex flex-col">
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center p-12">
+                  <div className={`animate-spin rounded-full h-8 w-8 border-b-2 ${currentTheme.icon}`} />
+                </div>
+              }
+            >
+              <CurrencyCalculator
+                twoToneTheme={twoToneTheme}
+                language={language}
+                isDarkMode={isDarkMode}
+              />
+            </Suspense>
+          </main>
+        </div>
+      </WgenNumpadProvider>
+    );
+  }
 
   // Render halaman formulir pengajuan pinjaman publik (tanpa login)
   if (isPublicApplyRoute) {
@@ -682,446 +725,445 @@ export default function App() {
     <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
       <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
         <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-      {/* GLOBAL MANDATORY UPDATE MODAL */}
-      <AnimatePresence>
-        {forcedUpdateInfo && (
-          <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 15 }}
-              transition={macSpring}
-              className="w-full max-w-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-2xl text-center flex flex-col items-center gap-4"
-            >
-              <div className={`p-3.5 rounded-2xl bg-emerald-500/10 ${currentTheme.icon}`}>
-                <Download className="w-8 h-8" />
-              </div>
 
-              <div className="space-y-1.5 w-full">
-                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                  v{CURRENT_APP_VERSION} → v{forcedUpdateInfo.latestVersion}
-                </span>
-                <h3 className="text-sm font-black tracking-wide text-gray-900 dark:text-white pt-1">
-                  {systemT.updateTitle}
-                </h3>
-                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
-                  {systemT.updateDesc}
-                </p>
-                <div className="mt-2 p-2.5 rounded-2xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60 text-[11px] text-gray-700 dark:text-gray-300 text-left max-h-24 overflow-y-auto">
-                  {!forcedUpdateInfo.releaseNotes ||
-                  forcedUpdateInfo.releaseNotes.includes('Pembaruan sistem dan perbaikan bug')
-                    ? systemT.defaultReleaseNotes
-                    : forcedUpdateInfo.releaseNotes}
-                </div>
-              </div>
-
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={openExternalChrome}
-                className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
+        {/* GLOBAL MANDATORY UPDATE MODAL */}
+        <AnimatePresence>
+          {forcedUpdateInfo && (
+            <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9, y: 15 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 15 }}
+                transition={macSpring}
+                className="w-full max-w-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-2xl text-center flex flex-col items-center gap-4"
               >
-                {systemT.updateBtn}
-              </motion.button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+                <div className={`p-3.5 rounded-2xl bg-emerald-500/10 ${currentTheme.icon}`}>
+                  <Download className="w-8 h-8" />
+                </div>
 
-      {/* GLOBAL CUSTOM MODAL (ALERT & CONFIRM) */}
-      <AnimatePresence>
-        {customDialog && (
-          <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-5">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 15 }}
-              transition={macSpring}
-              className="w-full max-w-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-2xl text-center flex flex-col items-center gap-4"
-            >
-              <div
-                className={`p-3.5 rounded-2xl ${
-                  customDialog.type === 'confirm' ||
+                <div className="space-y-1.5 w-full">
+                  <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    v{CURRENT_APP_VERSION} → v{forcedUpdateInfo.latestVersion}
+                  </span>
+                  <h3 className="text-sm font-black tracking-wide text-gray-900 dark:text-white pt-1">
+                    {systemT.updateTitle}
+                  </h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
+                    {systemT.updateDesc}
+                  </p>
+                  <div className="mt-2 p-2.5 rounded-2xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60 text-[11px] text-gray-700 dark:text-gray-300 text-left max-h-24 overflow-y-auto">
+                    {!forcedUpdateInfo.releaseNotes ||
+                    forcedUpdateInfo.releaseNotes.includes('Pembaruan sistem dan perbaikan bug')
+                      ? systemT.defaultReleaseNotes
+                      : forcedUpdateInfo.releaseNotes}
+                  </div>
+                </div>
+
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  onClick={openExternalChrome}
+                  className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
+                >
+                  {systemT.updateBtn}
+                </motion.button>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* GLOBAL CUSTOM MODAL (ALERT & CONFIRM) */}
+        <AnimatePresence>
+          {customDialog && (
+            <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-5">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9, y: 15 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 15 }}
+                transition={macSpring}
+                className="w-full max-w-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-2xl text-center flex flex-col items-center gap-4"
+              >
+                <div
+                  className={`p-3.5 rounded-2xl ${
+                    customDialog.type === 'confirm' ||
+                    customDialog.message.toLowerCase().includes('failed') ||
+                    customDialog.message.toLowerCase().includes('gagal') ||
+                    customDialog.message.toLowerCase().includes('error') ||
+                    customDialog.message.toLowerCase().includes('delete') ||
+                    customDialog.message.toLowerCase().includes('hapus')
+                      ? 'bg-rose-500/10 text-rose-500'
+                      : `bg-emerald-500/10 ${currentTheme.icon}`
+                  }`}
+                >
+                  {customDialog.type === 'confirm' ||
                   customDialog.message.toLowerCase().includes('failed') ||
                   customDialog.message.toLowerCase().includes('gagal') ||
                   customDialog.message.toLowerCase().includes('error') ||
                   customDialog.message.toLowerCase().includes('delete') ||
-                  customDialog.message.toLowerCase().includes('hapus')
-                    ? 'bg-rose-500/10 text-rose-500'
-                    : `bg-emerald-500/10 ${currentTheme.icon}`
-                }`}
-              >
-                {customDialog.type === 'confirm' ||
-                customDialog.message.toLowerCase().includes('failed') ||
-                customDialog.message.toLowerCase().includes('gagal') ||
-                customDialog.message.toLowerCase().includes('error') ||
-                customDialog.message.toLowerCase().includes('delete') ||
-                customDialog.message.toLowerCase().includes('hapus') ? (
-                  <AlertCircle className="w-8 h-8" />
-                ) : (
-                  <CheckCircle2 className="w-8 h-8" />
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <h3 className="text-sm font-black tracking-wide text-gray-900 dark:text-white">
-                  WGen Note
-                </h3>
-                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
-                  {customDialog.message}
-                </p>
-              </div>
-
-              {customDialog.type === 'confirm' ? (
-                <div className="flex gap-2.5 w-full mt-1">
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => handleDialogClose(false)}
-                    className="flex-1 py-3 rounded-2xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs cursor-pointer"
-                  >
-                    Batal
-                  </motion.button>
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => handleDialogClose(true)}
-                    className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-bold text-xs shadow-lg cursor-pointer"
-                  >
-                    Oke
-                  </motion.button>
+                  customDialog.message.toLowerCase().includes('hapus') ? (
+                    <AlertCircle className="w-8 h-8" />
+                  ) : (
+                    <CheckCircle2 className="w-8 h-8" />
+                  )}
                 </div>
-              ) : (
-                <motion.button
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => handleDialogClose(true)}
-                  className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
-                >
-                  Oke
-                </motion.button>
-              )}
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
-      {!isLocked && showQuickAddModal && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex flex-col justify-end touch-none overscroll-none">
-          <div className="w-full max-w-md mx-auto bg-white dark:bg-gray-900 rounded-t-l flex flex-col overflow-hidden shadow-2xl h-[calc(100vh)] mt-auto touch-auto">
-            <div className="sticky top-0 bg-white dark:bg-gray-900 p-3 px-4 flex justify-between items-center z-10 shrink-0" />
-            <div className="p-4 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
-              <TransactionForm
-                onSuccess={() => {
-                  setShowQuickAddModal(false);
-                  setRefreshTrigger((prev) => prev + 1);
-                  window.dispatchEvent(new Event('transaction-added'));
-                }}
-                mainCurrency={mainCurrency}
-                language={language}
-                twoToneTheme={twoToneTheme}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="px-3 sm:px-4 pt-3 sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
-        <motion.div
-          whileHover={{ y: -3, scale: 1.05 }}
-          transition={macSpring}
-          onClick={() => handleTabChange('home')}
-          className="flex items-center gap-2.5 cursor-pointer"
-        >
-          <img src={logoWGen} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
-        </motion.div>
-        {isLocked && (
-          <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">
-            {!session ? t.pleaseLogin : 'Atur Username'}
-          </span>
-        )}
-      </div>
-
-      {/* Main Content (Tanpa gesture swipe agar tidak sembarang bergeser) */}
-      <main className="flex-1 px-3 sm:px-4 py-2 sm:py-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-4 sm:gap-6 relative">
-        <Suspense
-          fallback={
-            <div className="flex-1 flex items-center justify-center p-12">
-              <div className={`animate-spin rounded-full h-8 w-8 border-b-2 ${currentTheme.icon}`} />
-            </div>
-          }
-        >
-          {isLocked && activeTab !== 'settings' ? (
-            <AnimatePresence>
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="flex-1 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl my-auto gap-4"
-              >
-                <motion.div
-                  animate={{ y: [0, -6, 0] }}
-                  transition={{ repeat: Infinity, duration: 2.5, ease: 'easeInOut' }}
-                  className="relative flex items-center justify-center"
-                >
-                  <div className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl scale-125" />
-                  <img src={logoW} alt="Welcome Logo W" className="w-24 h-24 sm:w-28 sm:h-28 object-contain relative z-10 drop-shadow-lg" />
-                </motion.div>
-
-                <div className="max-w-xs">
-                  <h2 className={`text-2xl font-black bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-                    {t.welcomeTitle}
-                  </h2>
-                  <p className="text-gray-500 dark:text-gray-400 mt-2 text-xs leading-relaxed font-medium">
-                    {t.welcomeDesc}
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-black tracking-wide text-gray-900 dark:text-white">
+                    WGen Note
+                  </h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed break-words">
+                    {customDialog.message}
                   </p>
                 </div>
 
-                <motion.button
-                  whileHover={{ y: -4, scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={macSpring}
-                  onClick={() => setActiveTab('settings')}
-                  className={`mt-2 px-6 py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg flex items-center gap-2 cursor-pointer`}
-                >
-                  <span>{t.goToSettings}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </motion.button>
-              </motion.div>
-            </AnimatePresence>
-          ) : (
-            <AnimatePresence mode="wait" custom={slideDirection}>
-              <motion.div
-                key={activeTab}
-                custom={slideDirection}
-                variants={pageVariants}
-                initial="enter"
-                animate="center"
-                exit="exit"
-                className="w-full flex-1 flex flex-col"
-              >
-                {activeTab === 'home' && (
-                  <Dashboard
-                    key={refreshTrigger}
-                    onNavigateTab={(targetTab) => {
-                      if (['budgeting', 'report', 'savings', 'debtmanager'].includes(targetTab)) {
-                        handleTabChange('transaksi', targetTab);
-                      } else {
-                        handleTabChange(targetTab);
-                      }
-                    }}
-                    userName={currentUserName}
-                    mainCurrency={mainCurrency}
-                    language={language}
-                    twoToneTheme={twoToneTheme}
-                  />
-                )}
-
-                {activeTab === 'transaksi' && (
-                  <div className="flex flex-col gap-3 sm:gap-4 max-w-xl md:max-w-2xl mx-auto w-full">
-                    {/* Sub-Menu Dock (Bisa diklik & digeser khusus pada sub-menu) */}
-                    <div
-                      onMouseMove={(e) => subMouseX.set(e.pageX)}
-                      onMouseLeave={() => subMouseX.set(Infinity)}
-                      onTouchStart={handleSubTouchStart}
-                      onTouchEnd={handleSubTouchEnd}
-                      className="flex items-center justify-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit max-w-full mx-auto transition-colors duration-300"
+                {customDialog.type === 'confirm' ? (
+                  <div className="flex gap-2.5 w-full mt-1">
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => handleDialogClose(false)}
+                      className="flex-1 py-3 rounded-2xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs cursor-pointer"
                     >
-                      {[
-                        { key: 'budgeting', label: t.subBudget, Icon: PieChart },
-                        { key: 'report', label: t.subReport, Icon: BarChart3 },
-                        { key: 'savings', label: t.subSavings, Icon: Vault },
-                        { key: 'debtmanager', label: t.subDebt, Icon: CreditCard }
-                      ].map(({ key, label, Icon }) => (
-                        <MacDockIcon
-                          key={key}
-                          mouseX={subMouseX}
-                          icon={Icon}
-                          label={label}
-                          isActive={transactionSubTab === key}
-                          onClick={() => setTransactionSubTab(transactionSubTab === key ? 'none' : key)}
-                          currentTheme={currentTheme}
-                          isSubMenu={true}
-                        />
-                      ))}
-                    </div>
-
-                    {/* Area Konten Sub-Menu (Gesture geser berlaku di sini untuk berpindah antar sub-menu) */}
-                    <div
-                      onTouchStart={handleSubTouchStart}
-                      onTouchEnd={handleSubTouchEnd}
-                      className="w-full flex flex-col"
+                      Batal
+                    </motion.button>
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => handleDialogClose(true)}
+                      className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-bold text-xs shadow-lg cursor-pointer"
                     >
-                      <AnimatePresence mode="wait">
-                        <motion.div
-                          key={transactionSubTab}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -10 }}
-                          transition={{ duration: 0.2 }}
-                        >
-                          {transactionSubTab === 'none' && (
-                            <TransactionList
-                              key={refreshTrigger}
-                              allowEdit={true}
-                              mainCurrency={mainCurrency}
-                              language={language}
-                              twoToneTheme={twoToneTheme}
-                            />
-                          )}
-
-                          {transactionSubTab === 'budgeting' && (
-                            <Budgeting
-                              mainCurrency={mainCurrency}
-                              language={language}
-                              twoToneTheme={twoToneTheme}
-                            />
-                          )}
-
-                          {transactionSubTab === 'report' && (
-                            <Report
-                              mainCurrency={mainCurrency}
-                              language={language}
-                              twoToneTheme={twoToneTheme}
-                            />
-                          )}
-
-                          {transactionSubTab === 'savings' && (
-                            <SavingsPinGate language={language} twoToneTheme={twoToneTheme}>
-                              <Savings mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-                            </SavingsPinGate>
-                          )}
-
-                          {transactionSubTab === 'debtmanager' && (
-                            <DebtManager
-                              language={language}
-                              mainCurrency={mainCurrency}
-                              currentUser={session}
-                            />
-                          )}
-                        </motion.div>
-                      </AnimatePresence>
-                    </div>
+                      Oke
+                    </motion.button>
                   </div>
-                )}
-
-                {activeTab === 'calculator' && (
-                  <CurrencyCalculator
-                    twoToneTheme={twoToneTheme}
-                    language={language}
-                    isDarkMode={isDarkMode}
-                  />
-                )}
-
-                {activeTab === 'settings' && (
-                  <Settings
-                    userName={currentUserName}
-                    setUserName={setUserName}
-                    devBrandName={devBrandName}
-                    setDevBrandName={setDevBrandName}
-                    isDarkMode={isDarkMode}
-                    setIsDarkMode={setIsDarkMode}
-                    mainCurrency={mainCurrency}
-                    setMainCurrency={setMainCurrency}
-                    twoToneTheme={twoToneTheme}
-                    setTwoToneTheme={setTwoToneTheme}
-                    language={language}
-                    setLanguage={handleLanguageChange}
-                    session={session}
-                    isResetMode={isResetMode}
-                    setIsResetMode={setIsResetMode}
-                    showDebtManager={showDebtManager}
-                    setShowDebtManager={setShowDebtManager}
-                  />
+                ) : (
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => handleDialogClose(true)}
+                    className={`w-full py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg cursor-pointer mt-1`}
+                  >
+                    Oke
+                  </motion.button>
                 )}
               </motion.div>
-            </AnimatePresence>
+            </div>
           )}
-        </Suspense>
-      </main>
+        </AnimatePresence>
 
-      {/* Footer */}
-      <div className="w-full flex flex-col justify-center items-center py-2 text-center gap-0.5">
-        <p className={`text-[10px] font-semibold ${currentTheme.icon} flex items-center justify-center gap-1`}>
-          © 2026 WGen Note<sup className="text-[5px] mt-0.5 -ml-0.5">ZD</sup> — <span className={`font-bold ${currentTheme.icon}`}>{devBrandName}</span>
-        </p>
-        <p className={`text-[8px] font-medium tracking-widest ${currentTheme.icon}`}>
-          {t.journalTag}
-        </p>
-      </div>
-
-      {/* Bottom Dock Navigation + Alat Bantu Geser / Stepper Khusus Main Menu */}
-      <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center justify-center w-full max-w-[96vw] px-2 z-50 pointer-events-none">
-        <nav
-          onMouseMove={(e) => mainMouseX.set(e.pageX)}
-          onMouseLeave={() => mainMouseX.set(Infinity)}
-          onTouchStart={handleDockTouchStart}
-          onTouchEnd={handleDockTouchEnd}
-          className="pointer-events-auto bg-white/80 dark:bg-gray-950/85 backdrop-blur-2xl border border-gray-200/80 dark:border-white/10 py-1.5 sm:py-2 px-2 sm:px-3 rounded-3xl shadow-[0_15px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)] transition-colors duration-300 max-w-full"
-        >
-          <div className="flex items-center gap-1.5 sm:gap-2.5 h-11 sm:h-12">
-            {/* Alat bantu geser ke tab sebelumnya */}
-            <button
-              type="button"
-              onClick={() => handleStepMainTab(-1)}
-              disabled={isLocked || currentMainIndex <= 0}
-              aria-label="Menu Sebelumnya"
-              className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <MacDockIcon
-              mouseX={mainMouseX}
-              icon={Home}
-              label={t.home}
-              isActive={activeTab === 'home'}
-              onClick={() => handleTabChange('home')}
-              currentTheme={currentTheme}
-            />
-            <MacDockIcon
-              mouseX={mainMouseX}
-              icon={ReceiptText}
-              label={t.transaksi}
-              isActive={activeTab === 'transaksi'}
-              onClick={() => handleTabChange('transaksi')}
-              currentTheme={currentTheme}
-            />
-
-            <DockAddIcon
-              mouseX={mainMouseX}
-              onClick={handleOpenQuickAdd}
-              label={t.addTitle}
-            />
-
-            <MacDockIcon
-              mouseX={mainMouseX}
-              icon={Calculator}
-              label={t.calculator}
-              isActive={activeTab === 'calculator'}
-              onClick={() => handleTabChange('calculator')}
-              currentTheme={currentTheme}
-            />
-            <MacDockIcon
-              mouseX={mainMouseX}
-              icon={SettingsIcon}
-              label={t.settings}
-              isActive={activeTab === 'settings'}
-              onClick={() => handleTabChange('settings')}
-              currentTheme={currentTheme}
-            />
-
-            {/* Alat bantu geser ke tab berikutnya */}
-            <button
-              type="button"
-              onClick={() => handleStepMainTab(1)}
-              disabled={isLocked || currentMainIndex >= MAIN_TABS.length - 1}
-              aria-label="Menu Berikutnya"
-              className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+        {!isLocked && showQuickAddModal && (
+          <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex flex-col justify-end touch-none overscroll-none">
+            <div className="w-full max-w-md mx-auto bg-white dark:bg-gray-900 rounded-t-l flex flex-col overflow-hidden shadow-2xl h-[calc(100vh)] mt-auto touch-auto">
+              <div className="sticky top-0 bg-white dark:bg-gray-900 p-3 px-4 flex justify-between items-center z-10 shrink-0" />
+              <div className="p-4 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
+                <TransactionForm
+                  onSuccess={() => {
+                    setShowQuickAddModal(false);
+                    setRefreshTrigger((prev) => prev + 1);
+                    window.dispatchEvent(new Event('transaction-added'));
+                  }}
+                  mainCurrency={mainCurrency}
+                  language={language}
+                  twoToneTheme={twoToneTheme}
+                />
+              </div>
+            </div>
           </div>
-        </nav>
+        )}
+
+        {/* Header */}
+        <div className="px-3 sm:px-4 pt-3 sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
+          <motion.div
+            whileHover={{ y: -3, scale: 1.05 }}
+            transition={macSpring}
+            onClick={() => handleTabChange('home')}
+            className="flex items-center gap-2.5 cursor-pointer"
+          >
+            <img src={logoWGen} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
+          </motion.div>
+          {isLocked && (
+            <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">
+              {!session ? t.pleaseLogin : 'Atur Username'}
+            </span>
+          )}
+        </div>
+
+        {/* Main Content */}
+        <main className="flex-1 px-3 sm:px-4 py-2 sm:py-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-4 sm:gap-6 relative">
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center p-12">
+                <div className={`animate-spin rounded-full h-8 w-8 border-b-2 ${currentTheme.icon}`} />
+              </div>
+            }
+          >
+            {isLocked && activeTab !== 'settings' ? (
+              <AnimatePresence>
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="flex-1 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-xl my-auto gap-4"
+                >
+                  <motion.div
+                    animate={{ y: [0, -6, 0] }}
+                    transition={{ repeat: Infinity, duration: 2.5, ease: 'easeInOut' }}
+                    className="relative flex items-center justify-center"
+                  >
+                    <div className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl scale-125" />
+                    <img src={logoW} alt="Welcome Logo W" className="w-24 h-24 sm:w-28 sm:h-28 object-contain relative z-10 drop-shadow-lg" />
+                  </motion.div>
+
+                  <div className="max-w-xs">
+                    <h2 className={`text-2xl font-black bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                      {t.welcomeTitle}
+                    </h2>
+                    <p className="text-gray-500 dark:text-gray-400 mt-2 text-xs leading-relaxed font-medium">
+                      {t.welcomeDesc}
+                    </p>
+                  </div>
+
+                  <motion.button
+                    whileHover={{ y: -4, scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    transition={macSpring}
+                    onClick={() => setActiveTab('settings')}
+                    className={`mt-2 px-6 py-3 rounded-2xl bg-gradient-to-r ${currentTheme.btn} text-white font-bold text-xs shadow-lg flex items-center gap-2 cursor-pointer`}
+                  >
+                    <span>{t.goToSettings}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </motion.button>
+                </motion.div>
+              </AnimatePresence>
+            ) : (
+              <AnimatePresence mode="wait" custom={slideDirection}>
+                <motion.div
+                  key={activeTab}
+                  custom={slideDirection}
+                  variants={pageVariants}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  className="w-full flex-1 flex flex-col"
+                >
+                  {activeTab === 'home' && (
+                    <Dashboard
+                      key={refreshTrigger}
+                      onNavigateTab={(targetTab) => {
+                        if (['budgeting', 'report', 'savings', 'debtmanager'].includes(targetTab)) {
+                          handleTabChange('transaksi', targetTab);
+                        } else {
+                          handleTabChange(targetTab);
+                        }
+                      }}
+                      userName={currentUserName}
+                      mainCurrency={mainCurrency}
+                      language={language}
+                      twoToneTheme={twoToneTheme}
+                    />
+                  )}
+
+                  {activeTab === 'transaksi' && (
+                    <div className="flex flex-col gap-3 sm:gap-4 max-w-xl md:max-w-2xl mx-auto w-full">
+                      {/* Sub-Menu Dock */}
+                      <div
+                        onMouseMove={(e) => subMouseX.set(e.pageX)}
+                        onMouseLeave={() => subMouseX.set(Infinity)}
+                        onTouchStart={handleSubTouchStart}
+                        onTouchEnd={handleSubTouchEnd}
+                        className="flex items-center justify-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit max-w-full mx-auto transition-colors duration-300"
+                      >
+                        {[
+                          { key: 'budgeting', label: t.subBudget, Icon: PieChart },
+                          { key: 'report', label: t.subReport, Icon: BarChart3 },
+                          { key: 'savings', label: t.subSavings, Icon: Vault },
+                          { key: 'debtmanager', label: t.subDebt, Icon: CreditCard }
+                        ].map(({ key, label, Icon }) => (
+                          <MacDockIcon
+                            key={key}
+                            mouseX={subMouseX}
+                            icon={Icon}
+                            label={label}
+                            isActive={transactionSubTab === key}
+                            onClick={() => setTransactionSubTab(transactionSubTab === key ? 'none' : key)}
+                            currentTheme={currentTheme}
+                            isSubMenu={true}
+                          />
+                        ))}
+                      </div>
+
+                      {/* Area Konten Sub-Menu */}
+                      <div
+                        onTouchStart={handleSubTouchStart}
+                        onTouchEnd={handleSubTouchEnd}
+                        className="w-full flex flex-col"
+                      >
+                        <AnimatePresence mode="wait">
+                          <motion.div
+                            key={transactionSubTab}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -10 }}
+                            transition={{ duration: 0.2 }}
+                          >
+                            {transactionSubTab === 'none' && (
+                              <TransactionList
+                                key={refreshTrigger}
+                                allowEdit={true}
+                                mainCurrency={mainCurrency}
+                                language={language}
+                                twoToneTheme={twoToneTheme}
+                              />
+                            )}
+
+                            {transactionSubTab === 'budgeting' && (
+                              <Budgeting
+                                mainCurrency={mainCurrency}
+                                language={language}
+                                twoToneTheme={twoToneTheme}
+                              />
+                            )}
+
+                            {transactionSubTab === 'report' && (
+                              <Report
+                                mainCurrency={mainCurrency}
+                                language={language}
+                                twoToneTheme={twoToneTheme}
+                              />
+                            )}
+
+                            {transactionSubTab === 'savings' && (
+                              <SavingsPinGate language={language} twoToneTheme={twoToneTheme}>
+                                <Savings mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
+                              </SavingsPinGate>
+                            )}
+
+                            {transactionSubTab === 'debtmanager' && (
+                              <DebtManager
+                                language={language}
+                                mainCurrency={mainCurrency}
+                                currentUser={session}
+                              />
+                            )}
+                          </motion.div>
+                        </AnimatePresence>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTab === 'calculator' && (
+                    <CurrencyCalculator
+                      twoToneTheme={twoToneTheme}
+                      language={language}
+                      isDarkMode={isDarkMode}
+                    />
+                  )}
+
+                  {activeTab === 'settings' && (
+                    <Settings
+                      userName={currentUserName}
+                      setUserName={setUserName}
+                      devBrandName={devBrandName}
+                      setDevBrandName={setDevBrandName}
+                      isDarkMode={isDarkMode}
+                      setIsDarkMode={setIsDarkMode}
+                      mainCurrency={mainCurrency}
+                      setMainCurrency={setMainCurrency}
+                      twoToneTheme={twoToneTheme}
+                      setTwoToneTheme={setTwoToneTheme}
+                      language={language}
+                      setLanguage={handleLanguageChange}
+                      session={session}
+                      isResetMode={isResetMode}
+                      setIsResetMode={setIsResetMode}
+                      showDebtManager={showDebtManager}
+                      setShowDebtManager={setShowDebtManager}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            )}
+          </Suspense>
+        </main>
+
+        {/* Footer */}
+        <div className="w-full flex flex-col justify-center items-center py-2 text-center gap-0.5">
+          <p className={`text-[10px] font-semibold ${currentTheme.icon} flex items-center justify-center gap-1`}>
+            © 2026 WGen Note<sup className="text-[5px] mt-0.5 -ml-0.5">ZD</sup> — <span className={`font-bold ${currentTheme.icon}`}>{devBrandName}</span>
+          </p>
+          <p className={`text-[8px] font-medium tracking-widest ${currentTheme.icon}`}>
+            {t.journalTag}
+          </p>
+        </div>
+
+        {/* Bottom Dock Navigation + Alat Bantu Geser / Stepper Khusus Main Menu */}
+        <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center justify-center w-full max-w-[96vw] px-2 z-50 pointer-events-none">
+          <nav
+            onMouseMove={(e) => mainMouseX.set(e.pageX)}
+            onMouseLeave={() => mainMouseX.set(Infinity)}
+            onTouchStart={handleDockTouchStart}
+            onTouchEnd={handleDockTouchEnd}
+            className="pointer-events-auto bg-white/80 dark:bg-gray-950/85 backdrop-blur-2xl border border-gray-200/80 dark:border-white/10 py-1.5 sm:py-2 px-2 sm:px-3 rounded-3xl shadow-[0_15px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.7)] transition-colors duration-300 max-w-full"
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2.5 h-11 sm:h-12">
+              <button
+                type="button"
+                onClick={() => handleStepMainTab(-1)}
+                disabled={isLocked || currentMainIndex <= 0}
+                aria-label="Menu Sebelumnya"
+                className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <MacDockIcon
+                mouseX={mainMouseX}
+                icon={Home}
+                label={t.home}
+                isActive={activeTab === 'home'}
+                onClick={() => handleTabChange('home')}
+                currentTheme={currentTheme}
+              />
+              <MacDockIcon
+                mouseX={mainMouseX}
+                icon={ReceiptText}
+                label={t.transaksi}
+                isActive={activeTab === 'transaksi'}
+                onClick={() => handleTabChange('transaksi')}
+                currentTheme={currentTheme}
+              />
+
+              <DockAddIcon
+                mouseX={mainMouseX}
+                onClick={handleOpenQuickAdd}
+                label={t.addTitle}
+              />
+
+              <MacDockIcon
+                mouseX={mainMouseX}
+                icon={Calculator}
+                label={t.calculator}
+                isActive={activeTab === 'calculator'}
+                onClick={() => handleTabChange('calculator')}
+                currentTheme={currentTheme}
+              />
+              <MacDockIcon
+                mouseX={mainMouseX}
+                icon={SettingsIcon}
+                label={t.settings}
+                isActive={activeTab === 'settings'}
+                onClick={() => handleTabChange('settings')}
+                currentTheme={currentTheme}
+              />
+
+              <button
+                type="button"
+                onClick={() => handleStepMainTab(1)}
+                disabled={isLocked || currentMainIndex >= MAIN_TABS.length - 1}
+                aria-label="Menu Berikutnya"
+                className="w-6 h-8 sm:w-7 sm:h-9 rounded-xl flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-25 disabled:pointer-events-none transition cursor-pointer shrink-0"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </nav>
+        </div>
       </div>
-    </div>
     </WgenNumpadProvider>
   );
 }

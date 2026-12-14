@@ -13,7 +13,7 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <!-- DEKLARASI QUERIES UNTUK MEMBUKA APLIKASI KAMERA, GALERI & BROWSER NATIVE -->
-   <queries>
+    <queries>
         <package android:name="com.android.chrome" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
@@ -67,6 +67,18 @@
 
         </activity>
 
+        <!-- SUB-APP KALKULATOR KURS & EMAS (FLOATING / PICTURE-IN-PICTURE) -->
+        <activity
+            android:name=".CalculatorSubActivity"
+            android:label="WGEN Calculator"
+            android:taskAffinity="com.zdwgen.app.calculator"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:theme="@style/Theme.AppCompat.NoActionBar"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -76,18 +88,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-        <activity
-            android:name=".CalculatorPopupActivity"
-            android:theme="@style/Theme.AppCompat.DayNight.Dialog"
-            android:excludeFromRecents="true"
-            android:exported="false" />
+
         <receiver
             android:name=".WgenCalculatorWidget"
             android:exported="true"
             android:label="WGEN Kalkulator &amp; Kurs">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.zdwgen.app.WIDGET_KEY_PRESS" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
