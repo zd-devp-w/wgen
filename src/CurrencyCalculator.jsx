@@ -1,9 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Calculator, RefreshCw, Plus, Trash2, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import { Preferences } from '@capacitor/preferences';
 import { getThemeStyles } from './Settings';
 import { WgenNumpadInput } from './WgenNumpad';
-
+import {
+  fetchLiveExchangeRates,
+  convertCurrencyDynamic,
+  getCurrencySymbolDynamic
+} from './lib/currencyService';
 export default function CurrencyCalculator({ 
   twoToneTheme = 'emerald', 
   language = 'id',
@@ -86,11 +89,6 @@ export default function CurrencyCalculator({
     { code: 'QAR', label: 'Qatari Riyal', symbol: 'QR' },
   ];
 
-  const getCurrencySymbol = (code) => {
-    const found = currencies.find(c => c.code === code);
-    return found ? found.symbol : code;
-  };
-
   const i18n = {
     id: { title: 'Kalkulator Kurs & Emas', updated: 'Diperbarui:', placeholder: '0', result: 'Hasil Konversi', addRow: 'Tambah Mata Uang', maxAlert: 'Maksimal 10 mata uang!', updateBtn: 'Update Kurs', selectCurr: 'Pilih Mata Uang / Emas', search: 'Cari mata uang...' },
     jp: { title: '為替・金計算機', updated: '更新日時:', placeholder: '0', result: '換算結果', addRow: '通貨を追加', maxAlert: '最大10個の通貨まで追加できます！', updateBtn: 'レート更新', selectCurr: '通貨・金を選択', search: '通貨を検索...' },
@@ -101,51 +99,54 @@ export default function CurrencyCalculator({
 
   const t = i18n[language] || i18n.id;
 
-  const loadLiveRates = async () => {
+  const loadLiveRates = useCallback(async (force = false) => {
     setIsLoadingRates(true);
     try {
-      const resRates = await fetch('https://open.er-api.com/v6/latest/USD');
-      const dataRates = await resRates.json();
-      let rates = dataRates?.rates || {};
+      if (force) {
+        localStorage.removeItem('wgen_rates_updated');
+      }
 
+      // Gunakan service utama agar sinkron 100% dengan Android Widget (XAU, GOLD_IDR, valas)
+      const serviceRates = await fetchLiveExchangeRates();
+      let mergedRates = { ...(serviceRates || {}) };
+
+      // Tambahkan kurs Crypto live dari Binance
       try {
         const [resBtc, resEth] = await Promise.all([
           fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT').then(r => r.json()),
           fetch('https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT').then(r => r.json())
         ]);
-        if (resBtc?.price) rates['BTC'] = 1 / parseFloat(resBtc.price);
-        if (resEth?.price) rates['ETH'] = 1 / parseFloat(resEth.price);
-        rates['USDT'] = 1;
+        if (resBtc?.price) mergedRates['BTC'] = 1 / parseFloat(resBtc.price);
+        if (resEth?.price) mergedRates['ETH'] = 1 / parseFloat(resEth.price);
+        mergedRates['USDT'] = 1;
       } catch (cErr) {
         console.warn('Crypto fetch fallback:', cErr);
       }
 
-      if (rates && Object.keys(rates).length > 0) {
-        setRawRates(rates);
+      if (Object.keys(mergedRates).length > 0) {
+        setRawRates(mergedRates);
         setLastUpdated(new Date().toLocaleTimeString());
-        const serializedRates = JSON.stringify(rates);
-        localStorage.setItem('wgen_cached_rates', serializedRates);
-
-        // Simpan juga ke Capacitor Preferences agar bisa dibaca Android Widget
-        try {
-          await Preferences.set({
-            key: 'wgen_cached_rates',
-            value: serializedRates,
-          });
-        } catch (prefErr) {
-          console.warn('Preferences sync skipped:', prefErr);
-        }
+        localStorage.setItem('wgen_cached_rates', JSON.stringify(mergedRates));
       }
     } catch (error) {
       console.error('Gagal memperbarui kurs live:', error);
     } finally {
       setIsLoadingRates(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadLiveRates();
-  }, []);
+    loadLiveRates(false);
+
+    // Refresh otomatis saat sub-app kalkulator dibuka kembali dari widget
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadLiveRates(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [loadLiveRates]);
 
   const evaluateExpression = (expr) => {
     if (!expr) return 0;
@@ -176,60 +177,21 @@ export default function CurrencyCalculator({
 
     const cryptoCodes = ['BTC', 'ETH', 'USDT'];
 
-    let goldPriceUSD = 0;
-    if (rawRates['XAU'] && rawRates['XAU'] > 0) {
-      const rawXau = rawRates['XAU'];
-      goldPriceUSD = rawXau < 1 ? (1 / rawXau) / 31.1034768 : rawXau / 31.1034768;
-    } else if (rawRates['GOLD'] && rawRates['GOLD'] > 0) {
-      goldPriceUSD = rawRates['GOLD'];
-    } else {
-      goldPriceUSD = 130.72;
-    }
+    // Gunakan engine konversi terpusat dari currencyService.js (sinkron Antam GOLD_IDR & Gold-API XAU)
+    const finalAmount = convertCurrencyDynamic(amt, fromCurr, toCurr, rawRates);
 
-    if (fromCurr === 'XAU') {
-      if (cryptoCodes.includes(toCurr)) {
-        const cryptoRate = rawRates[toCurr];
-        if (!cryptoRate) return '0';
-        const totalUSD = amt * goldPriceUSD;
-        return (totalUSD * cryptoRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
-      }
-      if (toCurr === 'USD') {
-        return (amt * goldPriceUSD).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-      }
-      const targetRate = rawRates[toCurr] || 1;
-      const totalValue = amt * goldPriceUSD * targetRate;
-      return Math.round(totalValue).toLocaleString('en-US');
-    }
+    if (!isFinite(finalAmount) || isNaN(finalAmount) || finalAmount === 0) return '0';
 
     if (toCurr === 'XAU') {
-      let amtInUSD = 0;
-      if (cryptoCodes.includes(fromCurr)) {
-        if (!rawRates[fromCurr]) return '0';
-        amtInUSD = amt / rawRates[fromCurr];
-      } else if (fromCurr === 'USD') {
-        amtInUSD = amt;
-      } else {
-        const fromRate = rawRates[fromCurr] || 1;
-        amtInUSD = amt / fromRate;
-      }
-
-      const grams = amtInUSD / goldPriceUSD;
-      return grams.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+      return finalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
     }
-
-    const getRateInUSD = (code) => (code === 'USD' ? 1 : rawRates[code] || null);
-    const fromRate = getRateInUSD(fromCurr);
-    const toRate = getRateInUSD(toCurr);
-
-    if (!fromRate || !toRate) return '0';
-
-    const amountInUSD = amt / fromRate;
-    const finalAmount = amountInUSD * toRate;
-
-    if (finalAmount === 0) return '0';
 
     if (cryptoCodes.includes(toCurr)) {
       return finalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+    }
+
+    if (fromCurr === 'XAU' && toCurr !== 'USD') {
+      return Math.round(finalAmount).toLocaleString('en-US');
     }
 
     if (finalAmount < 1) {
@@ -291,7 +253,7 @@ export default function CurrencyCalculator({
         
         <div className="flex items-center gap-1.5 shrink-0">
           <button 
-            onClick={loadLiveRates} 
+            onClick={() => loadLiveRates(true)} 
             disabled={isLoadingRates}
             className="p-2 rounded-xl bg-gray-300/60 dark:bg-gray-800 hover:opacity-80 transition"
             title={t.updateBtn}
@@ -346,7 +308,7 @@ export default function CurrencyCalculator({
                   value={isCurrentlyEditing ? rawInput : calculatedVal.replace(/,/g, '')}
                   displayValue={displayValue}
                   placeholder={t.placeholder}
-                  prefix={currCode !== 'XAU' ? getCurrencySymbol(currCode) : null}
+                  prefix={currCode !== 'XAU' ? getCurrencySymbolDynamic(currCode) : null}
                   suffix={currCode === 'XAU' ? 'Gram' : null}
                   onFocusCustom={() => {
                     if (activeIndex !== idx) {
