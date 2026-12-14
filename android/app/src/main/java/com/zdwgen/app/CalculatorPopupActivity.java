@@ -9,7 +9,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.appcompat.app.AppCompatActivity;
 
-public class CalculatorSubActivity extends AppCompatActivity {
+public class CalculatorPopupActivity extends AppCompatActivity {
 
     private WebView webView;
 
