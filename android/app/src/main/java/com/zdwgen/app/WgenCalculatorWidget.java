@@ -231,7 +231,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setFloat(R.id.tv_widget_refresh_icon, "setRotation", isRefreshing ? spinAngle : 0f);
 
         if (isRefreshing) {
-            views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • Updating...");
+            views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • ...");
         } else {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + timeSuffix);
         }
