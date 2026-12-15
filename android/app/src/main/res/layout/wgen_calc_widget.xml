@@ -63,22 +63,28 @@
             android:layout_weight="0.25" />
 
         <!-- Tombol Refresh: Otomatis menyesuaikan lebar di 1x1 maupun 2x2 -->
-        <TextView
+        <FrameLayout
             android:id="@+id/btn_widget_refresh"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#34D399"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:autoSizeTextType="uniform"
-            android:autoSizeMinTextSize="9sp"
-            android:autoSizeMaxTextSize="16sp"
-            android:autoSizeStepGranularity="1sp"
             android:clipToOutline="true"
-            android:background="@drawable/widget_pill_bg" />
+            android:background="@drawable/widget_pill_bg">
+
+            <TextView
+                android:id="@+id/tv_widget_refresh_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="↻"
+                android:textColor="#34D399"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="16sp"
+                android:autoSizeStepGranularity="1sp" />
+        </FrameLayout>
     </LinearLayout>
 
     <!-- BARIS TENGAH: Nominal IDR (Dikecilkan agar proporsional & tidak kegedean) -->
