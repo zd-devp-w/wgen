@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
@@ -39,17 +40,16 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int appWidgetId : appWidgetIds) {
-            renderWidget(context, appWidgetManager, appWidgetId, false);
+            renderWidget(context, appWidgetManager, appWidgetId, false, 0f);
         }
-        // Pakai goAsync() agar thread tidak dibunuh Android saat app tertutup
         final PendingResult pendingResult = goAsync();
-        fetchLiveRateInBackground(context, pendingResult);
+        fetchLiveRateInBackground(context, pendingResult, false);
     }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager, int appWidgetId, Bundle newOptions) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
-        renderWidget(context, appWidgetManager, appWidgetId, false);
+        renderWidget(context, appWidgetManager, appWidgetId, false, 0f);
     }
 
     @Override
@@ -64,27 +64,31 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             idx = (idx + 1) % currList.size();
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
 
-            updateAllWidgets(context, false);
+            updateAllWidgets(context, false, 0f);
 
             final PendingResult pendingResult = goAsync();
-            fetchLiveRateInBackground(context, pendingResult);
+            fetchLiveRateInBackground(context, pendingResult, false);
         } else if (ACTION_REFRESH_RATE.equals(action)) {
-            updateAllWidgets(context, true);
+            updateAllWidgets(context, true, 0f);
 
             final PendingResult pendingResult = goAsync();
-            fetchLiveRateInBackground(context, pendingResult);
+            fetchLiveRateInBackground(context, pendingResult, true);
         }
     }
 
     public static void updateAllWidgets(Context context) {
-        updateAllWidgets(context, false);
+        updateAllWidgets(context, false, 0f);
     }
 
     public static void updateAllWidgets(Context context, boolean isRefreshing) {
+        updateAllWidgets(context, isRefreshing, 0f);
+    }
+
+    public static void updateAllWidgets(Context context, boolean isRefreshing, float spinAngle) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, WgenCalculatorWidget.class));
         for (int id : ids) {
-            renderWidget(context, manager, id, isRefreshing);
+            renderWidget(context, manager, id, isRefreshing, spinAngle);
         }
     }
 
@@ -105,10 +109,10 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     }
 
     public static void renderWidget(Context context, AppWidgetManager manager, int widgetId) {
-        renderWidget(context, manager, widgetId, false);
+        renderWidget(context, manager, widgetId, false, 0f);
     }
 
-    public static void renderWidget(Context context, AppWidgetManager manager, int widgetId, boolean isRefreshing) {
+    public static void renderWidget(Context context, AppWidgetManager manager, int widgetId, boolean isRefreshing, float spinAngle) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
         SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
 
@@ -173,7 +177,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
         // =========================================================================
-        // SKALA DINAMIS PROPORSIONAL UNTUK SEMUA UKURAN (1x1, 2x1, 2x2)
+        // SKALA DINAMIS PROPORSIONAL (BISA DIKECILKAN KE 1x1, MAKSIMAL 2x2)
         // =========================================================================
         Bundle options = manager.getAppWidgetOptions(widgetId);
         int minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
@@ -182,15 +186,18 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         if (minWidth <= 0) minWidth = 140;
         if (minHeight <= 0) minHeight = 90;
 
-        float widthScale = minWidth / 140f;
-        float heightScale = minHeight / 90f;
-        float scale = Math.min(widthScale, heightScale);
-        scale = Math.max(0.65f, Math.min(scale, 1.5f));
+        // Kunci batas atas maksimal setara 2x2 (180dp x 150dp)
+        int clampedWidth = Math.min(minWidth, 180);
+        int clampedHeight = Math.min(minHeight, 150);
 
-        // Ikon tukar ikut mengecil di 1x1 & membesar di 2x2
+        float widthScale = clampedWidth / 140f;
+        float heightScale = clampedHeight / 90f;
+        float scale = Math.min(widthScale, heightScale);
+        // Min 0.65f (untuk 1x1) dan Max 1.15f (batas atas 2x2)
+        scale = Math.max(0.65f, Math.min(scale, 1.15f));
+
         views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f * scale);
 
-        // Padding otomatis menipis di 1x1 agar tombol refresh tidak kepotong
         float density = context.getResources().getDisplayMetrics().density;
         int rootPad = Math.max(4, Math.round(8 * scale * density));
         int pillPadH = Math.max(4, Math.round(6 * scale * density));
@@ -221,12 +228,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             nf.setMaximumFractionDigits(rate > 0 && rate < 1000 ? 2 : 0);
         }
 
+        views.setTextViewText(R.id.btn_widget_refresh, "↻");
+        views.setFloat(R.id.btn_widget_refresh, "setRotation", isRefreshing ? spinAngle : 0f);
+
         if (isRefreshing) {
-            views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • ⟳");
-            views.setTextViewText(R.id.btn_widget_refresh, "•••");
+            views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • Updating...");
         } else {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + timeSuffix);
-            views.setTextViewText(R.id.btn_widget_refresh, "↻");
         }
         views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "---");
 
@@ -239,7 +247,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
-        cycleIntent.setPackage(context.getPackageName()); // Wajib agar jalan saat app mati
+        cycleIntent.setPackage(context.getPackageName());
         PendingIntent cyclePending = PendingIntent.getBroadcast(
             context, 1, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
@@ -247,7 +255,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
-        refreshIntent.setPackage(context.getPackageName()); // Wajib agar jalan saat app mati
+        refreshIntent.setPackage(context.getPackageName());
         PendingIntent refreshPending = PendingIntent.getBroadcast(
             context, 2, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
@@ -294,10 +302,34 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     }
 
     public static void fetchLiveRateInBackground(Context context) {
-        fetchLiveRateInBackground(context, null);
+        fetchLiveRateInBackground(context, null, false);
     }
 
-    public static void fetchLiveRateInBackground(Context context, PendingResult pendingResult) {
+    public static void fetchLiveRateInBackground(Context context, PendingResult pendingResult, boolean animateSpin) {
+        AtomicBoolean isRunning = new AtomicBoolean(true);
+
+        if (animateSpin) {
+            new Thread(() -> {
+                float angle = 0f;
+                AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                ComponentName provider = new ComponentName(context, WgenCalculatorWidget.class);
+                while (isRunning.get()) {
+                    try {
+                        angle = (angle + 45f) % 360f;
+                        int[] ids = manager.getAppWidgetIds(provider);
+                        for (int id : ids) {
+                            RemoteViews spinViews = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
+                            spinViews.setFloat(R.id.btn_widget_refresh, "setRotation", angle);
+                            manager.partiallyUpdateAppWidget(id, spinViews);
+                        }
+                        Thread.sleep(65);
+                    } catch (Exception ignored) {
+                        break;
+                    }
+                }
+            }).start();
+        }
+
         new Thread(() -> {
             try {
                 SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
@@ -354,11 +386,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 }
                 editor.apply();
 
-                updateAllWidgets(context, false);
+                isRunning.set(false);
+                updateAllWidgets(context, false, 0f);
             } catch (Exception ignored) {
-                updateAllWidgets(context, false);
+                isRunning.set(false);
+                updateAllWidgets(context, false, 0f);
             } finally {
-                // Beri tahu Android proses background sudah selesai
+                isRunning.set(false);
                 if (pendingResult != null) {
                     try {
                         pendingResult.finish();
