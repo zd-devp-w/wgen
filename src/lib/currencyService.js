@@ -1,4 +1,22 @@
 // src/lib/currencyService.js
+import { Preferences } from '@capacitor/preferences';
+
+/**
+ * Helper sinkronisasi kurs JPY -> IDR ke Native Android Widget
+ */
+async function syncRateToAndroidWidget(rates) {
+  try {
+    if (rates && rates.JPY && rates.IDR) {
+      const jpyToIdr = (rates.IDR / rates.JPY).toFixed(2);
+      await Preferences.set({
+        key: 'wgen_jpy_to_idr',
+        value: String(jpyToIdr)
+      });
+    }
+  } catch (e) {
+    // Abaikan jika berjalan di web browser biasa
+  }
+}
 
 /**
  * Helper internal: Ambil cache kurs dari localStorage secara instan (sinkron)
@@ -22,6 +40,7 @@ export async function fetchLiveExchangeRates() {
   // Refresh cache jika sudah lebih dari 1 jam
   const ONE_HOUR = 60 * 60 * 1000;
   if (cachedRates && cachedTime && (Date.now() - Number(cachedTime) < ONE_HOUR) && cachedRates.GOLD_IDR) {
+    syncRateToAndroidWidget(cachedRates);
     return cachedRates;
   }
 
@@ -69,9 +88,10 @@ export async function fetchLiveExchangeRates() {
     liveRates.GOLD_IDR = Math.round(spotUSDPerGram * liveRates.IDR * 1.12);
   }
 
-  // Simpan ke storage
+  // Simpan ke storage web & sinkronkan ke Widget Android
   localStorage.setItem('wgen_cached_rates', JSON.stringify(liveRates));
   localStorage.setItem('wgen_rates_updated', Date.now());
+  await syncRateToAndroidWidget(liveRates);
 
   return liveRates;
 }
@@ -159,7 +179,6 @@ export function convertCurrencyDynamic(amount, fromCurr = 'USD', toCurr = 'IDR',
   }
 
   // 🟢 PERBAIKAN 2: Konversi Valas / Crypto biasa (Pastikan USD SELALU = 1)
-  // Ini kunci biar gak kebagi 18.000 pas ganti setting ke USD!
   const rateFrom = cleanFrom === 'USD' ? 1 : (activeRates[cleanFrom] || 1);
   const rateTo = cleanTo === 'USD' ? 1 : (activeRates[cleanTo] || 1);
 
