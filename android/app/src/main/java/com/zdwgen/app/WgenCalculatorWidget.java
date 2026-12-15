@@ -171,7 +171,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         views.setTextColor(R.id.tv_widget_pair, primaryColor);
         views.setTextColor(R.id.tv_widget_swap_icon, secondaryColor);
-        views.setTextColor(R.id.btn_widget_refresh, primaryColor);
+        views.setTextColor(R.id.tv_widget_refresh_icon, primaryColor);
         views.setTextColor(R.id.tv_widget_rate, rateTextColor);
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
@@ -186,14 +186,12 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         if (minWidth <= 0) minWidth = 140;
         if (minHeight <= 0) minHeight = 90;
 
-        // Kunci batas atas maksimal setara 2x2 (180dp x 150dp)
         int clampedWidth = Math.min(minWidth, 180);
         int clampedHeight = Math.min(minHeight, 150);
 
         float widthScale = clampedWidth / 140f;
         float heightScale = clampedHeight / 90f;
         float scale = Math.min(widthScale, heightScale);
-        // Min 0.65f (untuk 1x1) dan Max 1.15f (batas atas 2x2)
         scale = Math.max(0.65f, Math.min(scale, 1.15f));
 
         views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f * scale);
@@ -228,8 +226,9 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             nf.setMaximumFractionDigits(rate > 0 && rate < 1000 ? 2 : 0);
         }
 
-        views.setTextViewText(R.id.btn_widget_refresh, "↻");
-        views.setFloat(R.id.btn_widget_refresh, "setRotation", isRefreshing ? spinAngle : 0f);
+        // Hanya teks ikon refresh (tv_widget_refresh_icon) yang diputar, wadah kotaknya (btn_widget_refresh) tetap diam
+        views.setTextViewText(R.id.tv_widget_refresh_icon, "↻");
+        views.setFloat(R.id.tv_widget_refresh_icon, "setRotation", isRefreshing ? spinAngle : 0f);
 
         if (isRefreshing) {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • Updating...");
@@ -319,7 +318,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                         int[] ids = manager.getAppWidgetIds(provider);
                         for (int id : ids) {
                             RemoteViews spinViews = new RemoteViews(context.getPackageName(), R.layout.wgen_calc_widget);
-                            spinViews.setFloat(R.id.btn_widget_refresh, "setRotation", angle);
+                            spinViews.setFloat(R.id.tv_widget_refresh_icon, "setRotation", angle);
                             manager.partiallyUpdateAppWidget(id, spinViews);
                         }
                         Thread.sleep(65);
