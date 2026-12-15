@@ -41,7 +41,9 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         for (int appWidgetId : appWidgetIds) {
             renderWidget(context, appWidgetManager, appWidgetId, false);
         }
-        fetchLiveRateInBackground(context);
+        // Pakai goAsync() agar thread tidak dibunuh Android saat app tertutup
+        final PendingResult pendingResult = goAsync();
+        fetchLiveRateInBackground(context, pendingResult);
     }
 
     @Override
@@ -63,10 +65,14 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
 
             updateAllWidgets(context, false);
-            fetchLiveRateInBackground(context);
+
+            final PendingResult pendingResult = goAsync();
+            fetchLiveRateInBackground(context, pendingResult);
         } else if (ACTION_REFRESH_RATE.equals(action)) {
             updateAllWidgets(context, true);
-            fetchLiveRateInBackground(context);
+
+            final PendingResult pendingResult = goAsync();
+            fetchLiveRateInBackground(context, pendingResult);
         }
     }
 
@@ -166,7 +172,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
-       // =========================================================================
+        // =========================================================================
         // SKALA DINAMIS PROPORSIONAL UNTUK SEMUA UKURAN (1x1, 2x1, 2x2)
         // =========================================================================
         Bundle options = manager.getAppWidgetOptions(widgetId);
@@ -191,7 +197,8 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         views.setViewPadding(R.id.widget_root, rootPad, rootPad, rootPad, rootPad);
         views.setViewPadding(R.id.btn_widget_cycle_pair, pillPadH, 0, pillPadH, 0);
-        // ========================================================================= 
+        // =========================================================================
+
         List<String> currList = getActiveCurrencies(prefs);
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
         if (idx < 0 || idx >= currList.size()) idx = 0;
@@ -222,7 +229,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.btn_widget_refresh, "↻");
         }
         views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "---");
-        
+
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -232,6 +239,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
+        cycleIntent.setPackage(context.getPackageName()); // Wajib agar jalan saat app mati
         PendingIntent cyclePending = PendingIntent.getBroadcast(
             context, 1, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
@@ -239,6 +247,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
+        refreshIntent.setPackage(context.getPackageName()); // Wajib agar jalan saat app mati
         PendingIntent refreshPending = PendingIntent.getBroadcast(
             context, 2, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
@@ -285,6 +294,10 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     }
 
     public static void fetchLiveRateInBackground(Context context) {
+        fetchLiveRateInBackground(context, null);
+    }
+
+    public static void fetchLiveRateInBackground(Context context, PendingResult pendingResult) {
         new Thread(() -> {
             try {
                 SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
@@ -344,6 +357,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 updateAllWidgets(context, false);
             } catch (Exception ignored) {
                 updateAllWidgets(context, false);
+            } finally {
+                // Beri tahu Android proses background sudah selesai
+                if (pendingResult != null) {
+                    try {
+                        pendingResult.finish();
+                    } catch (Exception ignored) {}
+                }
             }
         }).start();
     }
