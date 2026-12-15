@@ -109,4 +109,4 @@ export async function checkForcedAppUpdate() {
     console.warn('Gagal memeriksa versi GitHub Releases:', err);
     return null;
   }
-}
+} 

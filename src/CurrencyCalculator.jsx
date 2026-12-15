@@ -1,27 +1,29 @@
 import { useState, useEffect } from 'react';
 import { Calculator, RefreshCw, Plus, Trash2, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { getThemeStyles } from './Settings';
+import { WgenNumpadInput } from './WgenNumpad';
 
 export default function CurrencyCalculator({ 
   twoToneTheme = 'emerald', 
   language = 'id',
   isDarkMode = false
 }) {
-  const [calcAmount, setCalcAmount] = useState(() => {
-    return localStorage.getItem('wgen_calc_amount') || '1';
-  });
-  const [fromCurr, setFromCurr] = useState(() => {
-    return localStorage.getItem('wgen_calc_from') || 'JPY';
-  });
-  const [targetCurrencies, setTargetCurrencies] = useState(() => {
+  const [activeCurrencies, setActiveCurrencies] = useState(() => {
     try {
-      const saved = localStorage.getItem('wgen_calc_targets');
+      const saved = localStorage.getItem('wgen_calc_list');
       const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : ['IDR', 'USD'];
+      return Array.isArray(parsed) && parsed.length >= 2 ? parsed : ['JPY', 'IDR', 'USD'];
     } catch {
-      return ['IDR', 'USD'];
+      return ['JPY', 'IDR', 'USD'];
     }
   });
+
+  const [rawInput, setRawInput] = useState(() => {
+    const saved = localStorage.getItem('wgen_calc_amount') || '100000';
+    return saved.replace(/,/g, '');
+  });
+  const [activeIndex, setActiveIndex] = useState(0);
+
   const [isMinimized, setIsMinimized] = useState(() => {
     return localStorage.getItem('wgen_calc_minimized') === 'true';
   });
@@ -42,18 +44,13 @@ export default function CurrencyCalculator({
   const currentTheme = getThemeStyles(twoToneTheme);
   const isRTL = language === 'ar';
 
-  // Simpan otomatis ke localStorage setiap ada perubahan
   useEffect(() => {
-    localStorage.setItem('wgen_calc_amount', calcAmount);
-  }, [calcAmount]);
+    localStorage.setItem('wgen_calc_amount', rawInput);
+  }, [rawInput]);
 
   useEffect(() => {
-    localStorage.setItem('wgen_calc_from', fromCurr);
-  }, [fromCurr]);
-
-  useEffect(() => {
-    localStorage.setItem('wgen_calc_targets', JSON.stringify(targetCurrencies));
-  }, [targetCurrencies]);
+    localStorage.setItem('wgen_calc_list', JSON.stringify(activeCurrencies));
+  }, [activeCurrencies]);
 
   useEffect(() => {
     localStorage.setItem('wgen_calc_minimized', String(isMinimized));
@@ -94,11 +91,11 @@ export default function CurrencyCalculator({
   };
 
   const i18n = {
-    id: { title: 'Kalkulator Kurs & Emas', updated: 'Diperbarui:', placeholder: 'Nominal...', result: 'Hasil Konversi', addRow: 'Tambah Mata Uang', maxAlert: 'Maksimal 10 mata uang!', updateBtn: 'Update Kurs', selectCurr: 'Pilih Mata Uang / Emas', search: 'Cari mata uang...' },
-    jp: { title: '為替・金計算機', updated: '更新日時:', placeholder: '金額...', result: '換算結果', addRow: '通貨を追加', maxAlert: '最大10個の通貨まで追加できます！', updateBtn: 'レート更新', selectCurr: '通貨・金を選択', search: '通貨を検索...' },
-    en: { title: 'Rate & Gold Calculator', updated: 'Updated:', placeholder: 'Amount...', result: 'Converted Amount', addRow: 'Add Currency', maxAlert: 'Maximum 10 currencies allowed!', updateBtn: 'Update Rates', selectCurr: 'Select Currency / Gold', search: 'Search currency...' },
-    ar: { title: 'حاسبة أسعار الصرف والذهب', updated: 'تم التحديث:', placeholder: 'المبلغ...', result: 'نتيجة التحويل', addRow: 'إضافة عملة', maxAlert: 'الحد الأقصى 10 عملات فقط!', updateBtn: 'تحديث الأسعار', selectCurr: 'اختر العملة أو الذهب', search: 'بحث عن عملة...' },
-    cn: { title: '汇率与黄金计算器', updated: '更新时间:', placeholder: '金额...', result: '转换结果', addRow: '添加货币', maxAlert: '最多可添加 10 种货币！', updateBtn: '更新汇率', selectCurr: '选择货币或黄金', search: '搜索货币...' }
+    id: { title: 'Kalkulator Kurs & Emas', updated: 'Diperbarui:', placeholder: '0', result: 'Hasil Konversi', addRow: 'Tambah Mata Uang', maxAlert: 'Maksimal 10 mata uang!', updateBtn: 'Update Kurs', selectCurr: 'Pilih Mata Uang / Emas', search: 'Cari mata uang...' },
+    jp: { title: '為替・金計算機', updated: '更新日時:', placeholder: '0', result: '換算結果', addRow: '通貨を追加', maxAlert: '最大10個の通貨まで追加できます！', updateBtn: 'レート更新', selectCurr: '通貨・金を選択', search: '通貨を検索...' },
+    en: { title: 'Rate & Gold Calculator', updated: 'Updated:', placeholder: '0', result: 'Converted Amount', addRow: 'Add Currency', maxAlert: 'Maximum 10 currencies allowed!', updateBtn: 'Update Rates', selectCurr: 'Select Currency / Gold', search: 'Search currency...' },
+    ar: { title: 'حاسبة أسعار الصرف والذهب', updated: 'تم التحديث:', placeholder: '0', result: 'نتيجة التحويل', addRow: 'إضافة عملة', maxAlert: 'الحد الأقصى 10 عملات فقط!', updateBtn: 'تحديث الأسعار', selectCurr: 'اختر العملة أو الذهب', search: 'بحث عن عملة...' },
+    cn: { title: '汇率与黄金计算器', updated: '更新时间:', placeholder: '0', result: '转换结果', addRow: '添加货币', maxAlert: '最多可添加 10 种货币！', updateBtn: '更新汇率', selectCurr: '选择货币或黄金', search: '搜索货币...' }
   };
 
   const t = i18n[language] || i18n.id;
@@ -138,61 +135,60 @@ export default function CurrencyCalculator({
     loadLiveRates();
   }, []);
 
-  const handleCalcAmountChange = (e) => {
-    const rawValue = e.target.value.replace(/,/g, '');
-    if (rawValue === '' || !isNaN(rawValue)) {
-      if (rawValue === '') {
-        setCalcAmount('');
-      } else {
-        const parts = rawValue.split('.');
-        parts[0] = Number(parts[0]).toLocaleString('en-US');
-        setCalcAmount(parts.join('.'));
-      }
+  const evaluateExpression = (expr) => {
+    if (!expr) return 0;
+    try {
+      const sanitized = expr.replace(/[^0-9.+\-*/]/g, '').replace(/[+\-*/.]+$/, '');
+      if (!sanitized) return 0;
+      // eslint-disable-next-line no-new-func
+      const result = new Function(`return (${sanitized})`)();
+      return isFinite(result) && !isNaN(result) ? result : 0;
+    } catch {
+      return parseFloat(expr) || 0;
     }
   };
 
-  const calculateResult = (toCurr) => {
-    const cleanAmount = calcAmount.toString().replace(/,/g, '');
-    const amt = parseFloat(cleanAmount) || 0;
+  const formatDisplayExpression = (expr) => {
+    if (!expr) return '';
+    return expr.replace(/\d+(\.\d*)?/g, (match) => {
+      const [intPart, decPart] = match.split('.');
+      const formattedInt = Number(intPart).toLocaleString('en-US');
+      return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
+    });
+  };
+
+  const calculateConversion = (fromCurr, toCurr) => {
+    const amt = evaluateExpression(rawInput);
     if (amt === 0) return '0';
+    if (fromCurr === toCurr) return amt.toLocaleString('en-US', { maximumFractionDigits: 4 });
 
     const cryptoCodes = ['BTC', 'ETH', 'USDT'];
 
     let goldPriceUSD = 0;
     if (rawRates['XAU'] && rawRates['XAU'] > 0) {
       const rawXau = rawRates['XAU'];
-      if (rawXau < 1) {
-        goldPriceUSD = (1 / rawXau) / 31.1034768;
-      } else {
-        goldPriceUSD = rawXau / 31.1034768;
-      }
+      goldPriceUSD = rawXau < 1 ? (1 / rawXau) / 31.1034768 : rawXau / 31.1034768;
     } else if (rawRates['GOLD'] && rawRates['GOLD'] > 0) {
       goldPriceUSD = rawRates['GOLD'];
     } else {
       goldPriceUSD = 130.72;
     }
 
-    // A. DARI EMAS (XAU) KE LAINNYA
     if (fromCurr === 'XAU') {
-      if (toCurr === 'XAU') return amt.toLocaleString('en-US');
-
       if (cryptoCodes.includes(toCurr)) {
         const cryptoRate = rawRates[toCurr];
         if (!cryptoRate) return '0';
         const totalUSD = amt * goldPriceUSD;
         return (totalUSD * cryptoRate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
       }
-
       if (toCurr === 'USD') {
         return (amt * goldPriceUSD).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
       }
-
       const targetRate = rawRates[toCurr] || 1;
       const totalValue = amt * goldPriceUSD * targetRate;
       return Math.round(totalValue).toLocaleString('en-US');
     }
 
-    // B. DARI LAINNYA KE EMAS (XAU)
     if (toCurr === 'XAU') {
       let amtInUSD = 0;
       if (cryptoCodes.includes(fromCurr)) {
@@ -206,15 +202,10 @@ export default function CurrencyCalculator({
       }
 
       const grams = amtInUSD / goldPriceUSD;
-      return grams.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' Gram';
+      return grams.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
     }
 
-    // C. KONVERSI BIASA (FIAT <-> FIAT / CRYPTO)
-    const getRateInUSD = (code) => {
-      if (code === 'USD') return 1;
-      return rawRates[code] || null;
-    };
-
+    const getRateInUSD = (code) => (code === 'USD' ? 1 : rawRates[code] || null);
     const fromRate = getRateInUSD(fromCurr);
     const toRate = getRateInUSD(toCurr);
 
@@ -236,28 +227,29 @@ export default function CurrencyCalculator({
     return finalAmount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   };
 
-  const handleAddTargetCurrency = () => {
-    if (targetCurrencies.length >= 10) {
+  const handleAddCurrency = () => {
+    if (activeCurrencies.length >= 10) {
       alert(t.maxAlert);
       return;
     }
-    const available = currencies.find(c => c.code !== fromCurr && !targetCurrencies.includes(c.code));
+    const available = currencies.find(c => !activeCurrencies.includes(c.code));
     const nextCode = available ? available.code : 'USD';
-    setTargetCurrencies([...targetCurrencies, nextCode]);
+    setActiveCurrencies([...activeCurrencies, nextCode]);
   };
 
-  const handleRemoveTargetCurrency = (index) => {
-    if (targetCurrencies.length <= 1) return;
-    setTargetCurrencies(targetCurrencies.filter((_, i) => i !== index));
+  const handleRemoveCurrency = (index) => {
+    if (activeCurrencies.length <= 2) return;
+    const updated = activeCurrencies.filter((_, i) => i !== index);
+    setActiveCurrencies(updated);
+    if (activeIndex === index) setActiveIndex(0);
+    else if (activeIndex > index) setActiveIndex(activeIndex - 1);
   };
 
   const handleSelectCurrency = (code) => {
-    if (activePickerIndex === 'from') {
-      setFromCurr(code);
-    } else if (typeof activePickerIndex === 'number') {
-      const updated = [...targetCurrencies];
+    if (typeof activePickerIndex === 'number') {
+      const updated = [...activeCurrencies];
       updated[activePickerIndex] = code;
-      setTargetCurrencies(updated);
+      setActiveCurrencies(updated);
     }
     setActivePickerIndex(null);
     setSearchQuery('');
@@ -271,9 +263,12 @@ export default function CurrencyCalculator({
   const cardStyles = "bg-gray-200/85 dark:bg-gray-950 border border-gray-300 dark:border-gray-900 p-4 sm:p-5 rounded-3xl shadow-sm flex flex-col gap-3.5 max-w-md mx-auto w-full transition-all duration-300 box-border relative overflow-hidden";
   const controlStyles = "bg-gray-100/70 dark:bg-gray-900/70 p-2.5 sm:p-3 rounded-xl border border-gray-300 dark:border-gray-800 text-xs sm:text-sm font-semibold flex items-center justify-between cursor-pointer hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition";
 
+  const visibleCurrencies = isMinimized ? activeCurrencies.slice(0, 3) : activeCurrencies;
+  const activeSourceCurr = activeCurrencies[activeIndex] || activeCurrencies[0];
+
   return (
     <div className={`${cardStyles} ${isDarkMode ? 'dark' : ''}`} dir={isRTL ? 'rtl' : 'ltr'}>
-      {/* HEADER & TOGGLE MINIMIZE */}
+      {/* HEADER */}
       <div className="flex justify-between items-center">
         <div className={`flex items-center gap-2 text-sm font-bold ${currentTheme.icon}`}>
           <Calculator className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
@@ -292,7 +287,7 @@ export default function CurrencyCalculator({
             <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isLoadingRates ? 'animate-spin' : ''}`} />
           </button>
           
-          {targetCurrencies.length > 2 && (
+          {activeCurrencies.length > 3 && (
             <button 
               onClick={() => setIsMinimized(!isMinimized)}
               className="p-2 rounded-xl bg-gray-300/60 dark:bg-gray-800 hover:opacity-80 transition text-gray-700 dark:text-gray-300"
@@ -303,70 +298,91 @@ export default function CurrencyCalculator({
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 animate-fadeIn">
+      {/* DAFTAR MATA UANG */}
+      <div className="flex flex-col gap-2 animate-fadeIn">
         {lastUpdated && (
           <span className="text-[10px] opacity-60 text-right -mt-1 dir-ltr">
             {t.updated} {lastUpdated}
           </span>
         )}
 
-        {/* SOURCE CURRENCY INPUT */}
-        <div className="flex gap-2 items-center w-full">
-          <input 
-            type="text" 
-            value={calcAmount} 
-            onChange={handleCalcAmountChange} 
-            className={`flex-1 bg-gray-100/50 dark:bg-gray-900/50 p-2.5 sm:p-3 rounded-xl border border-gray-300 dark:border-gray-800 text-xs sm:text-sm font-semibold focus:outline-none min-w-0`} 
-            placeholder={t.placeholder} 
-          />
-          <div 
-            onClick={() => setActivePickerIndex('from')}
-            className={`${controlStyles} w-[95px] sm:w-[110px] shrink-0`}
-          >
-            <span className="truncate">{fromCurr}</span>
-            <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0 ml-1" />
-          </div>
-        </div>
-        
-        {/* DYNAMIC TARGET CURRENCIES (Jika minimize, tampilkan 2 teratas saja) */}
-        <div className="flex flex-col gap-2">
-          {(isMinimized ? targetCurrencies.slice(0, 2) : targetCurrencies).map((toCurr, idx) => (
+        {visibleCurrencies.map((currCode, idx) => {
+          const isCurrentlyEditing = activeIndex === idx;
+          const calculatedVal = calculateConversion(activeSourceCurr, currCode);
+          const displayValue = isCurrentlyEditing 
+            ? formatDisplayExpression(rawInput) 
+            : calculatedVal;
+
+          return (
             <div key={idx} className="flex gap-2 items-stretch w-full">
-              <div className={`flex-1 p-2.5 sm:p-3 rounded-xl border flex flex-col justify-center min-w-0 overflow-hidden ${currentTheme.activeRing}`}>
-                <span className="text-[9px] sm:text-[10px] opacity-70 uppercase tracking-wider mb-0.5">{t.result} #{idx + 1}</span>
-                <p className={`text-xs sm:text-sm font-extrabold bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent leading-tight truncate`}>
-                  {toCurr !== 'XAU' && `${getCurrencySymbol(toCurr)} `}{calculateResult(toCurr)}
-                </p>
+              {/* KOTAK NOMINAL MENGGUNAKAN WgenNumpadInput */}
+              <div 
+                className={`flex-1 p-2.5 sm:p-3 rounded-xl border flex flex-col justify-center min-w-0 overflow-hidden transition-all ${
+                  isCurrentlyEditing 
+                    ? 'bg-white/80 dark:bg-gray-900 border-gray-400 dark:border-gray-700' 
+                    : currentTheme.activeRing
+                }`}
+              >
+                {!isCurrentlyEditing && (
+                  <span className="text-[9px] sm:text-[10px] opacity-70 uppercase tracking-wider mb-0.5">
+                    {t.result} #{idx}
+                  </span>
+                )}
+
+                <WgenNumpadInput
+                  label={`${currCode} (${t.title})`}
+                  value={isCurrentlyEditing ? rawInput : calculatedVal.replace(/,/g, '')}
+                  displayValue={displayValue}
+                  placeholder={t.placeholder}
+                  prefix={currCode !== 'XAU' ? getCurrencySymbol(currCode) : null}
+                  suffix={currCode === 'XAU' ? 'Gram' : null}
+                  onFocusCustom={() => {
+                    if (activeIndex !== idx) {
+                      setActiveIndex(idx);
+                      const cleanVal = calculatedVal.replace(/,/g, '');
+                      setRawInput(parseFloat(cleanVal) === 0 ? '' : cleanVal);
+                    }
+                  }}
+                  onChange={(newVal) => setRawInput(newVal)}
+                  className="w-full"
+                  textClassName={`text-xs sm:text-sm font-extrabold ${
+                    isCurrentlyEditing
+                      ? 'text-gray-900 dark:text-white'
+                      : `bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`
+                  }`}
+                />
               </div>
               
+              {/* PEMILIH MATA UANG */}
               <div 
                 onClick={() => setActivePickerIndex(idx)}
                 className={`${controlStyles} w-[95px] sm:w-[110px] shrink-0`}
               >
-                <span className="truncate">{toCurr}</span>
+                <span className="truncate">{currCode}</span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0 ml-1" />
               </div>
 
-              {targetCurrencies.length > 1 && (
+              {/* TOMBOL HAPUS */}
+              {activeCurrencies.length > 2 && idx > 0 && (
                 <button 
-                  onClick={() => handleRemoveTargetCurrency(idx)}
+                  onClick={() => handleRemoveCurrency(idx)}
                   className="p-2.5 sm:p-3 bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-xl transition flex items-center justify-center border border-red-500/20 shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
               )}
             </div>
-          ))}
-        </div>
+          );
+        })}
 
         {/* Tombol Add Currency */}
-        {!isMinimized && targetCurrencies.length < 10 && (
+        {!isMinimized && activeCurrencies.length < 10 && (
           <button 
-            onClick={handleAddTargetCurrency}
-            className={`flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-bold bg-gray-300/50 dark:bg-gray-900/50 hover:bg-gray-300 dark:hover:bg-gray-800 transition border border-gray-300 dark:border-gray-800`}
+            onClick={handleAddCurrency}
+            className="flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-bold bg-gray-300/50 dark:bg-gray-900/50 hover:bg-gray-300 dark:hover:bg-gray-800 transition border border-gray-300 dark:border-gray-800"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{t.addRow} ({targetCurrencies.length}/10)</span>
+            <span>{t.addRow} ({activeCurrencies.length}/10)</span>
           </button>
         )}
       </div>

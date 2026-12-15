@@ -3032,6 +3032,7 @@ const t = translations[language] || translations['id'];
         </tr>
       `;
     }).join('');
+    
     const htmlContent = `<!DOCTYPE html>
     <html lang="${language}" dir="${isRtl ? 'rtl' : 'ltr'}">
     <head>

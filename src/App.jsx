@@ -41,6 +41,7 @@ import SplitBillFloatingBubble from './SplitBillFloatingBubble';
 import TransactionForm from './TransactionForm';
 import Settings, { getThemeStyles } from './Settings';
 import LoanApplyPage from './LoanApplyPage';
+import { WgenNumpadProvider } from './WgenNumpad';
 
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -545,6 +546,7 @@ export default function App() {
     root.classList.add(`theme-${twoToneTheme}`);
     localStorage.setItem('wgen_dark_mode', JSON.stringify(isDarkMode));
   }, [isDarkMode, twoToneTheme]);
+  
 
   // Render halaman formulir pengajuan pinjaman publik (tanpa login)
   if (isPublicApplyRoute) {
@@ -677,9 +679,9 @@ export default function App() {
   const currentMainIndex = MAIN_TABS.indexOf(activeTab);
 
   return (
-    <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
-      <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-
+    <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
+      <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
+        <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
       {/* GLOBAL MANDATORY UPDATE MODAL */}
       <AnimatePresence>
         {forcedUpdateInfo && (
@@ -1120,5 +1122,6 @@ export default function App() {
         </nav>
       </div>
     </div>
+    </WgenNumpadProvider>
   );
 }
