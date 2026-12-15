@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Calculator, RefreshCw, Plus, Trash2, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { Preferences } from '@capacitor/preferences';
 import { getThemeStyles } from './Settings';
 import { WgenNumpadInput } from './WgenNumpad';
 
@@ -122,7 +123,18 @@ export default function CurrencyCalculator({
       if (rates && Object.keys(rates).length > 0) {
         setRawRates(rates);
         setLastUpdated(new Date().toLocaleTimeString());
-        localStorage.setItem('wgen_cached_rates', JSON.stringify(rates));
+        const serializedRates = JSON.stringify(rates);
+        localStorage.setItem('wgen_cached_rates', serializedRates);
+
+        // Simpan juga ke Capacitor Preferences agar bisa dibaca Android Widget
+        try {
+          await Preferences.set({
+            key: 'wgen_cached_rates',
+            value: serializedRates,
+          });
+        } catch (prefErr) {
+          console.warn('Preferences sync skipped:', prefErr);
+        }
       }
     } catch (error) {
       console.error('Gagal memperbarui kurs live:', error);

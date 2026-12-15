@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="@drawable/wgen_widget_bg">
+
+    <!-- HEADER & TOMBOL GANTI KURS -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+
+        <TextView
+            android:id="@+id/tv_pair_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="WGEN CALC • JPY → IDR"
+            android:textColor="#10B981"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_switch_pair"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:text="⇄ Ganti Kurs"
+            android:textSize="9sp"
+            android:textColor="#D1D5DB"
+            android:backgroundTint="#1F2937"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="0dp" />
+    </LinearLayout>
+
+    <!-- LAYAR INPUT & HASIL KONVERSI -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#111827"
+        android:padding="8dp"
+        android:layout_marginBottom="6dp">
+
+        <TextView
+            android:id="@+id/tv_display"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:text="0"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/tv_converted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:text="≈ Rp 0"
+            android:textColor="#34D399"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:maxLines="1" />
+    </LinearLayout>
+
+    <!-- BARIS 1: C, ÷, ×, ⌫ -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <Button android:id="@+id/btn_c" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="C" android:textColor="#F87171" android:backgroundTint="#2A1519" android:textStyle="bold" android:textSize="13sp" />
+        <Button android:id="@+id/btn_div" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="÷" android:textColor="#10B981" android:backgroundTint="#1F2937" android:textStyle="bold" android:textSize="14sp" />
+        <Button android:id="@+id/btn_mul" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="×" android:textColor="#10B981" android:backgroundTint="#1F2937" android:textStyle="bold" android:textSize="14sp" />
+        <Button android:id="@+id/btn_back" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="⌫" android:textColor="#E5E7EB" android:backgroundTint="#1F2937" android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- BARIS 2: 7, 8, 9, - -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <Button android:id="@+id/btn_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="7" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="8" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="9" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_sub" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="-" android:textColor="#10B981" android:backgroundTint="#1F2937" android:textStyle="bold" android:textSize="15sp" />
+    </LinearLayout>
+
+    <!-- BARIS 3: 4, 5, 6, + -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <Button android:id="@+id/btn_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="4" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="5" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="6" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_add" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="+" android:textColor="#10B981" android:backgroundTint="#1F2937" android:textStyle="bold" android:textSize="15sp" />
+    </LinearLayout>
+
+    <!-- BARIS 4: 1, 2, 3, = -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <Button android:id="@+id/btn_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="1" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="2" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="3" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_eq" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="=" android:textColor="#FFFFFF" android:backgroundTint="#059669" android:textStyle="bold" android:textSize="15sp" />
+    </LinearLayout>
+
+    <!-- BARIS 5: 0, 000, . -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <Button android:id="@+id/btn_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="2" android:text="0" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+        <Button android:id="@+id/btn_000" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="000" android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" android:textSize="11sp" />
+        <Button android:id="@+id/btn_dot" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="." android:textColor="#FFFFFF" android:backgroundTint="#111827" android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -76,6 +76,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <receiver
+            android:name=".WgenCalculatorWidget"
+            android:exported="true"
+            android:label="WGEN Kalkulator &amp; Kurs">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zdwgen.app.WIDGET_KEY_PRESS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wgen_calc_widget_info" />
+        </receiver>
 
     </application>
 
