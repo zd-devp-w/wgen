@@ -9,11 +9,12 @@
     android:clipToOutline="true"
     android:background="@drawable/widget_bg">
 
-    <!-- BARIS ATAS: Pill Mata Uang + Tombol Refresh -->
+    <!-- BARIS ATAS: Pill Mata Uang (74%) + Tombol Refresh (24%) -> Anti kepotong di 1x1 -->
     <LinearLayout
+        android:id="@+id/layout_widget_header"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_weight="0.9"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -21,7 +22,7 @@
             android:id="@+id/btn_widget_cycle_pair"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
+            android:layout_weight="3.2"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingHorizontal="6dp"
@@ -34,58 +35,69 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:gravity="center_vertical"
-                android:text="JPY → IDR"
+                android:text="EMAS → IDR"
                 android:textColor="#34D399"
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="7sp"
+                android:autoSizeMinTextSize="5sp"
                 android:autoSizeMaxTextSize="11sp"
                 android:autoSizeStepGranularity="1sp" />
 
             <TextView
                 android:id="@+id/tv_widget_swap_icon"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="2dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="3dp"
+                android:gravity="center"
                 android:text="⇄"
                 android:textColor="#22D3EE"
                 android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- Jarak pemisah fleksibel kecil -->
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.25" />
+
+        <!-- Tombol Refresh: Otomatis menyesuaikan lebar di 1x1 maupun 2x2 -->
         <TextView
             android:id="@+id/btn_widget_refresh"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
+            android:layout_weight="1"
             android:gravity="center"
-            android:paddingHorizontal="6dp"
             android:text="↻"
             android:textColor="#34D399"
-            android:textSize="12sp"
             android:textStyle="bold"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeMaxTextSize="16sp"
+            android:autoSizeStepGranularity="1sp"
             android:clipToOutline="true"
             android:background="@drawable/widget_pill_bg" />
     </LinearLayout>
 
-    <!-- BARIS TENGAH: Harga Utama (Auto-Size agar tidak terpotong di 1x1 maupun 2x2) -->
+    <!-- BARIS TENGAH: Nominal IDR (Dikecilkan agar proporsional & tidak kegedean) -->
     <TextView
         android:id="@+id/tv_widget_rate"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1.6"
+        android:layout_weight="1.2"
         android:gravity="center_vertical"
-        android:text="Rp 114,08"
+        android:text="Rp 2.452.228"
         android:textColor="#F9FAFB"
         android:textStyle="bold"
         android:maxLines="1"
         android:autoSizeTextType="uniform"
-        android:autoSizeMinTextSize="9sp"
-        android:autoSizeMaxTextSize="22sp"
+        android:autoSizeMinTextSize="7sp"
+        android:autoSizeMaxTextSize="20sp"
         android:autoSizeStepGranularity="1sp" />
 
-    <!-- BARIS BAWAH: Info Satuan + Jam Update & Tombol Kalkulator -->
+    <!-- BARIS BAWAH: 1 Gram • 11:00 & CALC ↗ -->
     <LinearLayout
         android:id="@+id/layout_widget_footer"
         android:layout_width="match_parent"
@@ -98,25 +110,31 @@
             android:id="@+id/tv_widget_sub"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
+            android:layout_weight="1.5"
             android:gravity="center_vertical"
-            android:text="1 JPY • 10:40"
+            android:text="1 Gram • 11:00"
             android:textColor="#9CA3AF"
             android:maxLines="1"
             android:autoSizeTextType="uniform"
-            android:autoSizeMinTextSize="6sp"
-            android:autoSizeMaxTextSize="10sp"
+            android:autoSizeMinTextSize="5sp"
+            android:autoSizeMaxTextSize="11sp"
             android:autoSizeStepGranularity="1sp" />
 
         <TextView
             android:id="@+id/tv_widget_calc_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.8"
             android:layout_marginStart="4dp"
+            android:gravity="end|center_vertical"
             android:text="CALC ↗"
             android:textColor="#34D399"
-            android:textSize="9sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="5sp"
+            android:autoSizeMaxTextSize="11sp"
+            android:autoSizeStepGranularity="1sp" />
     </LinearLayout>
 
 </LinearLayout>

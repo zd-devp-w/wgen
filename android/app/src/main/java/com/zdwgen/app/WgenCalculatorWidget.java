@@ -11,7 +11,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
+import android.util.TypedValue;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -65,7 +65,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             updateAllWidgets(context, false);
             fetchLiveRateInBackground(context);
         } else if (ACTION_REFRESH_RATE.equals(action)) {
-            updateAllWidgets(context, true); // Tampilkan status loading sejenak
+            updateAllWidgets(context, true);
             fetchLiveRateInBackground(context);
         }
     }
@@ -166,27 +166,32 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
-        // Responsif terhadap ukuran grid widget (1x1, 2x1, 2x2)
+       // =========================================================================
+        // SKALA DINAMIS PROPORSIONAL UNTUK SEMUA UKURAN (1x1, 2x1, 2x2)
+        // =========================================================================
         Bundle options = manager.getAppWidgetOptions(widgetId);
         int minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
         int minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
 
-        if (minWidth > 0 && minWidth < 115) {
-            // Lebar sempit (1x1): sembunyikan ikon tukar & tulisan CALC agar teks utama lega
-            views.setViewVisibility(R.id.tv_widget_swap_icon, View.GONE);
-            views.setViewVisibility(R.id.tv_widget_calc_btn, View.GONE);
-        } else {
-            views.setViewVisibility(R.id.tv_widget_swap_icon, View.VISIBLE);
-            views.setViewVisibility(R.id.tv_widget_calc_btn, View.VISIBLE);
-        }
+        if (minWidth <= 0) minWidth = 140;
+        if (minHeight <= 0) minHeight = 90;
 
-        if (minHeight > 0 && minHeight < 85) {
-            // Tinggi pendek (1x1 atau 2x1 tipis): sembunyikan footer agar harga tidak terpotong
-            views.setViewVisibility(R.id.layout_widget_footer, View.GONE);
-        } else {
-            views.setViewVisibility(R.id.layout_widget_footer, View.VISIBLE);
-        }
+        float widthScale = minWidth / 140f;
+        float heightScale = minHeight / 90f;
+        float scale = Math.min(widthScale, heightScale);
+        scale = Math.max(0.65f, Math.min(scale, 1.5f));
 
+        // Ikon tukar ikut mengecil di 1x1 & membesar di 2x2
+        views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f * scale);
+
+        // Padding otomatis menipis di 1x1 agar tombol refresh tidak kepotong
+        float density = context.getResources().getDisplayMetrics().density;
+        int rootPad = Math.max(4, Math.round(8 * scale * density));
+        int pillPadH = Math.max(4, Math.round(6 * scale * density));
+
+        views.setViewPadding(R.id.widget_root, rootPad, rootPad, rootPad, rootPad);
+        views.setViewPadding(R.id.btn_widget_cycle_pair, pillPadH, 0, pillPadH, 0);
+        // ========================================================================= 
         List<String> currList = getActiveCurrencies(prefs);
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
         if (idx < 0 || idx >= currList.size()) idx = 0;
@@ -210,14 +215,14 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         }
 
         if (isRefreshing) {
-            views.setTextViewText(R.id.tv_widget_sub, "Memperbarui...");
+            views.setTextViewText(R.id.tv_widget_sub, baseUnit + " • ⟳");
+            views.setTextViewText(R.id.btn_widget_refresh, "•••");
         } else {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + timeSuffix);
+            views.setTextViewText(R.id.btn_widget_refresh, "↻");
         }
-
-        views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "Memuat...");
-
-        // Klik area utama -> Buka CalculatorSubActivity
+        views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "---");
+        
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -225,7 +230,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_root, openPending);
 
-        // Klik pill mata uang -> Ganti pair
         Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
         PendingIntent cyclePending = PendingIntent.getBroadcast(
@@ -233,7 +237,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.btn_widget_cycle_pair, cyclePending);
 
-        // Klik tombol refresh -> Fetch harga terbaru
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
         PendingIntent refreshPending = PendingIntent.getBroadcast(
@@ -297,7 +300,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
                 boolean isUpdated = false;
 
-                // 1. Fetch Kurs Valas (USD Base)
                 double idrRate = cachedRates.optDouble("USD", 0);
                 try {
                     JSONObject json = new JSONObject(httpGet("https://open.er-api.com/v6/latest/USD"));
@@ -320,7 +322,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                     }
                 } catch (Exception ignored) {}
 
-                // 2. Fetch Harga Emas per Gram -> IDR
                 if (currList.contains("XAU")) {
                     double goldIdr = fetchSyncedGoldIdr(idrRate);
                     if (goldIdr > 0) {
