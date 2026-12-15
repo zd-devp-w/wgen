@@ -76,6 +76,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <activity
+            android:name=".CalculatorPopupActivity"
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog"
+            android:excludeFromRecents="true"
+            android:exported="false" />
         <receiver
             android:name=".WgenCalculatorWidget"
             android:exported="true"
