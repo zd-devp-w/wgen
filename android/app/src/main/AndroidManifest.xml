@@ -93,6 +93,8 @@
             android:label="WGEN Kalkulator &amp; Kurs">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zdwgen.app.ACTION_CYCLE_CURRENCY" />
+                <action android:name="com.zdwgen.app.ACTION_REFRESH_RATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
