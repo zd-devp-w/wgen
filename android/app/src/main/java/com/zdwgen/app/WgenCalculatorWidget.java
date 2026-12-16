@@ -256,7 +256,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
 
         views.setTextColor(R.id.tv_widget_source, primaryColor);
         views.setTextColor(R.id.tv_widget_target, primaryColor);
-        views.setTextColor(R.id.tv_widget_swap_icon, secondaryColor);
         views.setTextColor(R.id.tv_widget_refresh_icon, primaryColor);
         views.setTextColor(R.id.tv_widget_rate, rateTextColor);
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
@@ -331,15 +330,14 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.tv_widget_source, cycleSourcePending);
 
-        // Klik KANAN pill (btn_widget_target: mencakup "→ JPY ⇄") -> ubah mata uang tujuan (kanan)
+       // Klik KANAN pill (tv_widget_target: teks "→ JPY") -> ubah mata uang tujuan (kanan)
         Intent cycleTargetIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleTargetIntent.setAction(ACTION_CYCLE_TARGET);
         cycleTargetIntent.setPackage(context.getPackageName());
         PendingIntent cycleTargetPending = PendingIntent.getBroadcast(
             context, 3, cycleTargetIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.btn_widget_target, cycleTargetPending);
-
+        views.setOnClickPendingIntent(R.id.tv_widget_target, cycleTargetPending);
         // Klik tombol refresh
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
