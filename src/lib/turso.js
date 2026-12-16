@@ -59,17 +59,37 @@ function isSecondSlot(userId) {
   return hash % 2 === 1; // Ganjil -> Akun 2, Genap -> Akun 1
 }
 
+// Pencatat agar log di F12 tidak muncul berulang-ulang (cukup sekali per user)
+const loggedUsers = new Set();
+function logRoutingOnce(userId, message) {
+  const key = userId || "guest";
+  if (!loggedUsers.has(key)) {
+    loggedUsers.add(key);
+    console.log(message);
+  }
+}
+
 // Menentukan client mana yang dipakai untuk userId tertentu
 async function resolveClientForUser(userId) {
   if (!secondaryClient || !userId || !isSecondSlot(userId)) {
+    logRoutingOnce(
+      userId,
+      `[Turso Router] UID: ${userId || "guest"} (Genap/Default) -> Masuk AKUN 1 ✅`
+    );
     return primaryClient;
   }
 
   // Cek cache lokal agar tidak query cek ke Akun 1 berulang kali
   const cacheKey = `wgen_db_slot_${userId}`;
   const savedSlot = localStorage.getItem(cacheKey);
-  if (savedSlot === "1") return primaryClient;
-  if (savedSlot === "2") return secondaryClient;
+  if (savedSlot === "1") {
+    logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Lama) -> Masuk AKUN 1 ✅`);
+    return primaryClient;
+  }
+  if (savedSlot === "2") {
+    logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Baru) -> Masuk AKUN 2 🚀`);
+    return secondaryClient;
+  }
 
   // Cek apakah user lama ini sudah punya data di Akun 1
   try {
@@ -83,6 +103,7 @@ async function resolveClientForUser(userId) {
 
     if (checkOld.rows.length > 0) {
       localStorage.setItem(cacheKey, "1");
+      logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Lama) -> Masuk AKUN 1 ✅`);
       return primaryClient;
     }
   } catch (err) {
@@ -91,6 +112,7 @@ async function resolveClientForUser(userId) {
   }
 
   localStorage.setItem(cacheKey, "2");
+  logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Baru) -> Masuk AKUN 2 🚀`);
   return secondaryClient;
 }
 
