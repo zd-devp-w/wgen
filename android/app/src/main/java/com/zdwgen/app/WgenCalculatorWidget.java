@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
     public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
+    public static final String ACTION_CYCLE_TARGET = "com.zdwgen.app.ACTION_CYCLE_TARGET";
     public static final String ACTION_REFRESH_RATE = "com.zdwgen.app.ACTION_REFRESH_RATE";
     private static final double GRAM_PER_TROY_OUNCE = 31.1034768;
     private static final List<String> DEFAULT_CURRENCIES = Arrays.asList(
@@ -68,6 +69,25 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 idx = (idx + 1) % currList.size();
             }
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
+
+            updateAllWidgets(context, false, 0f);
+
+            final PendingResult pendingResult = goAsync();
+            fetchLiveRateInBackground(context, pendingResult, false);
+        } else if (ACTION_CYCLE_TARGET.equals(action)) {
+            SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
+            List<String> currList = getActiveCurrencies(prefs);
+            int srcIdx = prefs.getInt("wgen_widget_curr_idx", 0);
+            if (srcIdx < 0 || srcIdx >= currList.size()) srcIdx = 0;
+            String currentSource = currList.get(srcIdx);
+            String currentTarget = getTargetCurrency(prefs);
+
+            int tIdx = currList.indexOf(currentTarget);
+            tIdx = (tIdx + 1) % currList.size();
+            if (currList.size() > 1 && currList.get(tIdx).equalsIgnoreCase(currentSource)) {
+                tIdx = (tIdx + 1) % currList.size();
+            }
+            prefs.edit().putString("wgen_widget_target_currency", currList.get(tIdx)).apply();
 
             updateAllWidgets(context, false, 0f);
 
@@ -318,6 +338,14 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             context, 1, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         views.setOnClickPendingIntent(R.id.btn_widget_cycle_pair, cyclePending);
+
+        Intent cycleTargetIntent = new Intent(context, WgenCalculatorWidget.class);
+        cycleTargetIntent.setAction(ACTION_CYCLE_TARGET);
+        cycleTargetIntent.setPackage(context.getPackageName());
+        PendingIntent cycleTargetPending = PendingIntent.getBroadcast(
+            context, 3, cycleTargetIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.tv_widget_swap_icon, cycleTargetPending);
 
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
