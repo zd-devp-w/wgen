@@ -28,15 +28,15 @@
             android:clipToOutline="true"
             android:background="@drawable/widget_pill_bg">
 
-            <!-- AREA TAP KIRI (45% lebar pill): Ubah Mata Uang Asal -->
+            <!-- AREA TAP KIRI (45% lebar pill, teks nempel tengah) -->
             <TextView
                 android:id="@+id/tv_widget_source"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_weight="0.85"
                 android:paddingStart="6dp"
-                android:paddingEnd="2dp"
-                android:gravity="start|center_vertical"
+                android:paddingEnd="3dp"
+                android:gravity="end|center_vertical"
                 android:text="EMAS"
                 android:textColor="#34D399"
                 android:textStyle="bold"
@@ -46,12 +46,12 @@
                 android:autoSizeMaxTextSize="11sp"
                 android:autoSizeStepGranularity="1sp" />
 
-            <!-- AREA TAP KANAN (55% lebar pill): Ubah Mata Uang Tujuan -->
+            <!-- AREA TAP KANAN (55% lebar pill, teks nempel tengah) -->
             <LinearLayout
                 android:id="@+id/btn_widget_target"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1.2"
+                android:layout_weight="1.15"
                 android:paddingStart="2dp"
                 android:paddingEnd="6dp"
                 android:orientation="horizontal"
@@ -84,7 +84,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
-
+        
         <!-- Jarak pemisah fleksibel kecil -->
         <TextView
             android:layout_width="0dp"
