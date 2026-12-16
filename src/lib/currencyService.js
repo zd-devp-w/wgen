@@ -4,33 +4,47 @@ import { Preferences } from '@capacitor/preferences';
 const GRAM_PER_TROY_OUNCE = 31.1034768;
 
 /**
- * Helper sinkronisasi semua kurs valas & harga emas ke Native Android Widget
+ * Helper sinkronisasi semua kurs valas & harga emas ke Native Android Widget (Tanpa Crypto)
  */
 async function syncRateToAndroidWidget(rates) {
   try {
     if (!rates || !rates.IDR) return;
 
     const idrRate = Number(rates.IDR);
+    const cryptoCodes = ['BTC', 'ETH', 'USDT'];
     const widgetRates = {
-      USD: idrRate
+      USD: idrRate,
+      IDR: 1
     };
 
-    // Hitung semua kurs valas terhadap IDR
+    // Hitung semua kurs valas terhadap IDR (lewati crypto)
     Object.keys(rates).forEach((code) => {
-      if (code !== 'USD' && code !== 'IDR' && code !== 'XAU' && code !== 'GOLD_IDR') {
+      if (
+        code !== 'USD' &&
+        code !== 'IDR' &&
+        code !== 'XAU' &&
+        code !== 'GOLD_IDR' &&
+        !cryptoCodes.includes(code)
+      ) {
         const val = Number(rates[code]);
         if (val > 0) {
-          widgetRates[code] = Number((idrRate / val).toFixed(4));
+          widgetRates[code] = Number((idrRate / val).toFixed(6));
         }
       }
     });
 
-    // Sinkronkan Harga Emas per Gram -> IDR (key: XAU di widget)
+    // Jalur 1: Harga Emas Antam IDR (dengan premi 12%) -> khusus target IDR
     if (rates.GOLD_IDR && Number(rates.GOLD_IDR) > 0) {
       widgetRates.XAU = Math.round(Number(rates.GOLD_IDR));
     } else if (rates.XAU && Number(rates.XAU) > 0) {
       const spotUSDPerGram = (1 / Number(rates.XAU)) / GRAM_PER_TROY_OUNCE;
       widgetRates.XAU = Math.round(spotUSDPerGram * idrRate * 1.12);
+    }
+
+    // Jalur 2: Harga Spot Emas Murni dalam IDR (tanpa premi 12%) -> untuk target non-IDR (USD, JPY + 3.5%, dll)
+    if (rates.XAU && Number(rates.XAU) > 0) {
+      const spotUSDPerGram = (1 / Number(rates.XAU)) / GRAM_PER_TROY_OUNCE;
+      widgetRates.XAU_SPOT_IDR = Number((spotUSDPerGram * idrRate).toFixed(4));
     }
 
     await Preferences.set({
@@ -277,6 +291,19 @@ export function getCurrencySymbolDynamic(code) {
     CHF: 'CHF', QAR: 'QR'
   };
   return symbols[code] || code;
+}
+
+/**
+ * Sinkronisasi mata uang tujuan utama ke Native Android Widget
+ */
+export async function syncWidgetTargetCurrency(targetCode) {
+  try {
+    if (!targetCode) return;
+    await Preferences.set({
+      key: 'wgen_widget_target_currency',
+      value: String(targetCode).trim().toUpperCase()
+    });
+  } catch (e) {}
 }
 
 // 🚀 ALIAS EXPORT (Biar Dashboard & komponen lama yang memanggil convertCurrency tidak crash!)

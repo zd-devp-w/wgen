@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
+import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,7 +35,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     public static final String ACTION_REFRESH_RATE = "com.zdwgen.app.ACTION_REFRESH_RATE";
     private static final double GRAM_PER_TROY_OUNCE = 31.1034768;
     private static final List<String> DEFAULT_CURRENCIES = Arrays.asList(
-        "JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW"
+        "JPY", "USD", "XAU", "SGD", "SAR", "EUR", "MYR", "KRW", "IDR"
     );
 
     @Override
@@ -59,9 +60,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         if (ACTION_CYCLE_CURRENCY.equals(action)) {
             SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
             List<String> currList = getActiveCurrencies(prefs);
+            String targetCurr = getTargetCurrency(prefs);
 
             int idx = prefs.getInt("wgen_widget_curr_idx", 0);
             idx = (idx + 1) % currList.size();
+            if (currList.size() > 1 && currList.get(idx).equalsIgnoreCase(targetCurr)) {
+                idx = (idx + 1) % currList.size();
+            }
             prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
 
             updateAllWidgets(context, false, 0f);
@@ -92,6 +97,10 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         }
     }
 
+    private static boolean isCrypto(String code) {
+        return "BTC".equalsIgnoreCase(code) || "ETH".equalsIgnoreCase(code) || "USDT".equalsIgnoreCase(code);
+    }
+
     private static List<String> getActiveCurrencies(SharedPreferences prefs) {
         String rawList = prefs.getString("wgen_widget_currencies", null);
         if (rawList != null && !rawList.isEmpty()) {
@@ -100,12 +109,61 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                 List<String> dynamicList = new ArrayList<>();
                 for (int i = 0; i < arr.length(); i++) {
                     String code = arr.optString(i, "").trim().toUpperCase(Locale.ROOT);
-                    if (!code.isEmpty()) dynamicList.add(code);
+                    if (!code.isEmpty() && !isCrypto(code)) {
+                        dynamicList.add(code);
+                    }
                 }
                 if (!dynamicList.isEmpty()) return dynamicList;
             } catch (Exception ignored) {}
         }
         return DEFAULT_CURRENCIES;
+    }
+
+    private static String getTargetCurrency(SharedPreferences prefs) {
+        String[] candidateKeys = {
+            "wgen_widget_target_currency",
+            "wgen_target_currency",
+            "wgen_base_currency",
+            "wgen_default_currency"
+        };
+        for (String key : candidateKeys) {
+            String val = prefs.getString(key, null);
+            if (val != null && !val.trim().isEmpty()) {
+                String clean = val.trim().toUpperCase(Locale.ROOT);
+                if (!isCrypto(clean)) return clean;
+            }
+        }
+        return "IDR";
+    }
+
+    // Simbol valas sesuai currencyService.js (tanpa crypto)
+    private static String getCurrencySymbol(String code) {
+        switch (code) {
+            case "XAU": return "gr";
+            case "USD": return "$";
+            case "EUR": return "€";
+            case "GBP": return "£";
+            case "JPY": return "¥";
+            case "IDR": return "Rp";
+            case "SAR": return "﷼";
+            case "SGD": return "S$";
+            case "MYR": return "RM";
+            case "KRW": return "₩";
+            case "THB": return "฿";
+            case "AUD": return "A$";
+            case "CNY": return "¥";
+            case "AED": return "DH";
+            case "CAD": return "CA$";
+            case "HKD": return "HK$";
+            case "NZD": return "NZ$";
+            case "INR": return "₹";
+            case "VND": return "₫";
+            case "PHP": return "₱";
+            case "TWD": return "NT$";
+            case "CHF": return "CHF";
+            case "QAR": return "QR";
+            default: return code;
+        }
     }
 
     public static void renderWidget(Context context, AppWidgetManager manager, int widgetId) {
@@ -177,56 +235,65 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
 
         // =========================================================================
-        // SKALA DINAMIS PROPORSIONAL (BISA DIKECILKAN KE 1x1, MAKSIMAL 2x2)
+        // FIXED 2x1 LAYOUT & UNIVERSAL CONVERSION (SYNCED WITH currencyService.js)
         // =========================================================================
-        Bundle options = manager.getAppWidgetOptions(widgetId);
-        int minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
-        int minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
-
-        if (minWidth <= 0) minWidth = 140;
-        if (minHeight <= 0) minHeight = 90;
-
-        int clampedWidth = Math.min(minWidth, 180);
-        int clampedHeight = Math.min(minHeight, 150);
-
-        float widthScale = clampedWidth / 140f;
-        float heightScale = clampedHeight / 90f;
-        float scale = Math.min(widthScale, heightScale);
-        scale = Math.max(0.65f, Math.min(scale, 1.15f));
-
-        views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f * scale);
-
         float density = context.getResources().getDisplayMetrics().density;
-        int rootPad = Math.max(4, Math.round(8 * scale * density));
-        int pillPadH = Math.max(4, Math.round(6 * scale * density));
+        int rootPad = Math.round(8 * density);
+        int pillPadH = Math.round(6 * density);
 
         views.setViewPadding(R.id.widget_root, rootPad, rootPad, rootPad, rootPad);
         views.setViewPadding(R.id.btn_widget_cycle_pair, pillPadH, 0, pillPadH, 0);
-        // =========================================================================
+
+        views.setViewVisibility(R.id.tv_widget_swap_icon, View.VISIBLE);
+        views.setViewVisibility(R.id.btn_widget_refresh, View.VISIBLE);
+        views.setViewVisibility(R.id.tv_widget_sub, View.VISIBLE);
+        views.setViewVisibility(R.id.tv_widget_calc_btn, View.VISIBLE);
+
+        views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        views.setTextViewTextSize(R.id.tv_widget_pair, TypedValue.COMPLEX_UNIT_SP, 11f);
+        views.setTextViewTextSize(R.id.tv_widget_rate, TypedValue.COMPLEX_UNIT_SP, 15f);
 
         List<String> currList = getActiveCurrencies(prefs);
+        String targetCurr = getTargetCurrency(prefs);
+
         int idx = prefs.getInt("wgen_widget_curr_idx", 0);
         if (idx < 0 || idx >= currList.size()) idx = 0;
         String activeCurr = currList.get(idx);
+        if (currList.size() > 1 && activeCurr.equalsIgnoreCase(targetCurr)) {
+            idx = (idx + 1) % currList.size();
+            activeCurr = currList.get(idx);
+        }
 
-        double rate = getLiveCachedRate(prefs, activeCurr);
+        double rate = getCrossRateSynced(prefs, activeCurr, targetCurr);
         String lastUpdate = prefs.getString("wgen_widget_last_update", "");
         String timeSuffix = lastUpdate.isEmpty() ? "" : " • " + lastUpdate;
 
-        NumberFormat nf = NumberFormat.getNumberInstance(new Locale("id", "ID"));
-        String baseUnit;
+        NumberFormat nf = NumberFormat.getNumberInstance("IDR".equals(targetCurr) ? new Locale("id", "ID") : Locale.US);
+        String sourceLabel = "XAU".equals(activeCurr) ? "EMAS" : activeCurr;
+        String targetLabel = "XAU".equals(targetCurr) ? "EMAS" : targetCurr;
+        String baseUnit = "XAU".equals(activeCurr) ? "1 Gram" : ("1 " + activeCurr);
 
-        if ("XAU".equals(activeCurr)) {
-            views.setTextViewText(R.id.tv_widget_pair, "EMAS → IDR");
-            baseUnit = "1 Gram";
-            nf.setMaximumFractionDigits(0);
+        views.setTextViewText(R.id.tv_widget_pair, sourceLabel + " → " + targetLabel);
+
+        if (rate <= 0) {
+            views.setTextViewText(R.id.tv_widget_rate, "---");
         } else {
-            views.setTextViewText(R.id.tv_widget_pair, activeCurr + " → IDR");
-            baseUnit = "1 " + activeCurr;
-            nf.setMaximumFractionDigits(rate > 0 && rate < 1000 ? 2 : 0);
+            if ("XAU".equals(targetCurr)) {
+                nf.setMinimumFractionDigits(2);
+                nf.setMaximumFractionDigits(4);
+                views.setTextViewText(R.id.tv_widget_rate, nf.format(rate) + " gr");
+            } else {
+                if ("IDR".equals(targetCurr) || "JPY".equals(targetCurr) || "KRW".equals(targetCurr) || "VND".equals(targetCurr)) {
+                    nf.setMaximumFractionDigits(rate < 100 ? 2 : 0);
+                } else {
+                    nf.setMinimumFractionDigits(rate < 10 ? 2 : 0);
+                    nf.setMaximumFractionDigits(rate < 1 ? 4 : 2);
+                }
+                String symbol = getCurrencySymbol(targetCurr);
+                views.setTextViewText(R.id.tv_widget_rate, symbol + " " + nf.format(rate));
+            }
         }
 
-        // Hanya teks ikon refresh (tv_widget_refresh_icon) yang diputar, wadah kotaknya (btn_widget_refresh) tetap diam
         views.setTextViewText(R.id.tv_widget_refresh_icon, "↻");
         views.setFloat(R.id.tv_widget_refresh_icon, "setRotation", isRefreshing ? spinAngle : 0f);
 
@@ -235,7 +302,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         } else {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + timeSuffix);
         }
-        views.setTextViewText(R.id.tv_widget_rate, rate > 0 ? "Rp " + nf.format(rate) : "---");
+        // =========================================================================
 
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -263,7 +330,64 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         manager.updateAppWidget(widgetId, views);
     }
 
-    private static double getLiveCachedRate(SharedPreferences prefs, String curr) {
+    /**
+     * Logika konversi 2 jalur emas & valas sesuai getGoldPricePerGram di currencyService.js
+     */
+    private static double getCrossRateSynced(SharedPreferences prefs, String fromCurr, String toCurr) {
+        if (fromCurr.equalsIgnoreCase(toCurr)) return 1.0;
+
+        // 1. Konversi DARI Emas (XAU)
+        if ("XAU".equalsIgnoreCase(fromCurr)) {
+            if ("IDR".equalsIgnoreCase(toCurr)) {
+                return getRateInIdr(prefs, "XAU"); // Jalur 1: Harga Antam IDR
+            }
+            // Jalur 2: Harga Spot Dunia (+ pajak 3.5% khusus JPY)
+            double spotGoldInIdr = getRateInIdr(prefs, "XAU_SPOT_IDR");
+            if (spotGoldInIdr <= 0) {
+                double antamIdr = getRateInIdr(prefs, "XAU");
+                if (antamIdr > 0) spotGoldInIdr = antamIdr / 1.12;
+            }
+            double toInIdr = getRateInIdr(prefs, toCurr);
+            if (spotGoldInIdr > 0 && toInIdr > 0) {
+                double basePrice = spotGoldInIdr / toInIdr;
+                if ("JPY".equalsIgnoreCase(toCurr)) {
+                    return basePrice * 1.035;
+                }
+                return basePrice;
+            }
+            return 0.0;
+        }
+
+        // 2. Konversi KE Emas (XAU)
+        if ("XAU".equalsIgnoreCase(toCurr)) {
+            if ("IDR".equalsIgnoreCase(fromCurr)) {
+                double goldIdr = getRateInIdr(prefs, "XAU");
+                return goldIdr > 0 ? (1.0 / goldIdr) : 0.0;
+            }
+            double fromInIdr = getRateInIdr(prefs, fromCurr);
+            double spotGoldInIdr = getRateInIdr(prefs, "XAU_SPOT_IDR");
+            if (spotGoldInIdr <= 0) {
+                double antamIdr = getRateInIdr(prefs, "XAU");
+                if (antamIdr > 0) spotGoldInIdr = antamIdr / 1.12;
+            }
+            if (fromInIdr > 0 && spotGoldInIdr > 0) {
+                return fromInIdr / spotGoldInIdr;
+            }
+            return 0.0;
+        }
+
+        // 3. Konversi Valas biasa
+        double fromInIdr = getRateInIdr(prefs, fromCurr);
+        double toInIdr = getRateInIdr(prefs, toCurr);
+        if (fromInIdr > 0 && toInIdr > 0) {
+            return fromInIdr / toInIdr;
+        }
+        return 0.0;
+    }
+
+    private static double getRateInIdr(SharedPreferences prefs, String curr) {
+        if ("IDR".equalsIgnoreCase(curr)) return 1.0;
+
         String jsonStr = prefs.getString("wgen_live_rates_json", null);
         if (jsonStr != null) {
             try {
@@ -275,7 +399,7 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             } catch (Exception ignored) {}
         }
 
-        if ("JPY".equals(curr)) {
+        if ("JPY".equalsIgnoreCase(curr)) {
             String jpyStr = prefs.getString("wgen_jpy_to_idr", null);
             if (jpyStr != null) {
                 try { return Double.parseDouble(jpyStr); } catch (Exception ignored) {}
@@ -333,6 +457,12 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             try {
                 SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
                 List<String> currList = getActiveCurrencies(prefs);
+                String targetCurr = getTargetCurrency(prefs);
+
+                List<String> allNeeded = new ArrayList<>(currList);
+                if (!allNeeded.contains(targetCurr)) {
+                    allNeeded.add(targetCurr);
+                }
 
                 JSONObject cachedRates = new JSONObject();
                 String existingJson = prefs.getString("wgen_live_rates_json", null);
@@ -351,14 +481,15 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                         JSONObject rates = json.getJSONObject("rates");
                         idrRate = rates.getDouble("IDR");
                         cachedRates.put("USD", idrRate);
+                        cachedRates.put("IDR", 1.0);
                         isUpdated = true;
 
-                        for (String code : currList) {
-                            if ("USD".equals(code) || "XAU".equals(code)) continue;
+                        for (String code : allNeeded) {
+                            if ("USD".equals(code) || "IDR".equals(code) || "XAU".equals(code)) continue;
                             if (rates.has(code)) {
                                 double r = rates.getDouble(code);
                                 if (r > 0) {
-                                    double val = Math.round((idrRate / r) * 10000.0) / 10000.0;
+                                    double val = Math.round((idrRate / r) * 1000000.0) / 1000000.0;
                                     cachedRates.put(code, val);
                                 }
                             }
@@ -366,10 +497,17 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
                     }
                 } catch (Exception ignored) {}
 
-                if (currList.contains("XAU")) {
-                    double goldIdr = fetchSyncedGoldIdr(idrRate);
-                    if (goldIdr > 0) {
-                        cachedRates.put("XAU", Math.round(goldIdr));
+                if (allNeeded.contains("XAU") && idrRate > 0) {
+                    double spotUsdPerOz = fetchSpotGoldUsdPerOunce();
+                    if (spotUsdPerOz > 0) {
+                        double spotUsdPerGram = spotUsdPerOz / GRAM_PER_TROY_OUNCE;
+                        cachedRates.put("XAU_SPOT_IDR", Math.round((spotUsdPerGram * idrRate) * 10000.0) / 10000.0);
+                        isUpdated = true;
+                    }
+
+                    double goldAntamIdr = fetchAntamGoldIdr(idrRate, spotUsdPerOz);
+                    if (goldAntamIdr > 0) {
+                        cachedRates.put("XAU", Math.round(goldAntamIdr));
                         isUpdated = true;
                     }
                 }
@@ -401,7 +539,26 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         }).start();
     }
 
-    private static double fetchSyncedGoldIdr(double idrRate) {
+    private static double fetchSpotGoldUsdPerOunce() {
+        try {
+            JSONObject spotJson = new JSONObject(httpGet("https://api.gold-api.com/price/XAU"));
+            double price = spotJson.optDouble("price", 0);
+            if (price > 0) return price;
+        } catch (Exception ignored) {}
+
+        try {
+            JSONObject devJson = new JSONObject(httpGet("https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT"));
+            if (devJson.has("symbols")) {
+                String priceStr = devJson.getJSONArray("symbols").getJSONObject(0).optString("price", "0");
+                double price = Double.parseDouble(priceStr);
+                if (price > 0) return price;
+            }
+        } catch (Exception ignored) {}
+
+        return 0;
+    }
+
+    private static double fetchAntamGoldIdr(double idrRate, double spotUsdPerOz) {
         try {
             JSONObject goldJson = new JSONObject(httpGet("https://logam-mulia-api.vercel.app/prices/hargaemas-org"));
             if (goldJson.has("data")) {
@@ -420,27 +577,9 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             if (price > 0) return Math.round(price);
         } catch (Exception ignored) {}
 
-        if (idrRate > 0) {
-            try {
-                JSONObject spotJson = new JSONObject(httpGet("https://api.gold-api.com/price/XAU"));
-                double xauUsdPerOz = spotJson.optDouble("price", 0);
-                if (xauUsdPerOz > 0) {
-                    double spotUsdPerGram = xauUsdPerOz / GRAM_PER_TROY_OUNCE;
-                    return Math.round(spotUsdPerGram * idrRate * 1.12);
-                }
-            } catch (Exception ignored) {}
-
-            try {
-                JSONObject devJson = new JSONObject(httpGet("https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT"));
-                if (devJson.has("symbols")) {
-                    String priceStr = devJson.getJSONArray("symbols").getJSONObject(0).optString("price", "0");
-                    double xauUsdPerOz = Double.parseDouble(priceStr);
-                    if (xauUsdPerOz > 0) {
-                        double spotUsdPerGram = xauUsdPerOz / GRAM_PER_TROY_OUNCE;
-                        return Math.round(spotUsdPerGram * idrRate * 1.12);
-                    }
-                }
-            } catch (Exception ignored) {}
+        if (idrRate > 0 && spotUsdPerOz > 0) {
+            double spotUsdPerGram = spotUsdPerOz / GRAM_PER_TROY_OUNCE;
+            return Math.round(spotUsdPerGram * idrRate * 1.12);
         }
 
         return 0;
