@@ -11,6 +11,14 @@
 
     <!-- BARIS ATAS: Pill Mata Uang (Kiri & Kanan Terpisah) + Tombol Refresh -->
     <LinearLayout
+        android:id="@+id/layout_widget_header"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.9"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <LinearLayout
             android:id="@+id/btn_widget_cycle_pair"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -55,9 +63,8 @@
                 android:autoSizeMinTextSize="5sp"
                 android:autoSizeMaxTextSize="11sp"
                 android:autoSizeStepGranularity="1sp" />
-        </LinearLayout> 
         </LinearLayout>
-        
+
         <!-- Jarak pemisah fleksibel kecil -->
         <TextView
             android:layout_width="0dp"
