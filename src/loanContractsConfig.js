@@ -3,10 +3,10 @@ import { convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currency
 // Fallback kurs jika belum ada cache/internet lambat (basis 1 USD)
 export const FALLBACK_USD_RATES = {
   USD: 1,
-  IDR: 17000,
-  JPY: 153,
-  SGD: 1.34,
-  MYR: 4.45,
+  IDR: 17300,
+  JPY: 158,
+  SGD: 1.24,
+  MYR: 4.5,
   SAR: 3.75,
   AED: 3.67,
   EUR: 0.92,
