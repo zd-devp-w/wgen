@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WgenCalculatorWidget extends AppWidgetProvider {
 
-    public static final String ACTION_CYCLE_CURRENCY = "com.zdwgen.app.ACTION_CYCLE_CURRENCY";
+    public static final String ACTION_CYCLE_SOURCE = "com.zdwgen.app.ACTION_CYCLE_SOURCE";
     public static final String ACTION_CYCLE_TARGET = "com.zdwgen.app.ACTION_CYCLE_TARGET";
     public static final String ACTION_REFRESH_RATE = "com.zdwgen.app.ACTION_REFRESH_RATE";
     private static final double GRAM_PER_TROY_OUNCE = 31.1034768;
@@ -58,7 +58,8 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent.getAction();
-        if (ACTION_CYCLE_CURRENCY.equals(action)) {
+
+        if (ACTION_CYCLE_SOURCE.equals(action)) {
             SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
             List<String> currList = getActiveCurrencies(prefs);
             String targetCurr = getTargetCurrency(prefs);
@@ -68,12 +69,16 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             if (currList.size() > 1 && currList.get(idx).equalsIgnoreCase(targetCurr)) {
                 idx = (idx + 1) % currList.size();
             }
-            prefs.edit().putInt("wgen_widget_curr_idx", idx).apply();
+            // Gunakan commit() agar langsung tersimpan sebelum render ulang (instan!)
+            prefs.edit().putInt("wgen_widget_curr_idx", idx).commit();
 
             updateAllWidgets(context, false, 0f);
 
-            final PendingResult pendingResult = goAsync();
-            fetchLiveRateInBackground(context, pendingResult, false);
+            // Fetch di background HANYA jika cache belum ada
+            if (getCrossRateSynced(prefs, currList.get(idx), targetCurr) <= 0) {
+                final PendingResult pendingResult = goAsync();
+                fetchLiveRateInBackground(context, pendingResult, false);
+            }
         } else if (ACTION_CYCLE_TARGET.equals(action)) {
             SharedPreferences prefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE);
             List<String> currList = getActiveCurrencies(prefs);
@@ -87,12 +92,15 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             if (currList.size() > 1 && currList.get(tIdx).equalsIgnoreCase(currentSource)) {
                 tIdx = (tIdx + 1) % currList.size();
             }
-            prefs.edit().putString("wgen_widget_target_currency", currList.get(tIdx)).apply();
+            String nextTarget = currList.get(tIdx);
+            prefs.edit().putString("wgen_widget_target_currency", nextTarget).commit();
 
             updateAllWidgets(context, false, 0f);
 
-            final PendingResult pendingResult = goAsync();
-            fetchLiveRateInBackground(context, pendingResult, false);
+            if (getCrossRateSynced(prefs, currentSource, nextTarget) <= 0) {
+                final PendingResult pendingResult = goAsync();
+                fetchLiveRateInBackground(context, pendingResult, false);
+            }
         } else if (ACTION_REFRESH_RATE.equals(action)) {
             updateAllWidgets(context, true, 0f);
 
@@ -156,7 +164,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         return "IDR";
     }
 
-    // Simbol valas sesuai currencyService.js (tanpa crypto)
     private static String getCurrencySymbol(String code) {
         switch (code) {
             case "XAU": return "gr";
@@ -247,31 +254,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             views.setInt(R.id.btn_widget_refresh, "setBackgroundColor", pillBgColor);
         }
 
-        views.setTextColor(R.id.tv_widget_pair, primaryColor);
+        views.setTextColor(R.id.tv_widget_source, primaryColor);
+        views.setTextColor(R.id.tv_widget_target, primaryColor);
         views.setTextColor(R.id.tv_widget_swap_icon, secondaryColor);
         views.setTextColor(R.id.tv_widget_refresh_icon, primaryColor);
         views.setTextColor(R.id.tv_widget_rate, rateTextColor);
         views.setTextColor(R.id.tv_widget_sub, subTextColor);
         views.setTextColor(R.id.tv_widget_calc_btn, primaryColor);
-
-        // =========================================================================
-        // FIXED 2x1 LAYOUT & UNIVERSAL CONVERSION (SYNCED WITH currencyService.js)
-        // =========================================================================
-        float density = context.getResources().getDisplayMetrics().density;
-        int rootPad = Math.round(8 * density);
-        int pillPadH = Math.round(6 * density);
-
-        views.setViewPadding(R.id.widget_root, rootPad, rootPad, rootPad, rootPad);
-        views.setViewPadding(R.id.btn_widget_cycle_pair, pillPadH, 0, pillPadH, 0);
-
-        views.setViewVisibility(R.id.tv_widget_swap_icon, View.VISIBLE);
-        views.setViewVisibility(R.id.btn_widget_refresh, View.VISIBLE);
-        views.setViewVisibility(R.id.tv_widget_sub, View.VISIBLE);
-        views.setViewVisibility(R.id.tv_widget_calc_btn, View.VISIBLE);
-
-        views.setTextViewTextSize(R.id.tv_widget_swap_icon, TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        views.setTextViewTextSize(R.id.tv_widget_pair, TypedValue.COMPLEX_UNIT_SP, 11f);
-        views.setTextViewTextSize(R.id.tv_widget_rate, TypedValue.COMPLEX_UNIT_SP, 15f);
 
         List<String> currList = getActiveCurrencies(prefs);
         String targetCurr = getTargetCurrency(prefs);
@@ -293,7 +282,9 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         String targetLabel = "XAU".equals(targetCurr) ? "EMAS" : targetCurr;
         String baseUnit = "XAU".equals(activeCurr) ? "1 Gram" : ("1 " + activeCurr);
 
-        views.setTextViewText(R.id.tv_widget_pair, sourceLabel + " → " + targetLabel);
+        // Set teks kiri (asal) & kanan (tujuan) secara terpisah
+        views.setTextViewText(R.id.tv_widget_source, sourceLabel);
+        views.setTextViewText(R.id.tv_widget_target, "→ " + targetLabel);
 
         if (rate <= 0) {
             views.setTextViewText(R.id.tv_widget_rate, "---");
@@ -322,8 +313,8 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         } else {
             views.setTextViewText(R.id.tv_widget_sub, baseUnit + timeSuffix);
         }
-        // =========================================================================
 
+        // Klik area luar pill -> buka kalkulator
         Intent openCalcIntent = new Intent(context, CalculatorSubActivity.class);
         openCalcIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPending = PendingIntent.getActivity(
@@ -331,22 +322,25 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_root, openPending);
 
-        Intent cycleIntent = new Intent(context, WgenCalculatorWidget.class);
-        cycleIntent.setAction(ACTION_CYCLE_CURRENCY);
-        cycleIntent.setPackage(context.getPackageName());
-        PendingIntent cyclePending = PendingIntent.getBroadcast(
-            context, 1, cycleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        // Klik KIRI pill (tv_widget_source) -> ubah mata uang asal (kiri)
+        Intent cycleSourceIntent = new Intent(context, WgenCalculatorWidget.class);
+        cycleSourceIntent.setAction(ACTION_CYCLE_SOURCE);
+        cycleSourceIntent.setPackage(context.getPackageName());
+        PendingIntent cycleSourcePending = PendingIntent.getBroadcast(
+            context, 1, cycleSourceIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.btn_widget_cycle_pair, cyclePending);
+        views.setOnClickPendingIntent(R.id.tv_widget_source, cycleSourcePending);
 
+        // Klik KANAN pill (btn_widget_target: mencakup "→ JPY ⇄") -> ubah mata uang tujuan (kanan)
         Intent cycleTargetIntent = new Intent(context, WgenCalculatorWidget.class);
         cycleTargetIntent.setAction(ACTION_CYCLE_TARGET);
         cycleTargetIntent.setPackage(context.getPackageName());
         PendingIntent cycleTargetPending = PendingIntent.getBroadcast(
             context, 3, cycleTargetIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.tv_widget_swap_icon, cycleTargetPending);
+        views.setOnClickPendingIntent(R.id.btn_widget_target, cycleTargetPending);
 
+        // Klik tombol refresh
         Intent refreshIntent = new Intent(context, WgenCalculatorWidget.class);
         refreshIntent.setAction(ACTION_REFRESH_RATE);
         refreshIntent.setPackage(context.getPackageName());
@@ -358,18 +352,13 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
         manager.updateAppWidget(widgetId, views);
     }
 
-    /**
-     * Logika konversi 2 jalur emas & valas sesuai getGoldPricePerGram di currencyService.js
-     */
     private static double getCrossRateSynced(SharedPreferences prefs, String fromCurr, String toCurr) {
         if (fromCurr.equalsIgnoreCase(toCurr)) return 1.0;
 
-        // 1. Konversi DARI Emas (XAU)
         if ("XAU".equalsIgnoreCase(fromCurr)) {
             if ("IDR".equalsIgnoreCase(toCurr)) {
-                return getRateInIdr(prefs, "XAU"); // Jalur 1: Harga Antam IDR
+                return getRateInIdr(prefs, "XAU");
             }
-            // Jalur 2: Harga Spot Dunia (+ pajak 3.5% khusus JPY)
             double spotGoldInIdr = getRateInIdr(prefs, "XAU_SPOT_IDR");
             if (spotGoldInIdr <= 0) {
                 double antamIdr = getRateInIdr(prefs, "XAU");
@@ -386,7 +375,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             return 0.0;
         }
 
-        // 2. Konversi KE Emas (XAU)
         if ("XAU".equalsIgnoreCase(toCurr)) {
             if ("IDR".equalsIgnoreCase(fromCurr)) {
                 double goldIdr = getRateInIdr(prefs, "XAU");
@@ -404,7 +392,6 @@ public class WgenCalculatorWidget extends AppWidgetProvider {
             return 0.0;
         }
 
-        // 3. Konversi Valas biasa
         double fromInIdr = getRateInIdr(prefs, fromCurr);
         double toInIdr = getRateInIdr(prefs, toCurr);
         if (fromInIdr > 0 && toInIdr > 0) {
