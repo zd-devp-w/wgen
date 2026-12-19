@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import ContractClauseBuilder from './ContractClauseBuilder';
+import PatentContractEditor from './PatentContractEditor';
+import { getCustomContractLimits } from './utils/customContractLimits';
 
 export default function DebtFormModal({
   language = 'id',
@@ -224,7 +226,31 @@ export default function DebtFormModal({
       setCustomClauses([]);
     }
   }, [isOpen, initialData, categories, loanTypes, managerCurrency]);
+  useEffect(() => {
+    if (!isOpen || !amount) return;
 
+    const customLim = getCustomContractLimits({
+      isActive: customClauses.length > 0,
+      clauses: customClauses,
+      currencyCode: debtCurrency,
+      liveRates
+    });
+
+    const cleanCurr = (debtCurrency || 'IDR').toUpperCase();
+    const fallbackMaxIdr = lateFeeMode === 'micro' ? 500000 : 50000000;
+    const fallbackMax =
+      cleanCurr === 'IDR'
+        ? fallbackMaxIdr
+        : Math.max(1, Math.round(convertCurrencyDynamic(fallbackMaxIdr, 'IDR', cleanCurr, liveRates)));
+
+    const maxAllowed = customLim ? customLim.maxVal : fallbackMax;
+    const rawDigits = String(amount).replace(/\D/g, '');
+    const num = Number(rawDigits);
+
+    if (rawDigits && !isNaN(num) && num > maxAllowed) {
+      setAmount(String(maxAllowed));
+    }
+  }, [isOpen, amount, customClauses, debtCurrency, lateFeeMode, liveRates]);
   if (!isOpen) return null;
 
   const isEditing = Boolean(initialData?.id);
@@ -238,7 +264,7 @@ export default function DebtFormModal({
   const getContractLimits = ({ isMicro = false, hasCollateral = false, currencyCode = 'IDR' }) => {
     const cleanCurr = (currencyCode || 'IDR').toUpperCase();
     const minIdr = isMicro ? 100000 : 300000;
-    const maxIdr = isMicro ? 500000 : hasCollateral ? 50000000 : 10999999;
+    const maxIdr = isMicro ? 500000 : 50000000;
 
     const minVal =
       cleanCurr === 'IDR'
@@ -427,6 +453,15 @@ export default function DebtFormModal({
     hasCollateral: collateral,
     currencyCode: debtCurrency
   });
+ const customLimits = getCustomContractLimits({
+    isActive: customClauses.length > 0,
+    clauses: customClauses,
+    currencyCode: debtCurrency,
+    liveRates
+  });
+
+  const activeLimits = customLimits || modalLimits;
+  
 
   return (
     <div className="fixed inset-0 z-[999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-24 sm:pb-6 overflow-y-auto">
@@ -518,7 +553,7 @@ export default function DebtFormModal({
               <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                 <label className="text-xs font-semibold text-slate-400">{t.loanAmount} *</label>
                 <span className="text-[11px] font-bold text-emerald-400">
-                  Maks: {modalLimits.cleanCurr} {formatNumberWithSeparator(modalLimits.maxVal)}
+                  Maks: {activeLimits.cleanCurr} {formatNumberWithSeparator(activeLimits.maxVal)}
                 </span>
               </div>
               <input
@@ -528,18 +563,17 @@ export default function DebtFormModal({
                 value={formatNumberWithSeparator(amount)}
                 onChange={(e) => {
                   const rawDigits = e.target.value.replace(/\D/g, '');
-                  const clamped = clampContractAmount(rawDigits, modalLimits);
+                  const clamped = clampContractAmount(rawDigits, activeLimits);
                   setAmount(clamped);
                 }}
                 className={`w-full rounded-xl p-2.5 text-sm border ${inputBg}`}
               />
               <p className="text-[10px] text-slate-400 mt-1">
-                {modalLimits.contractLabel}: Min {modalLimits.cleanCurr}{' '}
-                {formatNumberWithSeparator(modalLimits.minVal)} – Maks {modalLimits.cleanCurr}{' '}
-                {formatNumberWithSeparator(modalLimits.maxVal)}
+                {activeLimits.contractLabel}: Min {activeLimits.cleanCurr}{' '}
+                {formatNumberWithSeparator(activeLimits.minVal)} – Maks {activeLimits.cleanCurr}{' '}
+                {formatNumberWithSeparator(activeLimits.maxVal)}
               </p>
             </div>
-
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-400 flex items-center gap-1">
@@ -933,6 +967,28 @@ export default function DebtFormModal({
             language={language}
             clauses={customClauses}
             onChangeClauses={setCustomClauses}
+            boxClass={bgInnerBox}
+            inputBg={inputBg}
+            buttonClass={`bg-gradient-to-r ${themeStyle.gradientBtn} text-white shadow`}
+            isDarkMode={isDarkMode}
+          />
+          {/* Editor Salinan Kontrak Paten (Simpan & Pilih Template Tanpa Ubah Asli) */}
+          <PatentContractEditor
+            language={language}
+            t={t}
+            clauses={customClauses}
+            onChangeClauses={setCustomClauses}
+            hasCollateral={collateral}
+            isMicro={lateFeeMode === 'micro'}
+            isInstallment={isInstallment}
+            installmentCount={installmentCount}
+            principalDisplay={
+              amount
+                ? `${getCurrencySymbolDynamic(debtCurrency)} ${formatNumberWithSeparator(amount)} (${debtCurrency})`
+                : '......'
+            }
+            bonusPercent={bonusPercent || 0}
+            collateralDesc={collateralDesc || '-'}
             boxClass={bgInnerBox}
             inputBg={inputBg}
             buttonClass={`bg-gradient-to-r ${themeStyle.gradientBtn} text-white shadow`}
