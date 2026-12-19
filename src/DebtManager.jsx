@@ -12,6 +12,10 @@ import QrLoanHub from './QrLoanHub';
 import { deleteSettledLoanApplication } from './services/qrLoanService';
 import DebtFormModal from './DebtFormModal';
 import { buildAdjustedContractHtml } from './utils/contractParser';
+import {
+  buildLongTenorPagesHtml,
+  getLongTenorText
+} from './utils/longTenorSimulation';
 import { showConfirm } from './lib/dialog';
 
 export default function DebtManager({ language = 'id', themeProp, isDarkModeProp }) {
@@ -364,7 +368,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       placeDateLabel: 'Tempat / Tanggal Kesepakatan:',
       signParty1: 'PIHAK PERTAMA\n(Pemberi Pinjaman)',
       signParty2: 'PIHAK KEDUA\n(Peminjam)',
-      page3Header: 'LAMPIRAN SIMULASI TENOR 1 – 12 BULAN & ACUAN DENDA',
+      page3Header: 'SIMULASI TENOR 1 – 12 BULAN & ACUAN DENDA',
       page3PrincipalBadge: 'POKOK',
       page3StampTitle: 'STAMP HISTORI AKTUAL & STATUS KETERLAMBATAN TRANSAKSI',
       page3PenaltyRefTitle: 'ACUAN DENDA KONTRAK (PASAL 2) — GRACE PERIOD 1 HARI',
@@ -615,12 +619,12 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       placeDateLabel: '締結地 / 締結日：',
       signParty1: '甲（貸付人・債権者）',
       signParty2: '乙（借入人・債務者）',
-      page3Header: '別紙：分割返済シミュレーション（1〜12ヶ月）および延滞基準',
+      page3Header: '1～12ヶ月の返済期間と違約金基準のシミュレーション',
       page3PrincipalBadge: '元本',
       page3StampTitle: '実際の返済タイムスタンプおよび延滞ステータス記録',
       page3PenaltyRefTitle: '契約延滞基準（第2条）— 猶予期間1日',
       page3NoHistoryNote: '返済履歴はまだ登録されていません。延滞損害金は期日後2日目より当初元本に対して単利で計算されます。',
-      page3NoteTitle: '分割計算および延滞金に関する注記：',
+      page3NoteTitle: ' 返済期間と違約金の計算に関する注記:',
       page3NoteBody: '上記シミュレーションは契約上の実際の謝礼・利息率を当初元本に適用して算出しています。延滞損害金は第2条に基づき1日の猶予期間経過後に適用されます。',
       tenorLabel: '期間',
       monthShort: 'ヶ月',
@@ -866,7 +870,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       placeDateLabel: 'Place / Date of Execution:',
       signParty1: 'FIRST PARTY\n(Lender / Creditor)',
       signParty2: 'SECOND PARTY\n(Borrower / Debtor)',
-      page3Header: 'APPENDIX: 1–12 MONTH TENOR SIMULATION & PENALTY REFERENCE',
+      page3Header: '1–12 MONTH TENOR SIMULATION & PENALTY REFERENCE',
       page3PrincipalBadge: 'PRINCIPAL',
       page3StampTitle: 'ACTUAL PAYMENT STAMPS & OVERDUE AUDIT LOG',
       page3PenaltyRefTitle: 'CONTRACT PENALTY REFERENCE (ARTICLE 2) — 1-DAY GRACE PERIOD',
@@ -1117,7 +1121,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       placeDateLabel: 'مكان وتاريخ التوقيع:',
       signParty1: 'الطرف الأول\n(المقرض / الدائن)',
       signParty2: 'الطرف الثاني\n(المقترض / المدين)',
-      page3Header: 'ملحق: محاكاة الأقساط (1 – 12 شهراً) ومرجع الغرامات',
+      page3Header: 'محاكاة مدة 1–12 شهرًا ومرجع الغرامة',
       page3PrincipalBadge: 'الأصل',
       page3StampTitle: 'سجل الطوابع الزمنية الفعلية وحالة التأخير',
       page3PenaltyRefTitle: 'مرجع غرامات العقد (المادة 2) — فترة سماح يوم واحد',
@@ -1368,12 +1372,12 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       placeDateLabel: '签署地点 / 日期：',
       signParty1: '甲方（出借人 / 债权人）',
       signParty2: '乙方（借款人 / 债务人）',
-      page3Header: '附件：1 – 12 个月分期模拟及滞纳金参考表',
+      page3Header: '1–12个月期限模拟与罚金参考',
       page3PrincipalBadge: '本金',
       page3StampTitle: '实际还款时间戳及逾期状态审计记录',
       page3PenaltyRefTitle: '合同滞纳金参考（第二条）— 1 天宽限期',
       page3NoHistoryNote: '暂无还款时间戳记录。滞纳金自到期日后第 2 天起按初始本金单利计算。',
-      page3NoteTitle: '分期与滞纳金计算说明：',
+      page3NoteTitle: '期限与罚金计算说明:',
       page3NoteBody: '以上模拟表按合同实际约定的报酬/利息比例及初始本金计算；逾期滞纳金依据第二条在 1 天宽限期后生效。',
       tenorLabel: '期数',
       monthShort: '个月',
@@ -1983,6 +1987,23 @@ const t = translations[language] || translations['id'];
       setTimeout(() => setCopiedDebtId(null), 2500);
     }
   };
+  const [enableLongTenorSim, setEnableLongTenorSim] = useState(() => {
+  return localStorage.getItem('wgen_enable_long_tenor') === 'true';
+});
+
+const [longTenorRange, setLongTenorRange] = useState(() => {
+  return localStorage.getItem('wgen_long_tenor_range') || '13-24';
+});
+
+useEffect(() => {
+  localStorage.setItem('wgen_enable_long_tenor', String(enableLongTenorSim));
+}, [enableLongTenorSim]);
+
+useEffect(() => {
+  localStorage.setItem('wgen_long_tenor_range', longTenorRange);
+}, [longTenorRange]);
+
+const lt = getLongTenorText(language);
 
   const formatHistoryLogSummary = (log, currencyCode, debt = null) => {
     const dSym = getCurrencySymbolDynamic(currencyCode || managerCurrency);
@@ -2942,6 +2963,25 @@ const t = translations[language] || translations['id'];
 
     const leftTenorCards = [1, 2, 3, 4, 5, 6].map(buildTenorCardHtml).join('');
     const rightTenorCards = [7, 8, 9, 10, 11, 12].map(buildTenorCardHtml).join('');
+    const longTenorPagesHtml = enableLongTenorSim
+  ? buildLongTenorPagesHtml({
+      debt,
+      rangeKey: longTenorRange,
+      language,
+      c,
+      t,
+      dSym,
+      principalVal,
+      rewardLabel,
+      actualBonusPct,
+      samplePenalty1to28,
+      samplePenaltyMax,
+      isRtl,
+      addMonthsSafely,
+      formatLocalDateStr,
+      buildTenorCardHtml
+    })
+  : '';
 
     const actualPenaltyLogs = (debt.paymentHistory || []).filter(
       (log) => Number(log.daysLate) > 0 || Number(log.lateFeeCharged) > 0
@@ -3841,6 +3881,7 @@ const t = translations[language] || translations['id'];
           <span>${t.footerText} — #${debt.id} (${debt.name})</span>
         </div>
       </div>
+      ${longTenorPagesHtml}
 
       <!-- ==================== HALAMAN 4: LEMBAR KHUSUS 7 FOTO BUKTI ==================== -->
       <div class="page-sheet" dir="${isRtl ? 'rtl' : 'ltr'}">
@@ -4084,6 +4125,46 @@ const t = translations[language] || translations['id'];
           <span className={`font-bold ${themeStyle.textAccent}`}>{visibleDebts.length} / {filteredDebts.length}</span>
         </div>
       )}
+      {/* Toggle & Pilihan Rentang Simulasi Tenor Panjang (13 - 36 Bulan) */}
+      <div className={`mb-5 px-4 py-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bgInnerBox}`}>
+        <label className="flex items-start sm:items-center gap-3 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={enableLongTenorSim}
+            onChange={(e) => setEnableLongTenorSim(e.target.checked)}
+            className="w-4 h-4 mt-0.5 sm:mt-0 accent-emerald-500 rounded cursor-pointer"
+          />
+          <div>
+            <span className={`text-sm font-bold block ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+              {lt.toggleLabel}
+            </span>
+            <span className="text-[11px] text-slate-400 block">
+              {lt.toggleHint}
+            </span>
+          </div>
+        </label>
+
+        {enableLongTenorSim && (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+              {lt.rangeLabel}
+            </span>
+            <select
+              value={longTenorRange}
+              onChange={(e) => setLongTenorRange(e.target.value)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold border focus:outline-none cursor-pointer ${inputBg}`}
+            >
+              <option value="13-18">13 – 18 {lt.rangeUnit}</option>
+              <option value="19-24">19 – 24 {lt.rangeUnit}</option>
+              <option value="25-30">25 – 30 {lt.rangeUnit}</option>
+              <option value="31-36">31 – 36 {lt.rangeUnit}</option>
+              <option value="13-24">13 – 24 {lt.rangeUnit}</option>
+              <option value="25-36">25 – 36 {lt.rangeUnit}</option>
+              <option value="13-36">{lt.rangeAll}</option>
+            </select>
+          </div>
+        )}
+      </div>
 
       {/* Debt Cards / List View */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
