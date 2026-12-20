@@ -2194,8 +2194,9 @@ const lt = getLongTenorText(language);
       uploadedContractFileName, uploadedContractText
     } = formData;
 
-    if (!name || !amount) {
-      alert(t.fillRequired);
+    const cleanAmount = String(amount || '').replace(/\D/g, '');
+    if (!cleanAmount || Number(cleanAmount) <= 0) {
+      alert('Nominal pinjaman wajib diisi!');
       return;
     }
 
@@ -2707,6 +2708,11 @@ const lt = getLongTenorText(language);
   };
 
   // Download Detail HTML - 4 Halaman A4
+  const blankText = (val) => (val && String(val).trim() !== '' && String(val).trim() !== '-' ? val : '&nbsp;');
+    const blankLine = (val, minWidth = '140px') => {
+      if (val && String(val).trim() !== '' && String(val).trim() !== '-') return val;
+      return `<span style="display:inline-block; min-width:${minWidth}; border-bottom:1px dotted #475569; height:12px;">&nbsp;</span>`;
+    };
   const handleDownloadHTMLDetail = (debt) => {
     const c = t.contract;
     const dCurr = debt.currency || managerCurrency;
@@ -3685,16 +3691,24 @@ const lt = getLongTenorText(language);
         <div class="parties-grid">
           <div class="party-box">
             <h4>${c.party1Title}</h4>
-            <p>${c.fieldName}: <strong>${debt.lenderName || '-'}</strong></p>
-            <p>${c.fieldId}: ${debt.creditorIdNo || '-'}</p>
+            <p>${c.fieldName}: <strong>${blankLine(debt.lenderName, '180px')}</strong></p>
+            <p>${c.fieldId}: ${blankLine(debt.creditorIdNo, '180px')}</p>
           </div>
           <div class="party-box">
             <h4>${c.party2Title}</h4>
-            <p>${c.fieldName}: <strong>${debt.name}</strong></p>
-            <p>${c.fieldId}: ${debt.debtorIdNo || '-'}</p>
-            <p>${c.fieldAddress}: ${debt.debtorAddress || '-'}</p>
-            <p>${c.fieldPhone}: ${debt.borrowerPhone || '-'} / ${debt.emergencyPhone || '-'}</p>
-            <p>${c.fieldDebtorAccount || t.debtorAccountLabel}: <strong>${debt.debtorAccountInfo || '-'}</strong></p>
+            <p>${c.fieldName}: <strong>${blankLine(debt.name, '180px')}</strong></p>
+            <p>${c.fieldId}: ${blankLine(debt.debtorIdNo, '180px')}</p>
+            <p style="margin-top: 6px; margin-bottom: 4px;">
+              ${c.fieldAddress}:
+              ${
+                debt.debtorAddress?.trim()
+                  ? `<span style="line-height: 1.6;"> ${debt.debtorAddress}</span>`
+                  : `<span style="display:block; border-bottom:1px dotted #475569; height:18px; margin-top:4px;"></span>
+                     <span style="display:block; border-bottom:1px dotted #475569; height:18px; margin-top:4px; margin-bottom:6px;"></span>`
+              }
+            </p>
+            <p>${c.fieldPhone}: ${blankLine(debt.borrowerPhone, '100px')} / ${blankLine(debt.emergencyPhone, '100px')}</p>
+            <p>${c.fieldDebtorAccount || t.debtorAccountLabel}: <strong>${blankLine(debt.debtorAccountInfo, '160px')}</strong></p>
           </div>
         </div>
         ${contractBodyHtml}
@@ -3987,8 +4001,9 @@ const lt = getLongTenorText(language);
     </body>
     </html>`;
 
-    const safePrefix = hasCollateralFlag ? 'Perjanjian_&_Detail_Pinjaman_' : 'Perjanjian_Pinjaman_Pribadi_';
-    const fileName = `${safePrefix}${debt.name.replace(/\s+/g, '_')}.html`;
+   const safePrefix = hasCollateralFlag ? 'Perjanjian_&_Detail_Pinjaman_' : 'Perjanjian_Pinjaman_Pribadi_';
+    const safeName = (debt.name || 'Draft').trim().replace(/\s+/g, '_');
+    const fileName = `${safePrefix}${safeName}.html`;
 
     if (window.AndroidDownloader && typeof window.AndroidDownloader.saveFile === 'function') {
       const encodeBase64 = (str) => {
@@ -4015,7 +4030,7 @@ const lt = getLongTenorText(language);
   const filteredDebts = debts.filter(d => {
     const matchesCategory = selectedCategoryFilter === 'ALL' || d.category === selectedCategoryFilter;
     const q = searchQuery.toLowerCase();
-    const matchesSearch = d.name.toLowerCase().includes(q) ||
+    const matchesSearch = (d.name || '').toLowerCase().includes(q) ||
                           (d.lenderName && d.lenderName.toLowerCase().includes(q)) ||
                           (d.debtorAddress && d.debtorAddress.toLowerCase().includes(q)) ||
                           (d.qrApplicationId && String(d.qrApplicationId).toLowerCase().includes(q)) ||
@@ -4181,6 +4196,7 @@ const lt = getLongTenorText(language);
             const isFullyPaid = debt.statusKey === 'paid' || (debt.totalPaidAmount && debt.totalPaidAmount >= effectiveTotalAmount);
             const isMinimized = !!minimizedCards[debt.id];
             const reminderInfo = getDueReminderStatus(debt, lateInfo, isFullyPaid);
+            const isDraftItem = debt.isDraft || !String(debt.name || '').trim();
 
             let progressPercent = 0;
             if (isFullyPaid) {
@@ -4251,13 +4267,20 @@ const lt = getLongTenorText(language);
                         </button>
                       </div>
 
-                      <h3
+                     <h3
                         className={`text-lg sm:text-xl font-bold mt-2 flex items-center gap-2 min-w-0 ${
                           isDarkMode ? 'text-white' : 'text-slate-900'
                         }`}
                       >
                         <User className={`w-5 h-5 shrink-0 ${themeStyle.textAccent}`} />
-                        <span className="truncate">{debt.name}</span>
+                        <span className="truncate">
+                          {debt.name?.trim() ? debt.name : 'Tanpa Nama'}
+                        </span>
+                        {isDraftItem && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0">
+                            (DRAFT)
+                          </span>
+                        )}
                       </h3>
 
                       {debt.lenderName && (

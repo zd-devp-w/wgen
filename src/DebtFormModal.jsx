@@ -378,12 +378,28 @@ export default function DebtFormModal({
     onClose();
   };
 
-  const handleFormSubmit = (e) => {
+ const handleFormSubmit = (e) => {
     e.preventDefault();
-    if (!name || !amount) {
-      alert(t.fillRequired);
+    const cleanAmount = String(amount || '').replace(/\D/g, '');
+    if (!cleanAmount || Number(cleanAmount) <= 0) {
+      alert(t.fillRequired || 'Nominal pinjaman wajib diisi!');
       return;
     }
+
+    // Jika nama kosong, otomatis ditandai sebagai Draft
+    const isDraft = !name.trim();
+
+    onSubmitDebt({
+      id: initialData?.id || null,
+      qrApplicationId: initialData?.qrApplicationId || '',
+      name: name.trim(), // Biarkan kosong ('') kalau draft, jangan diisi '-'
+      isDraft,
+      // ... (semua field lainnya tetap sama)
+      customClauses
+    });
+
+    clearPendingQrSession();
+  
 
     onSubmitDebt({
       id: initialData?.id || null,
@@ -473,14 +489,15 @@ export default function DebtFormModal({
         <form onSubmit={handleFormSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
+              
               <label className="block text-xs font-semibold text-slate-400 mb-1 flex items-center gap-1">
-                <User className="w-3.5 h-3.5" /> {t.nameLabel} *
+                <User className="w-3.5 h-3.5" /> {t.nameLabel}
               </label>
               <input
                 type="text"
-                required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                placeholder="Kosongkan untuk simpan sebagai Draft..."
                 className={`w-full rounded-xl p-2.5 text-sm border ${inputBg}`}
               />
             </div>

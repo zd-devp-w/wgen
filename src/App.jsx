@@ -35,6 +35,7 @@ import { registerDialogHandler } from './lib/dialog';
 
 // Import Assets & Components
 import logoWGen from './assets/logo-wgen.png';
+import logoHeader from './assets/logo-header.png';
 import logoW from './assets/logo-w.png';
 import logoPlus from './assets/logo-plus.png';
 import SplitBillFloatingBubble from './SplitBillFloatingBubble';
@@ -615,7 +616,7 @@ export default function App() {
           {/* Header Ringkas Sub-App */}
           <div className="px-3 pt-3 pb-1 max-w-2xl mx-auto w-full flex justify-between items-center z-10">
             <div className="flex items-center gap-2">
-              <img src={logoWGen} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
+              <img src={logoHeader} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
             </div>
             <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`}>
               WGEN Sub-App
@@ -926,7 +927,7 @@ export default function App() {
             onClick={() => handleTabChange('home')}
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <img src={logoWGen} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
+            <img src={logoHeader} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
           </motion.div>
           {isLocked && (
             <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">
