@@ -380,9 +380,10 @@ export default function DebtFormModal({
 
  const handleFormSubmit = (e) => {
     e.preventDefault();
-    const cleanAmount = String(amount || '').replace(/\D/g, '');
+    const rawVal = amount ?? initialData?.amount ?? initialData?.principalAmount ?? 0;
+    const cleanAmount = String(rawVal).replace(/\D/g, '');
     if (!cleanAmount || Number(cleanAmount) <= 0) {
-      alert(t.fillRequired || 'Nominal pinjaman wajib diisi!');
+      alert(t.fillRequired);
       return;
     }
 
@@ -497,7 +498,7 @@ export default function DebtFormModal({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Kosongkan untuk simpan sebagai Draft..."
+                placeholder=" "
                 className={`w-full rounded-xl p-2.5 text-sm border ${inputBg}`}
               />
             </div>

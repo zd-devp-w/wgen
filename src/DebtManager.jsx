@@ -254,7 +254,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     hasCollateralText: 'ADA',
     sigDebtor: 'Tanda Tangan Peminjam (Debitur)',
     sigCreditor: 'Tanda Tangan Pemberi Pinjaman (Kreditur)',
-    fingerprintText: 'CAP / JARI',
+    fingerprintText: 'SIDIK JARI / Meterai',
     tableNoLabel: 'No',
     legalDisclaimerTitle: 'PEMBERITAHUAN & DISCLAIMER HUKUM:',
     legalDisclaimerText: 'Halaman ini merupakan lampiran rincian transaksi, bukti pendukung, dan riwayat pembayaran yang menjadi satu kesatuan tidak terpisahkan dari Perjanjian Pinjaman Pribadi pada Halaman 1. Dokumen ini dicetak melalui aplikasi WGen Note yang berfungsi murni sebagai alat pencatat administrasi pribadi (bukan lembaga keuangan maupun layanan P2P Lending), sehingga seluruh isi kesepakatan sepenuhnya menjadi tanggung jawab kedua belah pihak sesuai ketentuan hukum perdata yang berlaku.',
@@ -263,7 +263,9 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     flexible: 'Fleksibel',
     photoAttached: '✓ Foto Terlampir',
     confirmDelete: 'Yakin ingin menghapus catatan pinjaman ini?',
-    fillRequired: 'Nama Peminjam dan Nominal wajib diisi!',
+    fillRequired: 'Nominal wajib diisi!',
+    saveSuccess: 'Data pinjaman berhasil disimpan!',
+    updateSuccess: 'Perubahan berhasil disimpan!',
     payModalTitle: 'Pencatatan Pembayaran / Angsuran',
     payAmountLabel: 'Nominal Pembayaran',
     payMethodTxLabel: 'Metode Pembayaran Transaksi',
@@ -505,7 +507,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     hasCollateralText: 'あり',
     sigDebtor: '債務者署名',
     sigCreditor: '債権者署名',
-    fingerprintText: '指紋',
+    fingerprintText: '指紋 / 収入印紙',
     tableNoLabel: '番号',
     legalDisclaimerTitle: '添付書類に関する注記および法的免責事項：',
     legalDisclaimerText: '本ページは、取引明細、証拠資料、および返済履歴を記載した添付書類であり、第1ページの「個人間金銭消費貸借契約書」と不可分一体の構成要素を成すものです。本書は個人の管理記録ツール「WGen Note」を通じて出力されたものであり、すべての合意内容および法的責任は適用される民法の規定に基づき当事者双方が負うものとします。',
@@ -514,7 +516,9 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     flexible: '柔軟・未定',
     photoAttached: '✓ 写真添付済み',
     confirmDelete: 'この借入記録を削除してもよろしいですか？',
-    fillRequired: '名前と金額は必須項目です！',
+    fillRequired: '金額は必須項目です！',
+    saveSuccess: '借入データを保存しました！',
+    updateSuccess: '変更を保存しました！',
     payModalTitle: '返済・分割支払いの登録',
     payAmountLabel: '返済金額',
     payMethodTxLabel: '今回の支払方法',
@@ -756,7 +760,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     hasCollateralText: 'YES',
     sigDebtor: 'Debtor Signature',
     sigCreditor: 'Creditor Signature',
-    fingerprintText: 'FINGER',
+    fingerprintText: 'FINGER / Duty Stamp',
     tableNoLabel: 'No',
     legalDisclaimerTitle: 'ATTACHMENT NOTICE & LEGAL DISCLAIMER:',
     legalDisclaimerText: 'This page serves as an attachment detailing transaction records, supporting proof, and payment history, forming an integral part of the Personal Loan Agreement on Page 1. Generated via WGen Note strictly as a personal administrative record-keeping tool (neither a financial institution nor a P2P lending service); all agreed terms remain the sole responsibility of both parties under applicable civil laws.',
@@ -765,7 +769,9 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     flexible: 'Flexible',
     photoAttached: '✓ Photo Attached',
     confirmDelete: 'Are you sure you want to delete this loan record?',
-    fillRequired: 'Name and Amount are required!',
+    fillRequired: 'Amount is required!',
+    saveSuccess: 'Loan record saved successfully!',
+    updateSuccess: 'Changes saved successfully!',
     payModalTitle: 'Record Payment / Installment',
     payAmountLabel: 'Payment Amount',
     payMethodTxLabel: 'Transaction Payment Method',
@@ -1007,7 +1013,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     hasCollateralText: 'نعم',
     sigDebtor: 'توقيع المدين',
     sigCreditor: 'توقيع الدائن',
-    fingerprintText: 'بصمة',
+    fingerprintText: 'بصمة / طابع دمغة',
     tableNoLabel: 'م',
     legalDisclaimerTitle: 'إشعار المرفقات وإخلاء المسؤولية القانونية:',
     legalDisclaimerText: 'تُعد هذه الصفحة ملحقاً يتضمن تفاصيل المعاملات، والمستندات الداعمة، وسجل المدفوعات، وتشكل جزءاً لا يتجزأ من اتفاقية القرض الشخصي الواردة في الصفحة الأولى. تم إصدار هذا المستند عبر تطبيق WGen Note كأداة لتسجيل الإدارة الشخصية فقط، وتقع كافة الالتزامات القانونية على عاتق الطرفين وفقاً لأحكام القانون المدني المعمول به.',
@@ -1016,7 +1022,9 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     flexible: 'مرن',
     photoAttached: '✓ تم إرفاق الصورة',
     confirmDelete: 'هل أنت متأكد من حذف هذا السجل؟',
-    fillRequired: 'الاسم والمبلغ مطلوبان!',
+    fillRequired: 'المبلغ مطلوب!',
+    saveSuccess: 'تم حفظ بيانات القرض بنجاح!',
+    updateSuccess: 'تم حفظ التعديلات بنجاح!',
     payModalTitle: 'تسجيل الدفع / القسط',
     payAmountLabel: 'مبلغ الدفع',
     payMethodTxLabel: 'طريقة الدفع للمعاملة',
@@ -1258,7 +1266,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     hasCollateralText: '有',
     sigDebtor: '债务人签字',
     sigCreditor: '债权人签字',
-    fingerprintText: '指纹',
+    fingerprintText: '指纹 / 印花税票',
     tableNoLabel: '序号',
     legalDisclaimerTitle: '附件说明及法律免责声明：',
     legalDisclaimerText: '本页为交易明细、佐证材料及还款记录附件，与第1页《个人借款协议》构成不可分割的整体。本文档由个人行政记录工具 WGen Note 生成（非金融机构或 P2P 平台），双方依据现行民法各自承担全部约定责任。',
@@ -1267,7 +1275,9 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     flexible: '灵活',
     photoAttached: '✓ 已附加照片',
     confirmDelete: '确定要删除此贷款记录吗？',
-    fillRequired: '姓名和金额为必填项！',
+    fillRequired: '金额为必填项！',
+    saveSuccess: '贷款记录保存成功！',
+    updateSuccess: '更改已保存！',
     payModalTitle: '进行分期还款',
     payAmountLabel: '还款金额',
     payMethodTxLabel: '本次支付方式',
@@ -2194,11 +2204,9 @@ const lt = getLongTenorText(language);
       uploadedContractFileName, uploadedContractText
     } = formData;
 
-    const cleanAmount = String(amount || '').replace(/\D/g, '');
-    if (!cleanAmount || Number(cleanAmount) <= 0) {
-      alert('Nominal pinjaman wajib diisi!');
-      return;
-    }
+    const rawAmount = formData?.amount ?? formData?.principalAmount ?? 0;
+    const cleanAmount = String(rawAmount).replace(/\D/g, '');
+    if (!cleanAmount || Number(cleanAmount) <= 0) return;
 
     const userId = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
     const principal = parseFloat(amount) || 0;
@@ -2371,6 +2379,7 @@ const lt = getLongTenorText(language);
 
     setEditingDebtData(null);
     setIsDebtModalOpen(false);
+    showToast(formDebtId ? t.updateSuccess : t.saveSuccess, 'success');
 
     try {
       await ensureTursoDebtsSchema();
@@ -3079,6 +3088,8 @@ const lt = getLongTenorText(language);
       `;
     }).join('');
     
+    const lenderSignName = debt.lenderName?.trim() ? `(${debt.lenderName.trim()})` : '&nbsp;';
+    const debtorSignName = debt.name?.trim() ? `(${debt.name.trim()})` : '&nbsp;';
     const htmlContent = `<!DOCTYPE html>
     <html lang="${language}" dir="${isRtl ? 'rtl' : 'ltr'}">
     <head>
@@ -3725,23 +3736,23 @@ const lt = getLongTenorText(language);
             <div class="sign-sub-box">
               <p class="sign-role">${c.signParty1}</p>
               <div class="fingerprint-area">
-                ${debt.creditorFingerprint ? `<img src="${debt.creditorFingerprint}" alt="${t.fingerprintText}" />` : t.fingerprintText}
+                ${debt.creditorFingerprint ? `<img src="${debt.creditorFingerprint}" alt="${t.fingerprintText}" />` : " "}
               </div>
               <div class="signature-img-slot">
                 ${debt.creditorSignature ? `<img src="${debt.creditorSignature}" alt="${t.sigCreditor}" />` : ''}
               </div>
-              <div class="sign-line">(${debt.lenderName || t.lenderNameText})</div>
+              <div class="sign-line">${lenderSignName}</div>
             </div>
 
             <div class="sign-sub-box">
               <p class="sign-role">${c.signParty2}</p>
               <div class="fingerprint-area">
-                ${debt.debtorFingerprint ? `<img src="${debt.debtorFingerprint}" alt="${t.fingerprintText}" />` : t.fingerprintText}
+                ${debt.debtorFingerprint ? `<img src="${debt.debtorFingerprint}" alt="${t.fingerprintText}" />` : " "}
               </div>
               <div class="signature-img-slot">
                 ${debt.debtorSignature ? `<img src="${debt.debtorSignature}" alt="${t.sigDebtor}" />` : ''}
               </div>
-              <div class="sign-line">(${debt.name})</div>
+              <div class="sign-line">${debtorSignName}</div>
             </div>
           </div>
         </div>
@@ -3837,22 +3848,22 @@ const lt = getLongTenorText(language);
               <div class="sign-sub-box">
                 <p class="sign-role">${t.sigCreditor}</p>
                 <div class="fingerprint-area">
-                  ${debt.creditorFingerprint ? `<img src="${debt.creditorFingerprint}" alt="${t.fingerprintText}" />` : t.fingerprintText}
+                  ${debt.creditorFingerprint ? `<img src="${debt.creditorFingerprint}" alt="${t.fingerprintText}" />` : ' '}
                 </div>
                 <div class="signature-img-slot">
                   ${debt.creditorSignature ? `<img src="${debt.creditorSignature}" alt="${t.sigCreditor}" />` : ''}
                 </div>
-                <div class="sign-line">(${debt.lenderName || t.lenderNameText})</div>
+                <div class="sign-line">${debt.lenderName || '&nbsp;'}</div>
               </div>
               <div class="sign-sub-box">
                 <p class="sign-role">${t.sigDebtor}</p>
                 <div class="fingerprint-area">
-                  ${debt.debtorFingerprint ? `<img src="${debt.debtorFingerprint}" alt="${t.fingerprintText}" />` : t.fingerprintText}
+                  ${debt.debtorFingerprint ? `<img src="${debt.debtorFingerprint}" alt="${t.fingerprintText}" />` : ' '}
                 </div>
                 <div class="signature-img-slot">
                   ${debt.debtorSignature ? `<img src="${debt.debtorSignature}" alt="${t.sigDebtor}" />` : ''}
                 </div>
-                <div class="sign-line">(${debt.name})</div>
+                <div class="sign-line">${debt.name || '&nbsp;'}</div>
               </div>
             </div>
           </div>
@@ -3892,7 +3903,7 @@ const lt = getLongTenorText(language);
         </div>
 
         <div class="footer">
-          <span>${t.footerText} — #${debt.id} (${debt.name})</span>
+          <span>${t.footerText} — #${debt.id}${debt.name?.trim() ? ` (${debt.name.trim()})` : ''}</span>
         </div>
       </div>
       ${longTenorPagesHtml}
