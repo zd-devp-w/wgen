@@ -151,6 +151,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
   // Kamus Bahasa Lengkap (Termasuk Pasal Perjanjian Kondisional & Lampiran 4 Halaman - 7 Slot Foto)
   const translations = {
   id: {
+    draftBadge: 'DRAF',
     title: 'WGen Manager Pinjaman',
     subtitle: 'Kelola pinjaman, kategori, jaminan, cicilan, kontak peminjam, dan riwayat pembayaran.',
     manageCat: 'Atur Kategori',
@@ -404,6 +405,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     }
   },
   jp: {
+    draftBadge: '下書き',
     title: 'WGen 貸付管理',
     subtitle: '借入、カテゴリ、担保、分割払い、連絡先および返済履歴を管理します。',
     manageCat: 'カテゴリ管理',
@@ -657,6 +659,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     }
   },
   en: {
+    draftBadge: 'DRAFT',
     title: 'WGen Debt Manager',
     subtitle: 'Manage loans, categories, collateral, installments, borrower contact, and payment history.',
     manageCat: 'Manage Categories',
@@ -910,6 +913,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     }
   },
   ar: {
+    draftBadge: 'مسودة',
     title: 'WGen مدير الديون',
     subtitle: 'إدارة القروض، الفئات، الضمانات، والأقساط.',
     manageCat: 'إدارة الفئات',
@@ -1163,6 +1167,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
     }
   },
   cn: {
+    draftBadge: '草稿',
     title: 'WGen 债务管理',
     subtitle: '管理贷款、类别、抵押品和分期付款。',
     manageCat: '管理类别',
@@ -3758,7 +3763,7 @@ const lt = getLongTenorText(language);
         </div>
       </div>
 
-      <!-- ==================== HALAMAN 2: DETAIL RINGKASAN & RIWAYAT PEMBAYARAN ==================== -->
+     <!-- ==================== HALAMAN 2: DETAIL RINGKASAN & RIWAYAT PEMBAYARAN ==================== -->
       <div class="page-sheet page-break">
         <div class="doc-header">
           <span>${t.receiptTitle}</span>
@@ -3767,18 +3772,23 @@ const lt = getLongTenorText(language);
 
         <div class="grid">
           <div class="item"><label>${t.transId}</label><span>#${debt.id}</span></div>
-          <div class="item"><label>${t.loanType}</label><span>${debt.type}</span></div>
+          <div class="item"><label>${t.loanType}</label><span>${blankText(debt.type)}</span></div>
 
-          <div class="item"><label>${t.borrowerName}</label><span>${debt.name}</span></div>
-          <div class="item"><label>${t.lenderNameLabel}</label><span>${debt.lenderName || '-'}</span></div>
+          <div class="item"><label>${t.borrowerName}</label><span>${blankText(debt.name)}</span></div>
+          <div class="item"><label>${t.lenderNameLabel}</label><span>${blankText(debt.lenderName)}</span></div>
 
-          <div class="item"><label>${t.debtorIdLabel}</label><span>${debt.debtorIdNo || '-'}</span></div>
-          <div class="item"><label>${t.creditorIdLabel}</label><span>${debt.creditorIdNo || '-'}</span></div>
+          <div class="item"><label>${t.debtorIdLabel}</label><span>${blankText(debt.debtorIdNo)}</span></div>
+          <div class="item"><label>${t.creditorIdLabel}</label><span>${blankText(debt.creditorIdNo)}</span></div>
 
-          <div class="item" style="grid-column: span 2;"><label>${t.debtorAddressLabel}</label><span>${debt.debtorAddress || '-'}</span></div>
+          <div class="item" style="grid-column: span 2;">
+            <label>${t.debtorAddressLabel}</label>
+            <span style="min-height: 38px; line-height: 1.6; padding-top: 2px; padding-bottom: 6px;">
+              ${blankText(debt.debtorAddress)}
+            </span>
+          </div>
 
-          <div class="item"><label>${t.borrowerPhone}</label><span>${debt.borrowerPhone || '-'}</span></div>
-          <div class="item"><label>${t.emergencyPhone}</label><span>${debt.emergencyPhone || '-'}</span></div>
+          <div class="item"><label>${t.borrowerPhone}</label><span>${blankText(debt.borrowerPhone)}</span></div>
+          <div class="item"><label>${t.emergencyPhone}</label><span>${blankText(debt.emergencyPhone)}</span></div>
 
           <div class="item">
             <label>${t.loanAmount}</label>
@@ -3796,29 +3806,59 @@ const lt = getLongTenorText(language);
             ${debt.paymentAccountInfo && !isCashMethod ? formatPaymentAccountLines(debt.paymentAccountInfo) : ''}
           </div>
 
-          <div class="item"><label>${t.datePinjam}</label><span>${debt.startDate}</span></div>
-          <div class="item"><label>${t.dateTempo}</label><span>${debt.dueDate || t.flexible}</span></div>
+          <div class="item"><label>${t.datePinjam}</label><span>${blankText(debt.startDate)}</span></div>
+          <div class="item"><label>${t.dateTempo}</label><span>${blankText(debt.dueDate)}</span></div>
           
           <div class="item" style="grid-column: span 2;">
-          <label> ${t.debtorAccountLabel}</label>
-            ${debt.debtorAccountInfo ? formatPaymentAccountLines(debt.debtorAccountInfo) : '<span>-</span>'}
+            <label>${t.debtorAccountLabel}</label>
+            ${debt.debtorAccountInfo ? formatPaymentAccountLines(debt.debtorAccountInfo) : '<span>&nbsp;</span>'}
           </div>
 
-          ${(debt.lateFeeMode === 'auto' || debt.lateFeeMode === 'micro' || debt.lateFeePercent > 0 || lateInfo.isLate) ? `
-          <div class="item">
-            <label>${t.lateFeeAmountLabel} (${displayLatePercent}%)</label>
-            <span class="${lateInfo.isLate ? 'late-alert' : ''}">${lateInfo.isLate ? `${dSym} ${lateInfo.lateFeeAmount.toLocaleString()}${lateInfo.daysLate > 0 ? ` (${lateInfo.daysLate} ${t.daysLateText})` : ''}` : `${dSym} 0`}</span>
-          </div>
-          <div class="item">
-            <label>${t.totalBillWithLate}</label>
-            <span class="amount">${dSym} ${lateInfo.effectiveTotal.toLocaleString()}</span>
-          </div>
-          ` : ''}
+          ${(() => {
+            const hasFirstPayment =
+              (Number(debt.totalPaidAmount) || 0) > 0 ||
+              (Array.isArray(debt.paymentHistory) && debt.paymentHistory.length > 0);
+            const showLateSection =
+              debt.lateFeeMode === 'auto' ||
+              debt.lateFeeMode === 'micro' ||
+              debt.lateFeePercent > 0 ||
+              lateInfo.isLate;
 
-          <div class="item" style="grid-column: span 2;"><label>${t.collateral}</label><span>${hasCollateralFlag ? `${t.hasCollateralText} (${debt.collateralDesc || '-'})` : t.hasNoCollateral}</span></div>
-          <div class="item" style="grid-column: span 2;"><label>${t.totalPaidSoFar}</label><span style="color:#000000 !important; font-weight: 800;">${dSym} ${(debt.totalPaidAmount || 0).toLocaleString()} / ${dSym} ${lateInfo.effectiveTotal.toLocaleString()}</span></div>
+            return `
+              ${showLateSection ? `
+              <div class="item">
+                <label>${t.lateFeeAmountLabel}${lateInfo.isLate && displayLatePercent > 0 ? ` (${displayLatePercent}%)` : ''}</label>
+                <span class="${lateInfo.isLate ? 'late-alert' : ''}">
+                  ${lateInfo.isLate && lateInfo.lateFeeAmount > 0
+                    ? `${dSym} ${lateInfo.lateFeeAmount.toLocaleString()}${lateInfo.daysLate > 0 ? ` (${lateInfo.daysLate} ${t.daysLateText})` : ''}`
+                    : '&nbsp;'}
+                </span>
+              </div>
+              <div class="item">
+                <label>${t.totalBillWithLate}</label>
+                <span class="amount">
+                  ${hasFirstPayment || lateInfo.isLate ? `${dSym} ${lateInfo.effectiveTotal.toLocaleString()}` : '&nbsp;'}
+                </span>
+              </div>
+              ` : ''}
+
+              <div class="item" style="grid-column: span 2;">
+                <label>${t.collateral}</label>
+                <span>${hasCollateralFlag ? `${t.hasCollateralText}${debt.collateralDesc?.trim() ? ` (${debt.collateralDesc.trim()})` : ''}` : t.hasNoCollateral}</span>
+              </div>
+
+              <div class="item" style="grid-column: span 2;">
+                <label>${t.totalPaidSoFar}</label>
+                <span style="color:#000000 !important; font-weight: 800;">
+                  ${hasFirstPayment
+                    ? `${dSym} ${(debt.totalPaidAmount || 0).toLocaleString()} / ${dSym} ${lateInfo.effectiveTotal.toLocaleString()}`
+                    : '&nbsp;'}
+                </span>
+              </div>
+            `;
+          })()}
         </div>
-
+        
         <div class="table-box">
           <h3>${t.paymentHistoryTitle}</h3>
           ${(debt.paymentHistory && debt.paymentHistory.length > 0) ? `
@@ -4285,11 +4325,11 @@ const lt = getLongTenorText(language);
                       >
                         <User className={`w-5 h-5 shrink-0 ${themeStyle.textAccent}`} />
                         <span className="truncate">
-                          {debt.name?.trim() ? debt.name : 'Tanpa Nama'}
+                          {debt.name?.trim() ? debt.name : ' '}
                         </span>
                         {isDraftItem && (
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0">
-                            (DRAFT)
+                            ({t.draftBadge || 'DRAFT'})
                           </span>
                         )}
                       </h3>
