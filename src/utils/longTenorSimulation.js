@@ -26,7 +26,7 @@ export const longTenorTranslations = {
     rangeAll: 'すべて（13〜36ヶ月）',
     rangeUnit: 'ヶ月',
     pageHeader: '返済期間と違約金基準のシミュレーション',
-    noteTitle: ' 返済期間と違約金の計算に関する注記:',
+    noteTitle: '返済期間と違約金の計算に関する注記:',
     noteBody: '上記シミュレーションは1〜12ヶ月表の続きとして、契約上の実際の謝礼・利息率を当初元本に適用して算出しています。延滞損害金は第2条に基づきます。'
   },
   en: {
@@ -65,54 +65,35 @@ export function getLongTenorText(language = 'id') {
   return longTenorTranslations[language] || longTenorTranslations.id;
 }
 
-/**
- * Membangun HTML halaman simulasi tenor 13 - 36 bulan
- * dengan class CSS yang sama persis dengan Halaman 3 di DebtManager.jsx
- */
+// Di src/utils/longTenorSimulation.js
+// Ganti isi fungsi buildLongTenorPagesHtml menjadi ini:
 export function buildLongTenorPagesHtml({
   debt,
   rangeKey = '13-24',
   language = 'id',
-  c, // t.contract
-  t, // translations[language]
-  dSym,
-  principalVal,
-  rewardLabel,
-  actualBonusPct,
-  samplePenalty1to28,
-  samplePenaltyMax,
+  c,
   isRtl,
-  addMonthsSafely,
-  formatLocalDateStr,
   buildTenorCardHtml
 }) {
   const lt = getLongTenorText(language);
 
-  // Pecah range menjadi batch maksimal 12 kartu per halaman A4 (6 kiri, 6 kanan)
   let startMonth = 13;
-  let endMonth = 36;
+  let endMonth = 24;
 
   if (rangeKey === '13-18') {
-    startMonth = 13;
-    endMonth = 18;
+    startMonth = 13; endMonth = 18;
   } else if (rangeKey === '19-24') {
-    startMonth = 19;
-    endMonth = 24;
+    startMonth = 19; endMonth = 24;
   } else if (rangeKey === '25-30') {
-    startMonth = 25;
-    endMonth = 30;
+    startMonth = 25; endMonth = 30;
   } else if (rangeKey === '31-36') {
-    startMonth = 31;
-    endMonth = 36;
+    startMonth = 31; endMonth = 36;
   } else if (rangeKey === '13-24') {
-    startMonth = 13;
-    endMonth = 24;
+    startMonth = 13; endMonth = 24;
   } else if (rangeKey === '25-36') {
-    startMonth = 25;
-    endMonth = 36;
+    startMonth = 25; endMonth = 36;
   } else {
-    startMonth = 13;
-    endMonth = 36;
+    startMonth = 13; endMonth = 36;
   }
 
   const allMonths = [];
@@ -120,47 +101,25 @@ export function buildLongTenorPagesHtml({
     allMonths.push(m);
   }
 
-  const pages = [];
-  for (let i = 0; i < allMonths.length; i += 12) {
-    const chunk = allMonths.slice(i, i + 12);
-    const half = Math.ceil(chunk.length / 2);
-    const leftMonths = chunk.slice(0, half);
-    const rightMonths = chunk.slice(half);
+  const half = Math.ceil(allMonths.length / 2);
+  const leftCards = allMonths.slice(0, half).map(buildTenorCardHtml).join('');
+  const rightCards = allMonths.slice(half).map(buildTenorCardHtml).join('');
 
-    const leftCards = leftMonths.map(buildTenorCardHtml).join('');
-    const rightCards = rightMonths.map(buildTenorCardHtml).join('');
-
-    const chunkStart = chunk[0];
-    const chunkEnd = chunk[chunk.length - 1];
-
-    pages.push(`
-      <!-- ==================== HALAMAN TAMBAHAN: SIMULASI TENOR ${chunkStart} s.d. ${chunkEnd} BULAN ==================== -->
-      <div class="page-sheet page-break" dir="${isRtl ? 'rtl' : 'ltr'}">
-        <div class="doc-header" style="margin-bottom: 7px;">
-          <span>${lt.pageHeader} (${chunkStart} – ${chunkEnd} ${lt.rangeUnit})</span>
-          <span class="badge">${c.page3PrincipalBadge}: ${dSym} ${principalVal.toLocaleString()}</span>
-        </div>
-
-        <div class="tenor-two-cols">
-          <div class="tenor-col">
-            ${leftCards}
-          </div>
-          <div class="tenor-col">
-            ${rightCards}
-          </div>
-        </div>
-
-        <div class="disclaimer-box" style="margin-bottom: 6px; padding: 5px 8px; font-size: 6.9pt;">
-          <strong>${lt.noteTitle}</strong>
-          <span>${lt.noteBody} (<strong>${actualBonusPct}%</strong> | <strong>${dSym} ${principalVal.toLocaleString()}</strong>).</span>
-        </div>
-
-        <div class="footer">
-          <span>${t.footerText} — #${debt.id} (${debt.name})</span>
-        </div>
+  // TIDAK pakai <div class="page-sheet page-break"> lagi!
+  // Langsung menyatu di dalam Halaman 3
+  return `
+    <div style="margin: 6px 0 4px 0; padding: 2px 6px; background:#f1f5f9; border-${isRtl ? 'right' : 'left'}: 3px solid #0f172a; font-size: 7pt; font-weight: 800;">
+      ${lt.pageHeader} (${startMonth} – ${endMonth} ${lt.rangeUnit})
+    </div>
+    <div class="tenor-two-cols tenor-compact">
+      <div class="tenor-col">
+        ${leftCards}
       </div>
-    `);
-  }
+      <div class="tenor-col">
+        ${rightCards}
+      </div>
+    </div>
+  `;
 
   return pages.join('');
 }

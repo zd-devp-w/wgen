@@ -7,6 +7,7 @@ import { convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currency
 import ContractClauseBuilder from './ContractClauseBuilder';
 import PatentContractEditor from './PatentContractEditor';
 import { getCustomContractLimits } from './utils/customContractLimits';
+import { getManualDateText } from './utils/manualTenorHelper';
 
 export default function DebtFormModal({
   language = 'id',
@@ -65,6 +66,8 @@ export default function DebtFormModal({
   const [photoEtc2, setPhotoEtc2] = useState('');
 
   const [isInstallment, setIsInstallment] = useState(false);
+  const [isManualDate, setIsManualDate] = useState(false);
+  const manualDateText = getManualDateText(language);
   const [installmentCount, setInstallmentCount] = useState('3');
   const [paidInstallments, setPaidInstallments] = useState('0');
   const [paymentMethodKey, setPaymentMethodKey] = useState('transfer');
@@ -137,7 +140,7 @@ export default function DebtFormModal({
       setEmergencyPhone(initialData.emergencyPhone || '');
       setCollateral(Boolean(initialData.collateral));
       setCollateralDesc(initialData.collateralDesc || '');
-      setStartDate(initialData.startDate || formatLocalDateStr(new Date()));
+      setStartDate(initialData.startDate || '');
       setDueDate(initialData.dueDate || '');
       setStatusKey(initialData.statusKey || (initialData.status === 'Lunas' ? 'paid' : 'active'));
       setImage(initialData.image || null);
@@ -153,6 +156,7 @@ export default function DebtFormModal({
       setPhotoEtc1(initialData.photoEtc1 || '');
       setPhotoEtc2(initialData.photoEtc2 || '');
       setIsInstallment(Boolean(initialData.isInstallment));
+      setIsManualDate(Boolean(initialData.isManualDate));
       setInstallmentCount(initialData.installmentCount ? String(initialData.installmentCount) : '3');
       setPaidInstallments(initialData.paidInstallments ? String(initialData.paidInstallments) : '0');
       setPaymentMethodKey(initialData.paymentMethodKey || 'transfer');
@@ -202,7 +206,7 @@ export default function DebtFormModal({
       setEmergencyPhone('');
       setCollateral(false);
       setCollateralDesc('');
-      setStartDate(formatLocalDateStr(new Date()));
+      setStartDate('');
       setDueDate('');
       setStatusKey('active');
       setImage(null);
@@ -218,6 +222,7 @@ export default function DebtFormModal({
       setPhotoEtc1('');
       setPhotoEtc2('');
       setIsInstallment(false);
+      setIsManualDate(false);
       setInstallmentCount('3');
       setPaidInstallments('0');
       setPaymentMethodKey('transfer');
@@ -387,25 +392,13 @@ export default function DebtFormModal({
       return;
     }
 
-    // Jika nama kosong, otomatis ditandai sebagai Draft
     const isDraft = !name.trim();
 
     onSubmitDebt({
       id: initialData?.id || null,
       qrApplicationId: initialData?.qrApplicationId || '',
-      name: name.trim(), // Biarkan kosong ('') kalau draft, jangan diisi '-'
+      name: name.trim(),
       isDraft,
-      // ... (semua field lainnya tetap sama)
-      customClauses
-    });
-
-    clearPendingQrSession();
-  
-
-    onSubmitDebt({
-      id: initialData?.id || null,
-      qrApplicationId: initialData?.qrApplicationId || '',
-      name,
       lenderName,
       debtorIdNo,
       creditorIdNo,
@@ -438,6 +431,7 @@ export default function DebtFormModal({
       photoEtc1,
       photoEtc2,
       isInstallment,
+      isManualDate,
       installmentCount,
       paidInstallments,
       paymentMethodKey,
@@ -448,7 +442,6 @@ export default function DebtFormModal({
 
     clearPendingQrSession();
   };
-
   const page4IdentitySlots = [
     { label: t.contract.photoSlotIdDebtor, val: photoIdDebtor, set: setPhotoIdDebtor },
     { label: t.contract.photoSlotSelfieDebtor, val: photoSelfieDebtor, set: setPhotoSelfieDebtor },
@@ -839,7 +832,7 @@ export default function DebtFormModal({
                 onChange={(e) => {
                   const newStart = e.target.value;
                   setStartDate(newStart);
-                  if (isInstallment) {
+                  if (isInstallment && !isManualDate) {
                     syncDueDateWithInstallments(newStart, installmentCount);
                   }
                 }}
@@ -931,11 +924,11 @@ export default function DebtFormModal({
                 onChange={(e) => {
                   const checked = e.target.checked;
                   setIsInstallment(checked);
-                  if (checked) {
+                  if (checked && !isManualDate) {
                     syncDueDateWithInstallments(startDate, installmentCount);
                   }
                 }}
-                className="w-4 h-4 accent-amber-500 rounded"
+                className="w-4 h-4 accent-emerald-500 rounded"
               />
               <span
                 className={`text-sm font-bold flex items-center gap-1.5 ${themeStyle.textAccent}`}
@@ -945,38 +938,71 @@ export default function DebtFormModal({
             </label>
 
             {isInstallment && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t border-slate-800">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">
-                    {t.installmentCount}
+              <>
+                <div className="mb-3 pt-2 border-t border-slate-800/60">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isManualDate}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setIsManualDate(checked);
+                        if (!checked) {
+                          syncDueDateWithInstallments(startDate, installmentCount);
+                        }
+                      }}
+                      className="w-4 h-4 mt-0.5 accent-emerald-500 rounded"
+                    />
+                    <div>
+                      <span className="text-xs font-bold block">{manualDateText.toggleLabel}</span>
+                      <span className="text-[11px] text-slate-400 block">
+                        {manualDateText.toggleHint}
+                      </span>
+                    </div>
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="120"
-                    value={installmentCount}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setInstallmentCount(val);
-                      syncDueDateWithInstallments(startDate, val);
-                    }}
-                    className={`w-full rounded-xl p-2 text-sm border ${inputBg}`}
-                  />
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">
-                    {t.paidInstallments}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max={installmentCount}
-                    value={paidInstallments}
-                    onChange={(e) => setPaidInstallments(e.target.value)}
-                    className={`w-full rounded-xl p-2 text-sm border ${inputBg}`}
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      {t.installmentCount}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={installmentCount}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setInstallmentCount('');
+                          return;
+                        }
+                        const num = Math.min(60, Math.max(1, parseInt(raw, 10) || 1));
+                        const val = String(num);
+                        setInstallmentCount(val);
+                        if (!isManualDate) {
+                          syncDueDateWithInstallments(startDate, val);
+                        }
+                      }}
+                      className={`w-full rounded-xl p-2 text-sm border ${inputBg}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      {t.paidInstallments}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={installmentCount}
+                      value={paidInstallments}
+                      onChange={(e) => setPaidInstallments(e.target.value)}
+                      className={`w-full rounded-xl p-2 text-sm border ${inputBg}`}
+                    />
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
 

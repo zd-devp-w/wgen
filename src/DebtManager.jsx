@@ -16,12 +16,17 @@ import {
   buildLongTenorPagesHtml,
   getLongTenorText
 } from './utils/longTenorSimulation';
+import {
+  getManualDateText,
+  ensureManualDateColumn,
+  resolveTermDueDate
+} from './utils/manualTenorHelper';
 import { showConfirm } from './lib/dialog';
 
 export default function DebtManager({ language = 'id', themeProp, isDarkModeProp }) {
   // 1. Sinkronisasi Otomatis Tema Warna & Display Mode (Dark/Light) dari Sistem
   const [activeTheme, setActiveTheme] = useState(() => {
-    return themeProp || localStorage.getItem('wgen_theme') || 'amber';
+    return themeProp || localStorage.getItem('wgen_theme') || 'emerald';
   });
 
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -79,18 +84,7 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
   };
 
   const getThemeClasses = (themeName) => {
-    const tName = String(themeName).toLowerCase();
-
-    if (tName.includes('emerald') || tName.includes('hijau') || tName.includes('green') || tName.includes('cyan')) {
-      return {
-        textAccent: 'text-emerald-400',
-        bgAccent: 'bg-emerald-600 hover:bg-emerald-500',
-        borderAccent: 'border-emerald-500/50',
-        badgeBg: 'bg-emerald-950/80 text-emerald-300 border-emerald-800',
-        gradientBtn: 'from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500',
-        progressBar: 'bg-emerald-500'
-      };
-    }
+    const tName = String(themeName || 'emerald').toLowerCase();
 
     if (tName.includes('purple') || tName.includes('ungu') || tName.includes('violet')) {
       return {
@@ -136,13 +130,24 @@ export default function DebtManager({ language = 'id', themeProp, isDarkModeProp
       };
     }
 
+    if (tName.includes('amber') || tName.includes('orange') || tName.includes('sunset')) {
+      return {
+        textAccent: 'text-amber-500',
+        bgAccent: 'bg-amber-600 hover:bg-amber-500',
+        borderAccent: 'border-amber-500/50',
+        badgeBg: 'bg-amber-950/80 text-amber-400 border-amber-800',
+        gradientBtn: 'from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500',
+        progressBar: 'bg-amber-500'
+      };
+    }
+
     return {
-      textAccent: 'text-amber-500',
-      bgAccent: 'bg-amber-600 hover:bg-amber-500',
-      borderAccent: 'border-amber-500/50',
-      badgeBg: 'bg-amber-950/80 text-amber-400 border-amber-800',
-      gradientBtn: 'from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500',
-      progressBar: 'bg-amber-500'
+      textAccent: 'text-emerald-400',
+      bgAccent: 'bg-emerald-600 hover:bg-emerald-500',
+      borderAccent: 'border-emerald-500/50',
+      badgeBg: 'bg-emerald-950/80 text-emerald-300 border-emerald-800',
+      gradientBtn: 'from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500',
+      progressBar: 'bg-emerald-500'
     };
   };
 
@@ -1804,19 +1809,10 @@ const t = translations[language] || translations['id'];
   };
 
   // Helper: Mendapatkan tanggal jatuh tempo termin ke-N (1-based)
-  const getTermDueDate = (debt, termIndex) => {
-    const totalTerms = Number(debt.installmentCount) || 1;
-    if (debt.isInstallment && debt.startDate && totalTerms > 1) {
-      if (termIndex === totalTerms && debt.dueDate) {
-        return new Date(`${debt.dueDate}T00:00:00`);
-      }
-      return addMonthsSafely(debt.startDate, termIndex);
-    }
-    if (debt.dueDate) {
-      return new Date(`${debt.dueDate}T00:00:00`);
-    }
-    return null;
-  };
+  // Di DebtManager.jsx (Cuma manggil)
+const getTermDueDate = (debt, termIndex) => {
+  return resolveTermDueDate(debt, termIndex, addMonthsSafely);
+};
 
   // Hitung keterlambatan dan denda berdasarkan tanggal referensi (tanggal bayar atau hari ini)
   const calculateLateStatus = (debt, referenceDateStr = null) => {
@@ -2083,6 +2079,7 @@ const lt = getLongTenorText(language);
       `ALTER TABLE debts ADD COLUMN uploaded_contract_text TEXT DEFAULT ''`,
       `ALTER TABLE debts ADD COLUMN uploaded_contract_file_name TEXT DEFAULT ''`
     ];
+    await ensureManualDateColumn(turso);
     await Promise.allSettled(alterStatements.map((stmt) => turso.execute(stmt)));
     sessionStorage.setItem('wgen_debts_schema_v2', 'true');
   };
@@ -2140,6 +2137,7 @@ const lt = getLongTenorText(language);
           photoEtc2: row.photo_etc2 || '',
           isInstallment: Boolean(row.is_installment),
           installmentCount: Number(row.installment_count) || 1,
+          isManualDate: Boolean(row.is_manual_date),
           paidInstallments: Number(row.paid_installments) || 0,
           totalPaidAmount: Number(row.total_paid_amount) || 0,
           installmentAmount: Number(row.installment_amount) || 0,
@@ -2203,7 +2201,7 @@ const lt = getLongTenorText(language);
       creditorFingerprint, creditorSignature, debtorFingerprint, debtorSignature,
       photoIdDebtor, photoSelfieDebtor, photoSelfieIdDebtor,
       photoCollateral1, photoCollateral2, photoEtc1, photoEtc2,
-      isInstallment, installmentCount, paidInstallments,
+      isInstallment, isManualDate, installmentCount, paidInstallments,
       paymentMethodKey, paymentAccountInfo, debtorAccountInfo,
       customClauses,
       uploadedContractFileName, uploadedContractText
@@ -2355,6 +2353,7 @@ const lt = getLongTenorText(language);
       photoEtc1,
       photoEtc2,
       isInstallment,
+      isManualDate: Boolean(isManualDate),
       installmentCount: isInstallment ? totalInst : 1,
       paidInstallments: finalPaidInstallments,
       totalPaidAmount: finalPaidAmount,
@@ -2394,11 +2393,11 @@ const lt = getLongTenorText(language);
           borrower_phone, emergency_phone, collateral, collateral_desc, start_date, due_date, 
           status_key, image, creditor_fingerprint, creditor_signature, debtor_fingerprint, debtor_signature,
           photo_id_debtor, photo_selfie_debtor, photo_selfie_id_debtor, photo_collateral_1, photo_collateral_2, photo_etc1, photo_etc2,
-          is_installment, installment_count, paid_installments, total_paid_amount, 
+          is_installment, is_manual_date, installment_count, paid_installments, total_paid_amount, 
           installment_amount, payment_method_key, payment_account_info, debtor_account_info, payment_history,
           custom_clauses, uploaded_contract_text, uploaded_contract_file_name,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET 
           qr_application_id=excluded.qr_application_id, name=excluded.name, lender_name=excluded.lender_name, debtor_id_no=excluded.debtor_id_no, creditor_id_no=excluded.creditor_id_no,
           debtor_address=excluded.debtor_address, category=excluded.category, type=excluded.type, principal_amount=excluded.principal_amount, bonus_percent=excluded.bonus_percent,
@@ -2412,7 +2411,7 @@ const lt = getLongTenorText(language);
           photo_id_debtor=excluded.photo_id_debtor, photo_selfie_debtor=excluded.photo_selfie_debtor,
           photo_selfie_id_debtor=excluded.photo_selfie_id_debtor, photo_collateral_1=excluded.photo_collateral_1,
           photo_collateral_2=excluded.photo_collateral_2, photo_etc1=excluded.photo_etc1, photo_etc2=excluded.photo_etc2,
-          is_installment=excluded.is_installment, installment_count=excluded.installment_count, 
+          is_installment=excluded.is_installment, is_manual_date=excluded.is_manual_date, installment_count=excluded.installment_count, 
           paid_installments=excluded.paid_installments, total_paid_amount=excluded.total_paid_amount, 
           installment_amount=excluded.installment_amount, payment_method_key=excluded.payment_method_key, 
           payment_account_info=excluded.payment_account_info, debtor_account_info=excluded.debtor_account_info,
@@ -2425,7 +2424,7 @@ const lt = getLongTenorText(language);
           borrowerPhone, emergencyPhone, collateral ? 1 : 0, collateralDesc, startDate, dueDate,
           finalStatusKey, image, creditorFingerprint || '', creditorSignature || '', debtorFingerprint || '', debtorSignature || '',
           photoIdDebtor || '', photoSelfieDebtor || '', photoSelfieIdDebtor || '', photoCollateral1 || '', photoCollateral2 || '', photoEtc1 || '', photoEtc2 || '',
-          isInstallment ? 1 : 0, totalInst, debtData.paidInstallments,
+          isInstallment ? 1 : 0, isManualDate ? 1 : 0, totalInst, debtData.paidInstallments,
           finalPaidAmount, debtData.installmentAmount, paymentMethodKey, cleanedAccountInfo, debtData.debtorAccountInfo,
           JSON.stringify(initialHistory),
           JSON.stringify(debtData.customClauses), debtData.uploadedContractText, debtData.uploadedContractFileName,
@@ -2938,14 +2937,28 @@ const lt = getLongTenorText(language);
 
     const actualBonusPct = Number(debt.bonusPercent) || 0;
 
+    const isDraftLoan =
+      Boolean(debt.isDraft) ||
+      !String(debt.name || '').trim() ||
+      (!debt.isManualDate && !String(debt.startDate || '').trim());
+
     const buildTenorCardHtml = (months) => {
-      const isSelectedTenor = debt.isInstallment && Number(debt.installmentCount) === months;
+      // Kalau isManualDate dicentang, badge AKTIF tetap nyala walau tanggal/nama kosong
+      const isSelectedTenor =
+        Boolean(debt.isInstallment) &&
+        Number(debt.installmentCount) === months &&
+        (Boolean(debt.isManualDate) || !isDraftLoan);
+
       const bonusNominal = Math.round(principalVal * (actualBonusPct / 100));
       const totalWithReward = principalVal + bonusNominal;
       const monthlyInstallment = Math.round(totalWithReward / months);
 
-      const estEndObj = debt.startDate ? addMonthsSafely(debt.startDate, months) : null;
-      const estEndStr = estEndObj ? formatLocalDateStr(estEndObj) : '-';
+      // Kalau mode manual aktif & dueDate kosong, biarkan kosong bersih (&nbsp;) untuk tulis tangan
+      const useManualDate = Boolean(debt.isManualDate) || !debt.startDate;
+      const estEndObj = !useManualDate ? addMonthsSafely(debt.startDate, months) : null;
+      const estEndStr = useManualDate
+        ? (debt.dueDate ? debt.dueDate : '&nbsp;')
+        : (estEndObj ? formatLocalDateStr(estEndObj) : '&nbsp;');
 
       return `
         <div class="tenor-card ${isSelectedTenor ? 'tenor-card-active' : ''}">
@@ -2983,27 +2996,7 @@ const lt = getLongTenorText(language);
 
     const leftTenorCards = [1, 2, 3, 4, 5, 6].map(buildTenorCardHtml).join('');
     const rightTenorCards = [7, 8, 9, 10, 11, 12].map(buildTenorCardHtml).join('');
-    const longTenorPagesHtml = enableLongTenorSim
-  ? buildLongTenorPagesHtml({
-      debt,
-      rangeKey: longTenorRange,
-      language,
-      c,
-      t,
-      dSym,
-      principalVal,
-      rewardLabel,
-      actualBonusPct,
-      samplePenalty1to28,
-      samplePenaltyMax,
-      isRtl,
-      addMonthsSafely,
-      formatLocalDateStr,
-      buildTenorCardHtml
-    })
-  : '';
-
-    const actualPenaltyLogs = (debt.paymentHistory || []).filter(
+   const actualPenaltyLogs = (debt.paymentHistory || []).filter(
       (log) => Number(log.daysLate) > 0 || Number(log.lateFeeCharged) > 0
     );
     const hasAnyStamp = (debt.paymentHistory && debt.paymentHistory.length > 0) || lateInfo.isLate;
@@ -3032,6 +3025,20 @@ const lt = getLongTenorText(language);
         </div>
       `;
 
+    const longTenorPagesHtml = enableLongTenorSim
+      ? buildLongTenorPagesHtml({
+          debt,
+          rangeKey: longTenorRange,
+          language,
+          c,
+          t,
+          dSym,
+          principalVal,
+          actualBonusPct,
+          isRtl,
+          buildTenorCardHtml
+        })
+      : '';
     const formatPaymentAccountLines = (rawInfo) => {
       if (!rawInfo) return '';
       const escapeHtml = (str) =>
@@ -3105,7 +3112,7 @@ const lt = getLongTenorText(language);
     <style>
       @page {
         size: A4 portrait;
-        margin: 8mm 10mm;
+        margin: 1mm;
       }
       :root { color-scheme: light !important; }
       * {
@@ -3575,6 +3582,35 @@ const lt = getLongTenorText(language);
         color: #334155 !important;
         line-height: 1.2;
       }
+        .tenor-compact {
+        gap: 3px 6px !important;
+        margin-bottom: 3px !important;
+      }
+      .tenor-compact .tenor-col {
+        gap: 2.5px !important;
+      }
+      .tenor-compact .tenor-card {
+        padding: 2px 5px !important;
+      }
+      .tenor-compact .tenor-card-head {
+        margin-bottom: 1px !important;
+        padding-bottom: 1px !important;
+      }
+      .tenor-compact .tenor-badge {
+        font-size: 6.3pt !important;
+      }
+      .tenor-compact .tenor-due {
+        font-size: 5.9pt !important;
+      }
+      .tenor-compact .tenor-metrics {
+        font-size: 5.9pt !important;
+        gap: 0px 6px !important;
+      }
+      .tenor-compact .tenor-penalty-note {
+        font-size: 5.4pt !important;
+        margin-top: 1px !important;
+        padding-top: 1px !important;
+      }
       .photo-sec-title {
         font-size: 7.8pt;
         font-weight: 800;
@@ -3676,24 +3712,135 @@ const lt = getLongTenorText(language);
         color: #94a3b8 !important;
         margin-top: 2px;
       }
-      @media print {
+        .brochure-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .brochure-stat {
+        background: #f8fafc !important;
+        border: 1px solid #cbd5e1;
+        border-radius: 4px;
+        padding: 5px 8px;
+      }
+      .brochure-stat label {
+        display: block;
+        font-size: 6.5pt;
+        font-weight: 700;
+        color: #475569 !important;
+        text-transform: uppercase;
+      }
+      .brochure-stat strong {
+        display: block;
+        font-size: 8.8pt;
+        font-weight: 900;
+        color: #000000 !important;
+        margin-top: 1px;
+      }
+      .brochure-two-cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .brochure-table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #94a3b8;
+      }
+      .brochure-table th {
+        background: #0f172a !important;
+        color: #ffffff !important;
+        font-size: 6.6pt;
+        font-weight: 800;
+        padding: 4px 5px;
+        text-align: center;
+        border: 1px solid #0f172a;
+      }
+      .brochure-table td {
+        font-size: 7.2pt;
+        padding: 3px 5px;
+        border: 1px solid #cbd5e1;
+        text-align: center;
+        color: #000000 !important;
+      }
+      .brochure-table tr.active-tenor-row td {
+        background: #e2e8f0 !important;
+        font-weight: 900 !important;
+        border-top: 1.5px solid #0f172a !important;
+        border-bottom: 1.5px solid #0f172a !important;
+      }
+     @media print {
+        @page {
+          size: A4 portrait;
+          margin: 1mm;
+        }
         html, body {
-          width: 100%;
-          height: auto;
-          background-color: #ffffff !important;
-          color: #000000 !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
         }
         .page-sheet {
           max-width: 100% !important;
-          border: 1.5px solid #94a3b8 !important;
-          box-shadow: none !important;
+          width: 100% !important;
           margin: 0 !important;
+          padding: 4mm 6mm !important;
+          border: 1px solid #94a3b8 !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+        }
+        .contract-title {
+          font-size: 12pt !important;
+          padding-bottom: 4px !important;
+          margin-bottom: 5px !important;
+        }
+        .contract-intro {
+          font-size: 7.8pt !important;
+          margin-bottom: 5px !important;
+        }
+        .parties-grid {
+          gap: 8px !important;
+          margin-bottom: 5px !important;
+        }
+        .party-box {
+          padding: 5px 8px !important;
+        }
+        .party-box p {
+          margin: 1.5px 0 !important;
+          font-size: 7.5pt !important;
+        }
+        .clause-section {
+          margin-bottom: 4px !important;
+        }
+        .clause-title {
+          font-size: 8pt !important;
+          padding: 2px 6px !important;
+          margin-bottom: 2px !important;
+        }
+        .clause-text, .clause-list {
+          font-size: 7.4pt !important;
+          line-height: 1.24 !important;
+        }
+        .clause-list li {
+          margin-bottom: 1px !important;
+        }
+        .contract-sign-row {
+          margin-top: 6px !important;
+          padding-top: 6px !important;
+        }
+        .fingerprint-area {
+          width: 34px !important;
+          height: 36px !important;
+        }
+        .signature-img-slot {
+          height: 28px !important;
         }
         .amount, .item span, td, .sub-account, .method-black-bold, .sign-line {
           color: #000000 !important;
         }
       }
-    </style>
+    </style> 
     </head>
     <body>
 
@@ -3918,17 +4065,17 @@ const lt = getLongTenorText(language);
           <span>${t.footerText}</span>
         </div>
       </div>
-
-      <!-- ==================== HALAMAN 3: SIMULASI RINCIAN TENOR 1 s.d. 12 BULAN ==================== -->
+      <!-- ==================== HALAMAN 3: SIMULASI RINCIAN TENOR (DISATUIN 1 LEMBAR A4) ==================== -->
       <div class="page-sheet page-break" dir="${isRtl ? 'rtl' : 'ltr'}">
-        <div class="doc-header" style="margin-bottom: 7px;">
+        <div class="doc-header" style="margin-bottom: 6px;">
           <span>${c.page3Header}</span>
           <span class="badge">${c.page3PrincipalBadge}: ${dSym} ${principalVal.toLocaleString()}</span>
         </div>
 
         ${stampBannerHtml}
 
-        <div class="tenor-two-cols">
+        <!-- Kartu 1 s.d. 12 -->
+        <div class="tenor-two-cols ${enableLongTenorSim ? 'tenor-compact' : ''}">
           <div class="tenor-col">
             ${leftTenorCards}
           </div>
@@ -3937,7 +4084,10 @@ const lt = getLongTenorText(language);
           </div>
         </div>
 
-        <div class="disclaimer-box" style="margin-bottom: 6px; padding: 5px 8px; font-size: 6.9pt;">
+        <!-- Langsung nyambung kartu tenor panjang (19–24 / 13–24 / dll) di halaman yang sama! -->
+        ${enableLongTenorSim ? longTenorPagesHtml : ''}
+
+        <div class="disclaimer-box" style="margin-bottom: 5px; padding: 4px 8px; font-size: 6.6pt;">
           <strong>${c.page3NoteTitle}</strong>
           <span>${c.page3NoteBody} (<strong>${actualBonusPct}%</strong> | <strong>${dSym} ${principalVal.toLocaleString()}</strong>).</span>
         </div>
@@ -3946,8 +4096,7 @@ const lt = getLongTenorText(language);
           <span>${t.footerText} — #${debt.id}${debt.name?.trim() ? ` (${debt.name.trim()})` : ''}</span>
         </div>
       </div>
-      ${longTenorPagesHtml}
-
+      
       <!-- ==================== HALAMAN 4: LEMBAR KHUSUS 7 FOTO BUKTI ==================== -->
       <div class="page-sheet" dir="${isRtl ? 'rtl' : 'ltr'}">
         <div class="doc-header" style="margin-bottom: 7px;">
@@ -3961,33 +4110,30 @@ const lt = getLongTenorText(language);
             <div class="frame-4x6">
               ${debt.photoIdDebtor
                 ? `<img src="${debt.photoIdDebtor}" alt="${c.photoSlotIdDebtor}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">4 × 6 cm</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${c.photoSlotIdDebtor}</div>
-            <div class="photo-slot-sub">${debt.name} (${debt.debtorIdNo || '-'})</div>
           </div>
 
           <div class="photo-card-4x6">
             <div class="frame-4x6">
               ${debt.photoSelfieDebtor
                 ? `<img src="${debt.photoSelfieDebtor}" alt="${c.photoSlotSelfieDebtor}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">4 × 6 cm</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${c.photoSlotSelfieDebtor}</div>
-            <div class="photo-slot-sub">${debt.name}</div>
           </div>
 
           <div class="photo-card-4x6">
             <div class="frame-4x6">
               ${debt.photoSelfieIdDebtor
                 ? `<img src="${debt.photoSelfieIdDebtor}" alt="${c.photoSlotSelfieIdDebtor}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">4 × 6 cm</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${c.photoSlotSelfieIdDebtor}</div>
-            <div class="photo-slot-sub">${debt.name} (${debt.debtorIdNo || '-'})</div>
           </div>
         </div>
 
@@ -3997,22 +4143,20 @@ const lt = getLongTenorText(language);
             <div class="frame-2r">
               ${debt.photoCollateral1
                 ? `<img src="${debt.photoCollateral1}" alt="${hasCollateralFlag ? c.photoSlotCollateral1 : c.photoSlotHandover1}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">2R (6 × 9 cm)</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${hasCollateralFlag ? c.photoSlotCollateral1 : c.photoSlotHandover1}</div>
-            <div class="photo-slot-sub">${hasCollateralFlag ? (debt.collateralDesc || t.hasCollateralText) : `${methodText} • ${debt.startDate}`}</div>
           </div>
 
           <div class="photo-card-2r">
             <div class="frame-2r">
               ${debt.photoCollateral2
                 ? `<img src="${debt.photoCollateral2}" alt="${hasCollateralFlag ? c.photoSlotCollateral2 : c.photoSlotHandover2}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">2R (6 × 9 cm)</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${hasCollateralFlag ? c.photoSlotCollateral2 : c.photoSlotHandover2}</div>
-            <div class="photo-slot-sub">${hasCollateralFlag ? (debt.collateralDesc || t.hasCollateralText) : `${dSym} ${principalVal.toLocaleString()} (${dCurr})`}</div>
           </div>
         </div>
 
@@ -4022,27 +4166,25 @@ const lt = getLongTenorText(language);
             <div class="frame-2r">
               ${debt.photoEtc1
                 ? `<img src="${debt.photoEtc1}" alt="${c.photoSlotEtc1}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">2R (6 × 9 cm)</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${c.photoSlotEtc1}</div>
-            <div class="photo-slot-sub">#${debt.id} — ${debt.name}</div>
           </div>
 
           <div class="photo-card-2r">
             <div class="frame-2r">
               ${debt.photoEtc2
                 ? `<img src="${debt.photoEtc2}" alt="${c.photoSlotEtc2}" />`
-                : `<span class="photo-placeholder-txt">${c.photoEmptyHint}</span><span class="photo-placeholder-dim">2R (6 × 9 cm)</span>`
+                : ''
               }
             </div>
             <div class="photo-slot-caption">${c.photoSlotEtc2}</div>
-            <div class="photo-slot-sub">#${debt.id} — ${debt.lenderName || t.lenderNameText}</div>
           </div>
         </div>
 
         <div class="footer">
-          <span>${t.footerText} — #${debt.id} (${debt.name})</span>
+          <span>${t.footerText} — #${debt.id}${debt.name?.trim() ? ` (${debt.name.trim()})` : ''}</span>
         </div>
       </div>
 
@@ -4051,7 +4193,6 @@ const lt = getLongTenorText(language);
       </script>
     </body>
     </html>`;
-
    const safePrefix = hasCollateralFlag ? 'Perjanjian_&_Detail_Pinjaman_' : 'Perjanjian_Pinjaman_Pribadi_';
     const safeName = (debt.name || 'Draft').trim().replace(/\s+/g, '_');
     const fileName = `${safePrefix}${safeName}.html`;
