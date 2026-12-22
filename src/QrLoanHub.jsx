@@ -957,6 +957,11 @@ export default function QrLoanHub({
     return false;
   };
 
+    const debtsRef = useRef(debts);
+     useEffect(() => {
+     debtsRef.current = debts;
+     }, [debts]);
+
   // === POLLING & REFRESH DATA INBOX, BUKTI DROP JAMINAN, & TRANSFER MASUK ===
   const loadQrApplicationsAndReports = async (explicitUid = '', showSpinner = false) => {
     if (!qrFeatureEnabled) return;
@@ -984,15 +989,15 @@ export default function QrLoanHub({
           : Promise.resolve([])
       ]);
 
-      // === TARUH KODE DI SINI ===
-      if (Array.isArray(debts)) {
+      const currentDebts = debtsRef.current;
+      if (Array.isArray(currentDebts) && currentDebts.length > 0) {
         const activeQrIdsInDebts = new Set(
-          debts
+          currentDebts
             .map((d) => String(d.qrApplicationId || '').trim())
             .filter(Boolean)
         );
         const activeNamesInDebts = new Set(
-          debts
+          currentDebts
             .map((d) => String(d.name || '').trim().toLowerCase())
             .filter(Boolean)
         );
@@ -1006,13 +1011,17 @@ export default function QrLoanHub({
           return !idExists && !nameExists;
         });
 
-        for (const orphan of orphanApprovedApps) {
-          await deleteSettledLoanApplication(orphan.id, {
-            forceDeleteAfterPickup: true
-          }).catch(() => {});
+        if (orphanApprovedApps.length > 0) {
+          Promise.allSettled(
+            orphanApprovedApps.map((orphan) =>
+              deleteSettledLoanApplication(orphan.id, {
+                forceDeleteAfterPickup: true
+              })
+            )
+          ).catch(() => {});
         }
       }
-
+      
       const INACTIVE_STATUSES = new Set([
         'approved',
         'rejected',
@@ -1290,7 +1299,7 @@ export default function QrLoanHub({
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [qrFeatureEnabled, debts]);
+  }, [qrFeatureEnabled]);
 
   useEffect(() => {
     if (onMarkApplicationApprovedRef) {
