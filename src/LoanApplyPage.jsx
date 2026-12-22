@@ -3046,14 +3046,20 @@ export default function LoanApplyPage() {
   return (
     <div className={`min-h-screen py-6 px-4 transition-colors duration-200 ${ui.pageBg}`}>
       {renderHotlineModal()}
-      <div className={`max-w-2xl mx-auto border rounded-2xl p-5 sm:p-7 space-y-6 ${ui.cardBg}`}>
-        <div className={`border-b pb-4 flex flex-wrap items-center justify-between gap-2 ${ui.borderDivider}`}>
-          <div className="flex items-center gap-2">
-            <h1 className={`text-lg sm:text-xl font-bold ${ui.headingText}`}>Formulir Pengajuan Pinjaman</h1>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${ui.badgeMono}`}>
-              {isDarkMode ? '🌙 Dark' : '☀️ Light'}
-            </span>
-          </div>
+      <div className={`relative max-w-2xl mx-auto border rounded-2xl p-5 sm:p-7 space-y-6 ${ui.cardBg}`}>
+        {/* Simbol Dark/Light Mode saja di pojok kanan atas, jarak 5mm dari garis kotak */}
+        <span
+          title={isDarkMode ? 'Dark Mode' : 'Light Mode'}
+          style={{ top: '5mm', right: '5mm' }}
+          className={`absolute w-7 h-7 flex items-center justify-center rounded-full border text-xs select-none ${ui.badgeMono}`}
+        >
+          {isDarkMode ? '🌙' : '☀️'}
+        </span>
+
+        <div className={`border-b pb-4 pr-10 flex flex-wrap items-center justify-between gap-2 ${ui.borderDivider}`}>
+          <h1 className={`text-lg sm:text-xl font-bold ${ui.headingText}`}>
+            Formulir Pengajuan Pinjaman
+          </h1>
           <div className="flex items-center gap-2">
             {renderHotlineTriggerButton()}
             <button
@@ -3068,7 +3074,7 @@ export default function LoanApplyPage() {
             </span>
           </div>
         </div>
-
+        
         {formError && (
           <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}
