@@ -1819,11 +1819,7 @@ export default function LoanApplyPage() {
             </button>
           </form>
 
-          {/* Tombol Hotline tepat di bawah kotak (rata kiri, jarak 30mm) */}
-          <div style={{ marginTop: '30mm' }} className="flex justify-start">
-            {renderHotlineTriggerButton()}
-          </div>
-          
+        
           {ticketError && (
             <div className={`p-3 rounded-lg border text-xs ${ui.alertError}`}>
               {ticketError}
@@ -2971,9 +2967,13 @@ export default function LoanApplyPage() {
           <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
           <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
         </div>
-      </div>
-    );
-  }
+
+     <div style={{ marginTop: '10mm' }} className="max-w-lg mx-auto flex justify-center">
+       {renderHotlineTriggerButton()}
+     </div>
+   </div>
+ );
+}
 
   // =========================================================================
   // TAMPILAN 3: BUKTI PENGIRIMAN & LINK TRACKING STATUS OTOMATIS
