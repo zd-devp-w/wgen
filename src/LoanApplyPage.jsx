@@ -2936,7 +2936,7 @@ export default function LoanApplyPage() {
                               ? 'Memproses Upgrade...'
                               : 'Upgrade ke Kontrak 3 & Kirim Bukti Jaminan'}
                           </button>
-                        </form>
+                       </form>
                       )}
                     </div>
                   )}
@@ -2944,6 +2944,11 @@ export default function LoanApplyPage() {
               )}
             </div>
           )}
+        </div>
+
+        {/* Tombol Hotline tepat di bawah kotak Tampilan 1, rata tengah, jarak 10mm */}
+        <div style={{ marginTop: '10mm' }} className="max-w-lg mx-auto flex justify-center">
+          {renderHotlineTriggerButton()}
         </div>
       </div>
     );
@@ -2967,13 +2972,9 @@ export default function LoanApplyPage() {
           <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
           <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
         </div>
-
-     <div style={{ marginTop: '10mm' }} className="max-w-lg mx-auto flex justify-center">
-       {renderHotlineTriggerButton()}
-     </div>
-   </div>
- );
-}
+      </div>
+    );
+  }
 
   // =========================================================================
   // TAMPILAN 3: BUKTI PENGIRIMAN & LINK TRACKING STATUS OTOMATIS
