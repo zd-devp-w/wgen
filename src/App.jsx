@@ -408,8 +408,8 @@ export default function App() {
   const [devBrandName, setDevBrandName] = useState(() => {
     const saved = localStorage.getItem('wgen_dev_brand');
     if (!saved || saved === 'Z.D Dev') {
-      localStorage.setItem('wgen_dev_brand', 'Z.D WGen Dev');
-      return 'Z.D WGen Dev';
+      localStorage.setItem('wgen_dev_brand', 'Z.D Dev');
+      return 'Z.D Dev';
     }
     return saved;
   });

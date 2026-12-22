@@ -169,7 +169,7 @@ export default function ApkPortalPage() {
         </div>
       </div>
 
-      <p dir="ltr" className="text-[10px] text-gray-600 mt-6">© 2026 WGen Note — Z.D WGen Dev</p>
+      <p dir="ltr" className="text-[10px] text-gray-600 mt-6">© 2026 WGen Note — Z.D Dev</p>
     </div>
   );
 }
