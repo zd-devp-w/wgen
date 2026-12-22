@@ -1839,9 +1839,18 @@ export default function QrLoanHub({
 const triggerApproveToParent = async (app) => {
   setShowInboxModal(false);
   if (onApproveApplication) {
-    const fullApp = (await getLoanApplicationById(app.id).catch(() => null)) || app;
+    const fullApp = (await getLoanApplicationById({ includeMedia: true }, app.id).catch((err) => {
+      console.error('Gagal load detail gambar dari Turso:', err);
+      return null;
+    })) || app;
+
     const fingerprint = fullApp.debtor_fingerprint || fullApp.debtorFingerprint || '';
     const signature = fullApp.debtor_signature || fullApp.debtorSignature || '';
+    const photoId = fullApp.photo_id || fullApp.photoId || '';
+    const photoSelfie = fullApp.photo_selfie || fullApp.photoSelfie || '';
+    const photoSelfieId = fullApp.photo_selfie_id || fullApp.photoSelfieId || '';
+    const photoCollateral1 = fullApp.photo_collateral_1 || fullApp.photoCollateral1 || '';
+    const photoCollateral2 = fullApp.photo_collateral_2 || fullApp.photoCollateral2 || '';
 
     const fallbackPaymentAcc =
       qrLinkData?.payment_account_info ||
@@ -1876,6 +1885,16 @@ const triggerApproveToParent = async (app) => {
 
     const enrichedApp = {
       ...fullApp,
+      photo_id: photoId,
+      photoId,
+      photo_selfie: photoSelfie,
+      photoSelfie,
+      photo_selfie_id: photoSelfieId,
+      photoSelfieId,
+      photo_collateral_1: photoCollateral1,
+      photoCollateral1,
+      photo_collateral_2: photoCollateral2,
+      photoCollateral2,
       debtor_fingerprint: fingerprint,
       debtorFingerprint: fingerprint,
       debtor_signature: signature,
@@ -1887,7 +1906,7 @@ const triggerApproveToParent = async (app) => {
 
     onApproveApplication(enrichedApp, effectiveQrData);
   }
-};
+};  
   const buildWaMessage = (type, app, overrides = {}) => {
     if (!app) return '';
     const curr = (app.currency || managerCurrency || 'IDR').toUpperCase();

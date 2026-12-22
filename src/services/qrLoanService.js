@@ -532,13 +532,15 @@ export async function updateApplicationStatus(applicationId, status) {
   });
 }
 
-// 8. Ambil status pengajuan berdasarkan ID Tiket (RINGAN & CEPAT - tanpa tarik Base64 foto)
-export async function getLoanApplicationById(applicationId) {
+// 8. Ambil status pengajuan berdasarkan ID Tiket
+// Default ringan (includeMedia = false). Kirim includeMedia = true saat kreditur Review & Setujui.
+export async function getLoanApplicationById(applicationId, { includeMedia = false } = {}) {
   if (!applicationId) return null;
   const cleanId = applicationId.trim();
 
   const statusColumns = `
-    id, qr_token, lender_uid, borrower_name, borrower_phone,
+    id, qr_token, lender_uid, borrower_name, debtor_id, debtor_address,
+    borrower_phone, emergency_phone,
     requested_amount, currency, reward_percent, contract_type,
     tenor_months, is_installment, has_collateral, collateral_desc,
     collateral_value, counter_principal_amount, principal_add_requests,
@@ -549,7 +551,9 @@ export async function getLoanApplicationById(applicationId) {
   `;
 
   const res = await turso.execute({
-    sql: `SELECT ${statusColumns} FROM loan_applications WHERE id = ? LIMIT 1`,
+    sql: includeMedia
+      ? `SELECT * FROM loan_applications WHERE id = ? LIMIT 1`
+      : `SELECT ${statusColumns} FROM loan_applications WHERE id = ? LIMIT 1`,
     args: [cleanId]
   });
   const row = res.rows?.[0] || null;
