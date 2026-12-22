@@ -440,18 +440,6 @@ function extractApprovedTenor(ticketData) {
   return 0;
 }
 
-// Helper penghitung jumlah kesempatan lelang tenor yang sudah terpakai (maksimal 3x)
-function getTenorAuctionUsedCount(ticketData) {
-  if (!ticketData?.id) return 0;
-  const dbCount = Number(ticketData.tenor_auction_requests ?? ticketData.tenor_up_requests ?? 0);
-  let localCount = 0;
-  try {
-    localCount = Number(localStorage.getItem(`wgen_tenor_auction_count_${ticketData.id}`) || 0);
-  } catch {
-    localCount = 0;
-  }
-  return Math.max(dbCount, localCount);
-}
 
 export default function LoanApplyPage() {
   const params = new URLSearchParams(window.location.search);
@@ -515,7 +503,6 @@ export default function LoanApplyPage() {
   const [showAuctionForm, setShowAuctionForm] = useState(false);
   const [auctionMode, setAuctionMode] = useState('reward');
   const [newRewardPercent, setNewRewardPercent] = useState('12.5');
-  const [newTenorMonths, setNewTenorMonths] = useState('1');
   const [newRequestedAmount, setNewRequestedAmount] = useState('');
   const [upgradeCollateralDesc, setUpgradeCollateralDesc] = useState('');
   const [upgradePhotoCollateral1, setUpgradePhotoCollateral1] = useState('');
@@ -701,9 +688,7 @@ export default function LoanApplyPage() {
 
         const appContractType = detectTicketContractType(app);
         const initialReward = normalizeRewardPercent(app.reward_percent, appContractType);
-        const currentTenor = Math.min(12, Math.max(1, Number(app.approved_tenor_months || app.tenor_months || 1)));
         setNewRewardPercent(String(initialReward));
-        setNewTenorMonths(String(currentTenor));
         setNewRequestedAmount(String(app.requested_amount || ''));
         setUpgradeCollateralDesc(app.collateral_desc || '');
         setPickupForm((prev) => ({
@@ -1152,54 +1137,6 @@ export default function LoanApplyPage() {
         await fetchTicketStatus(ticketData.id);
       } catch (err) {
         setTicketError(err.message || 'Gagal mengirim ulang penawaran imbalan jasa.');
-      } finally {
-        setSubmittingAuction(false);
-      }
-      return;
-    }
-
-    if (auctionMode === 'tenor') {
-      const maxTenorUpRequests = 3;
-      const usedTenorUp = getTenorAuctionUsedCount(ticketData);
-      if (usedTenorUp >= maxTenorUpRequests) {
-        setTicketError('Batas maksimal 3x permintaan naik/ubah tenor sudah terpakai untuk tiket ini.');
-        return;
-      }
-
-      const parsedTenor = Number(newTenorMonths);
-      if (
-        newTenorMonths === '' ||
-        isNaN(parsedTenor) ||
-        !Number.isInteger(parsedTenor) ||
-        parsedTenor < 1 ||
-        parsedTenor > 12
-      ) {
-        setTicketError('Lelang tenor wajib diisi angka bulat antara 1 s.d. maksimal 12 bulan.');
-        return;
-      }
-
-      setSubmittingAuction(true);
-      try {
-        await resubmitLoanCounterOffer(ticketData.id, currentRewardPct, {
-          auctionType: 'tenor_months',
-          tenorMonths: parsedTenor,
-          rewardPercent: currentRewardPct,
-          mutualAgreement: true,
-          tenorAuctionAttempt: usedTenorUp + 1
-        });
-        try {
-          localStorage.setItem(
-            `wgen_tenor_auction_count_${ticketData.id}`,
-            String(usedTenorUp + 1)
-          );
-        } catch {}
-        setAuctionSuccessMsg(
-          `Penawaran lelang tenor baru (${parsedTenor} bulan — kesempatan ke-${usedTenorUp + 1} dari ${maxTenorUpRequests}) atas kesepakatan bersama berhasil dikirim!`
-        );
-        setShowAuctionForm(false);
-        await fetchTicketStatus(ticketData.id);
-      } catch (err) {
-        setTicketError(err.message || 'Gagal mengirim penawaran lelang tenor.');
       } finally {
         setSubmittingAuction(false);
       }
@@ -1730,10 +1667,7 @@ export default function LoanApplyPage() {
     const isNegotiableStatus =
       status === 'counter_offer' || status === 'rejected' || status === 'pending';
 
-    const maxTenorUpRequests = 3;
-    const usedTenorUpRequests = getTenorAuctionUsedCount(ticketData);
-    const canRequestTenorUp = usedTenorUpRequests < maxTenorUpRequests;
-
+    
     const creditorDestinationAccount = extractDestinationAccount(ticketData, qrInfo);
     const debtorSavedAccount = String(
       ticketData?.debtor_account_info || ticketData?.debtorAccountInfo || ''
@@ -2701,7 +2635,7 @@ export default function LoanApplyPage() {
                       className="mt-0.5 accent-amber-500"
                     />
                     <span className={`text-[11px] font-semibold leading-snug ${ui.headingText}`}>
-                      Saya menyetujui bahwa penawaran lelang (imbalan jasa, tenor, maupun jaminan) ini dilakukan atas persetujuan bersama dan mengikat apabila disetujui kreditur.
+                      Saya menyetujui bahwa penawaran lelang (imbalan jasa, maupun jaminan) ini dilakukan atas persetujuan bersama dan mengikat apabila disetujui kreditur.
                     </span>
                   </label>
 
@@ -2712,7 +2646,6 @@ export default function LoanApplyPage() {
                       onClick={() => {
                         setAuctionMode('reward');
                         setNewRewardPercent(String(displayTicketReward));
-                        setNewTenorMonths(String(Math.min(12, Math.max(1, activeTicketTenor))));
                         setShowAuctionForm(true);
                       }}
                       className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs transition-opacity"
@@ -2737,24 +2670,6 @@ export default function LoanApplyPage() {
                         >
                           1. Lelang Imbalan Jasa (%) — Maks {maxAuctionReward}%
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setAuctionMode('tenor')}
-                          className={`px-3 py-2 rounded-lg border text-left font-semibold w-full flex items-center justify-between gap-2 ${
-                            auctionMode === 'tenor'
-                              ? isDarkMode
-                                ? 'bg-teal-600/30 border-teal-400 text-teal-200'
-                                : 'bg-teal-100 border-teal-500 text-teal-950'
-                              : `${ui.innerBg} ${ui.mutedText}`
-                          }`}
-                        >
-                          <span>2. Lelang Tenor (Bulan) — Maks 12 Bulan</span>
-                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${ui.badgeMono}`}>
-                            Sisa Up: {Math.max(0, maxTenorUpRequests - usedTenorUpRequests)}/{maxTenorUpRequests}
-                          </span>
-                        </button>
-
                         {canUpgradeToContract3 && (
                           <button
                             type="button"
@@ -2811,63 +2726,6 @@ export default function LoanApplyPage() {
                                 100,
                               ticketCurrency
                             )}
-                          </div>
-                        </form>
-                      )}
-
-                      {auctionMode === 'tenor' && (
-                        <form onSubmit={handleAuctionResubmit} className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <label className={`block text-[11px] font-medium ${ui.auctionTitle}`}>
-                              Masukkan Penawaran Tenor Baru (1 – 12 Bulan):
-                            </label>
-                            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${ui.badgeMono}`}>
-                              Kesempatan Up: {usedTenorUpRequests}/{maxTenorUpRequests}
-                            </span>
-                          </div>
-
-                          {!canRequestTenorUp ? (
-                            <div className={`p-2.5 rounded-lg border text-[11px] ${ui.alertError}`}>
-                              Batas maksimal <strong>3x Minta Up Tenor</strong> sudah habis terpakai untuk tiket ini.
-                            </div>
-                          ) : (
-                            <div className="flex gap-2">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                required
-                                value={newTenorMonths}
-                                onChange={(e) => {
-                                  const digits = e.target.value.replace(/[^0-9]/g, '');
-                                  if (digits === '') {
-                                    setNewTenorMonths('');
-                                    return;
-                                  }
-                                  const num = Number(digits);
-                                  if (num > 12) {
-                                    setNewTenorMonths('12');
-                                    return;
-                                  }
-                                  setNewTenorMonths(digits);
-                                }}
-                                placeholder="1 - 12"
-                                className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
-                              />
-                              <button
-                                type="submit"
-                                disabled={submittingAuction || !canRequestTenorUp}
-                                className="shrink-0 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs"
-                              >
-                                {submittingAuction
-                                  ? 'Kirim...'
-                                  : `Minta Up (${usedTenorUpRequests + 1}/${maxTenorUpRequests})`}
-                              </button>
-                            </div>
-                          )}
-
-                          <div className={`text-[11px] font-medium ${ui.labelText}`}>
-                            Tenor Saat Ini: <strong>{activeTicketTenor} Bulan</strong> → Penawaran Baru:{' '}
-                            <strong>{Math.min(12, Math.max(1, Number(newTenorMonths) || 1))} Bulan</strong>
                           </div>
                         </form>
                       )}
