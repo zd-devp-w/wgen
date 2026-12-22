@@ -43,7 +43,7 @@ import { sendAndroidLocalNotif } from './lib/androidNotifier';
 const PUBLIC_WEB_ORIGIN =
   window.location.hostname === 'localhost' && !window.Capacitor
     ? window.location.origin
-    : 'https://formadd.vercel.app';
+    : 'https://https://form-personloan.vercel.app/';
 
 const DEFAULT_WA_TEMPLATES = {
   approved:
