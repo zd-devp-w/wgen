@@ -308,7 +308,7 @@ function extractDestinationAccount(ticketData, qrInfo) {
   return '';
 }
 
-// Ekstrak konfigurasi Hotline dari qrInfo / ticketData / localStorage
+// Ekstrak konfigurasi Hotline: prioritas mengikuti pemilik tiket saat tracking, lalu qrInfo
 function resolveHotlineData(qrInfo, ticketData) {
   let localHotline = null;
   try {
@@ -317,8 +317,19 @@ function resolveHotlineData(qrInfo, ticketData) {
     localHotline = null;
   }
 
+  // Jika sedang menampilkan data tiket, SELALU utamakan hotline milik akun pemilik tiket tersebut
+  const primary = ticketData || qrInfo;
+  const fallback = ticketData ? qrInfo : null;
+
   let nestedSettings = {};
-  const rawMeta = qrInfo?.hotline_config || qrInfo?.settings || ticketData?.hotline_config;
+  const rawMeta =
+    primary?.hotline_config ||
+    primary?.qr_hotline_config ||
+    primary?.owner_hotline_config ||
+    primary?.settings ||
+    fallback?.hotline_config ||
+    fallback?.settings;
+
   if (rawMeta && typeof rawMeta === 'object') {
     nestedSettings = rawMeta;
   } else if (typeof rawMeta === 'string' && rawMeta.trim().startsWith('{')) {
@@ -329,61 +340,65 @@ function resolveHotlineData(qrInfo, ticketData) {
     }
   }
 
+  const rawEnabled =
+    primary?.hotline_enabled ??
+    nestedSettings.enabled ??
+    nestedSettings.hotline_enabled ??
+    fallback?.hotline_enabled;
+
+  const isEnabled =
+    rawEnabled === undefined || rawEnabled === null ? true : Number(rawEnabled) === 1;
+
   const phone = String(
-    qrInfo?.hotline_phone ||
-      ticketData?.hotline_phone ||
+    primary?.hotline_phone ||
+      primary?.qr_hotline_phone ||
+      primary?.owner_hotline_phone ||
       nestedSettings.phone ||
+      nestedSettings.hotline_phone ||
+      fallback?.hotline_phone ||
       localHotline?.phone ||
       ''
   ).trim();
 
   const label = String(
-    qrInfo?.hotline_label ||
-      ticketData?.hotline_label ||
+    primary?.hotline_label ||
+      primary?.qr_hotline_label ||
       nestedSettings.label ||
+      nestedSettings.hotline_label ||
+      fallback?.hotline_label ||
       localHotline?.label ||
       'Hotline Bantuan & Konfirmasi'
   ).trim();
 
   const hours = String(
-    qrInfo?.hotline_hours ||
-      ticketData?.hotline_hours ||
+    primary?.hotline_hours ||
+      primary?.qr_hotline_hours ||
       nestedSettings.hours ||
+      nestedSettings.hotline_hours ||
+      fallback?.hotline_hours ||
       localHotline?.hours ||
       ''
   ).trim();
 
   const note = String(
-    qrInfo?.hotline_note ||
-      ticketData?.hotline_note ||
+    primary?.hotline_note ||
+      primary?.qr_hotline_note ||
       nestedSettings.note ||
+      nestedSettings.hotline_note ||
+      fallback?.hotline_note ||
       localHotline?.note ||
       ''
   ).trim();
 
-  const hasContent = Boolean(phone || hours || note);
+  const hasContent = isEnabled && Boolean(phone || hours || note);
 
   return {
     hasContent,
-    phone,
+    phone: isEnabled ? phone : '',
     label,
-    hours,
-    note
+    hours: isEnabled ? hours : '',
+    note: isEnabled ? note : ''
   };
-}
-
-// Ekstrak nominal pokok lelang dari kreditur
-function extractOfferedPrincipal(ticketData) {
-  if (!ticketData) return 0;
-  const direct = Number(ticketData.counter_principal_amount || 0);
-  if (direct > 0) return direct;
-
-  const text = `${ticketData.rejection_reason || ''} ${ticketData.collateral_feedback || ''}`;
-  const match = text.match(/\[LELANG POKOK:\s*[A-Z]{3}\s*([\d.,]+)\]/i);
-  if (!match) return 0;
-
-  const digits = match[1].replace(/[^\d]/g, '');
-  return Number(digits) || 0;
 }
 
 // Ekstrak tenor final yang ditetapkan kreditur
@@ -516,6 +531,7 @@ export default function LoanApplyPage() {
 
   const [form, setForm] = useState({
     borrowerName: '',
+    idType: 'nik', // <--- TAMBAHKAN INI ('nik' atau 'passport')
     debtorId: '',
     debtorAddress: '',
     borrowerPhone: '',
@@ -637,6 +653,30 @@ export default function LoanApplyPage() {
         setTicketError('Nomor tiket pengajuan tidak ditemukan. Pastikan kode unik diketik dengan benar.');
       } else {
         setTicketData(app);
+
+        // Jika tiket berasal dari akun/QR tertentu, langsung sinkronkan hotline dari pemilik tiket
+        if (app.qr_token && !app.hotline_phone && !app.hotline_hours && !app.hotline_note) {
+          getQrLinkByToken(app.qr_token)
+            .then((linkedQr) => {
+              if (linkedQr) {
+                setTicketData((prev) =>
+                  prev && prev.id === app.id
+                    ? {
+                        ...prev,
+                        hotline_enabled: linkedQr.hotline_enabled,
+                        hotline_label: linkedQr.hotline_label || prev.hotline_label,
+                        hotline_phone: linkedQr.hotline_phone || prev.hotline_phone,
+                        hotline_hours: linkedQr.hotline_hours || prev.hotline_hours,
+                        hotline_note: linkedQr.hotline_note || prev.hotline_note,
+                        payment_destination: prev.payment_destination || linkedQr.payment_destination
+                      }
+                    : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
+
         const appContractType = detectTicketContractType(app);
         const initialReward = normalizeRewardPercent(app.reward_percent, appContractType);
         const currentTenor = Math.min(12, Math.max(1, Number(app.approved_tenor_months || app.tenor_months || 1)));
@@ -671,8 +711,8 @@ export default function LoanApplyPage() {
               ? Math.min(effectiveRem, prog.perTermAmount + totalLateFee)
               : prog.perTermAmount;
 
-          const nextTerm = Math.min(prog.installmentCount, prog.confirmedTermCount + 1); 
-           setPaymentReport((prev) => ({
+          const nextTerm = Math.min(prog.installmentCount, prog.confirmedTermCount + 1);
+          setPaymentReport((prev) => ({
             ...prev,
             installmentNumber: nextTerm,
             amount: String(Math.round(initialPayAmount)),
@@ -833,7 +873,6 @@ export default function LoanApplyPage() {
         transferMethod: finalTransferMethod,
         notes: paymentReport.notes,
         proofImage: paymentReport.proofImage
-        
       });
 
       setShowPaymentReportForm(false);
@@ -937,9 +976,18 @@ export default function LoanApplyPage() {
   const isTenorInvalid =
     form.tenorMonths === '' || isNaN(parsedTenorVal) || parsedTenorVal < 1 || parsedTenorVal > 12;
 
+  const isNikValid = (val) => /^\d{16}$/.test(val);
+  // Format Paspor Indonesia: 1–2 huruf kapital diikuti 6–7 angka (total 8–9 karakter)
+  const isPassportValid = (val) => /^[A-Z]{1,2}\d{6,7}$/.test(val);
+
+  const isDebtorIdValid =
+    form.idType === 'nik'
+      ? isNikValid(form.debtorId)
+      : isPassportValid(form.debtorId);
+
   const isIdentityFieldsFilled = Boolean(
     form.borrowerName.trim() &&
-      form.debtorId.trim() &&
+      isDebtorIdValid &&
       form.debtorAddress.trim() &&
       form.borrowerPhone.trim() &&
       form.emergencyPhone.trim() &&
@@ -949,7 +997,14 @@ export default function LoanApplyPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
-
+    if (!isDebtorIdValid) {
+      setFormError(
+        form.idType === 'nik'
+          ? 'NIK wajib berupa angka dan berjumlah tepat 16 digit.'
+          : 'Paspor wajib berupa 1–2 huruf kapital diikuti 6–7 angka (total 8–9 karakter).'
+      );
+      return;
+    }
     if (!isIdentityFieldsFilled) {
       setFormError(
         'Seluruh data identitas (Nama, NIK, Alamat, No. HP, Kontak Darurat, dan No. Rekening/E-Wallet Pencairan Debitur) wajib diisi.'
@@ -1489,10 +1544,12 @@ export default function LoanApplyPage() {
           {!hotlineInfo.hasContent ? (
             <div className={`p-4 rounded-xl border text-center space-y-1.5 ${ui.innerBg}`}>
               <div className={`text-xs font-semibold ${ui.headingText}`}>
-                Status Hotline: Kosong
+                {ticketData?.id ? 'Hotline Belum Tersedia' : 'Masukkan No. Pengajuan Anda'}
               </div>
               <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
-                Belum ada nomor atau informasi layanan Hotline yang diisi oleh pemberi pinjaman.
+                {ticketData?.id
+                  ? 'Pemberi pinjaman untuk tiket ini belum mengaktifkan atau mengisi nomor layanan Hotline.'
+                  : 'Masukkan nomor pengajuan (kode tiket APP-...) dan klik Cek Status agar Anda otomatis terhubung dengan layanan Hotline milik pemberi pinjaman.'}
               </p>
             </div>
           ) : (
@@ -1593,7 +1650,6 @@ export default function LoanApplyPage() {
         : null;
     const nextTermDateStr = nextTermDateObj ? formatLocalDateStr(nextTermDateObj) : '';
 
-    // Nominal efektif termasuk denda apabila terlambat
     // Nominal efektif termasuk denda apabila terlambat (atau dari kolom DB jika tersedia)
     const dbSyncedLateFee = Number(ticketData?.late_fee_amount || 0);
     const computedLateFee =
@@ -2215,7 +2271,7 @@ export default function LoanApplyPage() {
                             </span>
                             {isVerified && lateFeeThisTerm > 0 && (
                               <span className="ml-1.5 text-[10px] text-amber-400 font-semibold">
-                                • Telat (+Denda {formatCurrencyAmount(lateFeeThisTerm, ticketData.currency)})
+                                - Telat (+Denda {formatCurrencyAmount(lateFeeThisTerm, ticketData.currency)})
                               </span>
                             )}
                             {termDueLabel && (
@@ -3008,15 +3064,59 @@ export default function LoanApplyPage() {
                 />
               </div>
               <div>
-                <label className={`block text-xs mb-1 ${ui.labelText}`}>NIK / No. Identitas *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className={`text-xs ${ui.labelText}`}>
+                    {form.idType === 'nik' ? 'NIK KTP (16 Digit) *' : 'No. Paspor Indonesia *'}
+                  </label>
+                  <select
+                    value={form.idType}
+                    onChange={(e) =>
+                      setForm({ ...form, idType: e.target.value, debtorId: '' })
+                    }
+                    className={`text-[10px] px-1.5 py-0.5 rounded border ${ui.inputBg}`}
+                  >
+                    <option value="nik">KTP (NIK)</option>
+                    <option value="passport">Paspor</option>
+                  </select>
+                </div>
+
                 <input
                   type="text"
+                  inputMode={form.idType === 'nik' ? 'numeric' : 'text'}
+                  maxLength={form.idType === 'nik' ? 16 : 9}
                   required
                   value={form.debtorId}
-                  onChange={(e) => setForm({ ...form, debtorId: e.target.value })}
-                  placeholder="16 digit NIK KTP / No. Paspor"
-                  className={`w-full px-3 py-2.5 rounded-lg border text-sm focus:outline-none ${ui.inputBg}`}
+                  onChange={(e) => {
+                    if (form.idType === 'nik') {
+                      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 16);
+                      setForm({ ...form, debtorId: digitsOnly });
+                    } else {
+                      const cleaned = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, '')
+                        .slice(0, 9);
+                      setForm({ ...form, debtorId: cleaned });
+                    }
+                  }}
+                  placeholder={
+                    form.idType === 'nik'
+                      ? '16 digit angka NIK KTP'
+                      : 'Contoh: A1234567'
+                  }
+                  className={`w-full px-3 py-2.5 rounded-lg border text-sm font-mono focus:outline-none ${
+                    form.debtorId.length > 0 && !isDebtorIdValid
+                      ? 'border-red-500 focus:border-red-400'
+                      : ''
+                  } ${ui.inputBg}`}
                 />
+
+                {form.debtorId.length > 0 && !isDebtorIdValid && (
+                  <span className="text-[10px] text-red-400 block mt-1">
+                    {form.idType === 'nik'
+                      ? `NIK wajib 16 digit angka (${form.debtorId.length}/16).`
+                      : 'Format paspor: 1–2 huruf diikuti 6–7 angka (contoh: A12X4567).'}
+                  </span>
+                )}
               </div>
             </div>
 
