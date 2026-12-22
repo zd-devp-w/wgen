@@ -9,15 +9,22 @@ function generateRandomToken(prefix = 'WGN') {
   return `${prefix}-${code}`;
 }
 
-// Format Kode Unik tepat 17 karakter: "APP-12345670-ASWas2"
+// Format Kode Unik 12 karakter alfanumerik: "APP-13BA-1sQ22"
 function generateAppId() {
-  const digits = Math.floor(10000000 + Math.random() * 90000000).toString(); // 8 digit
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i++) {
-    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  const digits = Math.floor(10 + Math.random() * 90).toString(); // 2 angka (10-99)
+  const upperChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let twoUpper = '';
+  for (let i = 0; i < 2; i++) {
+    twoUpper += upperChars.charAt(Math.floor(Math.random() * upperChars.length));
   }
-  return `APP-${digits}-${suffix}`; // Total: 4 + 8 + 1 + 6 = 17 karakter
+
+  const mixedChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let suffix = '';
+  for (let i = 0; i < 5; i++) {
+    suffix += mixedChars.charAt(Math.floor(Math.random() * mixedChars.length));
+  }
+
+  return `APP-${digits}${twoUpper}-${suffix}`; // Contoh: APP-13BA-1sQ22
 }
 
 // 0a & 0b. Migrasi paralel (1x jalan, tidak bikin loading lama)

@@ -45,8 +45,8 @@ const CURRENCY_CODES = [
   'USD'
 ];
 
-// Validasi format kode tiket resmi (contoh: APP-67537133-cY8Y21 atau APP-1795250192)
-const VALID_TICKET_REGEX = /^APP-[A-Za-z0-9]{6,15}(-[A-Za-z0-9]{4,8})?$/;
+// Validasi format kode tiket resmi (contoh: APP-13BA-1sQ22 )
+const VALID_TICKET_REGEX = /^APP-[A-Za-z0-9]{4,15}(-[A-Za-z0-9]{4,8})?$/;
 const EXPIRED_REJECTED_KEY = 'wgen_expired_rejected_tickets';
 
 function getExpiredRejectedTickets() {
@@ -1806,7 +1806,7 @@ export default function LoanApplyPage() {
               type="text"
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
-              placeholder="Contoh: APP-67537xxx-cYxxxx"
+              placeholder="Contoh: APP-13BA-1sQ22"
               className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm font-mono focus:outline-none ${ui.inputBg}`}
             />
             <button
