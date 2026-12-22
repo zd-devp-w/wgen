@@ -1942,6 +1942,45 @@ export default function LoanApplyPage() {
                     : '⏳ MENUNGGU TINJAUAN'}
                 </span>
               </div>
+                    {/* PERINGATAN MERAH / KETERANGAN KREDITUR DI PALING ATAS (Otomatis hilang jika angsuran terkait sudah di-ACC) */}
+              {(() => {
+                const reasonText = String(ticketData?.rejection_reason || '').trim();
+                if (!reasonText) return null;
+
+                const isMutasiWarning = reasonText.includes('MUTASI BELUM MASUK');
+                if (isMutasiWarning && progress) {
+                  // Ambil nomor angsuran dari teks "[MUTASI BELUM MASUK - ANGSURAN KE-1]"
+                  const termMatch = reasonText.match(/ANGSURAN KE-(\d+)/i);
+                  const warnedTermNo = termMatch ? Number(termMatch[1]) : null;
+
+                  // Cek apakah angsuran tersebut sudah di-ACC (terverifikasi) atau tagihan sudah lunas
+                  const isWarnedTermPaid =
+                    effectiveRemainingAmount <= 0 ||
+                    (warnedTermNo !== null && warnedTermNo <= progress.confirmedTermCount) ||
+                    (warnedTermNo !== null &&
+                      progress.rawHistory?.some(
+                        (item) =>
+                          Number(item.installmentNumber || item.termNumber) === warnedTermNo &&
+                          (item.status === 'verified' || item.status === 'paid' || item.verified)
+                      ));
+
+                  // Kalau sudah di-ACC pembayarannya, sembunyikan peringatan merah
+                  if (isWarnedTermPaid) return null;
+                }
+
+                return (
+                  <div className={`p-3.5 rounded-xl border space-y-1.5 ${ui.alertError}`}>
+                    <div className="font-bold flex items-center gap-1.5">
+                      {isMutasiWarning
+                        ? '⚠ Peringatan: Mutasi Belum Masuk — Harap Segera Bayar!'
+                        : 'Keterangan Kreditur:'}
+                    </div>
+                    <p className="leading-relaxed whitespace-pre-line">
+                      {reasonText}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Pengingat jatuh tempo & status denda otomatis */}
               {status === 'approved' && progress && progress.remainingAmount > 0 && (dueReminder || lateInfo?.isLate) && (
@@ -2623,18 +2662,7 @@ export default function LoanApplyPage() {
                   </>
                 );
               })()}
-              {ticketData.rejection_reason && (
-                <div className={`p-3.5 rounded-xl border space-y-1.5 ${ui.alertError}`}>
-                  <div className="font-bold flex items-center gap-1.5">
-                    {String(ticketData.rejection_reason).includes('MUTASI BELUM MASUK')
-                      ? '⚠ Peringatan: Mutasi Belum Masuk — Harap Segera Bayar!'
-                      : 'Keterangan Kreditur:'}
-                  </div>
-                  <p className="leading-relaxed whitespace-pre-line">
-                    {ticketData.rejection_reason}
-                  </p>
-                </div>
-              )}
+              
 
               {/* RESPON PERSETUJUAN TENOR FINAL DARI KREDITUR (SETUJU / TOLAK) */}
               {showCreditorTenorOffer && (
