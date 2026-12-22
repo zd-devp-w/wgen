@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, Trash2, History } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trash2, History, PackageCheck } from 'lucide-react';
 
 const STORAGE_KEY = 'wgen_qr_fallback_logs';
 const MAX_LOGS = 50;
@@ -7,6 +7,7 @@ const MAX_LOGS = 50;
 const FALLBACK_I18N = {
   id: {
     title: 'Update',
+    collateralTitle: 'Update',
     clear: 'Bersihkan',
     defaultBorrower: 'Peminjam',
     defaultLabel: 'Update Status',
@@ -20,6 +21,7 @@ const FALLBACK_I18N = {
   },
   en: {
     title: 'Updates',
+    collateralTitle: 'Updates',
     clear: 'Clear',
     defaultBorrower: 'Borrower',
     defaultLabel: 'Status Update',
@@ -33,6 +35,7 @@ const FALLBACK_I18N = {
   },
   jp: {
     title: '履歴',
+    collateralTitle: '履歴',
     clear: 'クリア',
     defaultBorrower: '借主',
     defaultLabel: 'ステータス更新',
@@ -46,6 +49,7 @@ const FALLBACK_I18N = {
   },
   cn: {
     title: '更新',
+    collateralTitle: '更新',
     clear: '清空',
     defaultBorrower: '借款人',
     defaultLabel: '状态更新',
@@ -59,6 +63,7 @@ const FALLBACK_I18N = {
   },
   ar: {
     title: 'تحديث',
+    collateralTitle: 'تحديث',
     clear: 'مسح',
     defaultBorrower: 'المقترض',
     defaultLabel: 'تحديث الحالة',
@@ -83,6 +88,19 @@ function resolveLang(explicitLang) {
   return FALLBACK_I18N[code] ? code : 'id';
 }
 
+function isCollateralLog(log) {
+  if (log.category === 'collateral') return true;
+  const text = `${log.label || ''} ${log.detail || ''}`.toLowerCase();
+  return (
+    text.includes('jaminan') ||
+    text.includes('drop') ||
+    text.includes('collateral') ||
+    text.includes('担保') ||
+    text.includes('抵押') ||
+    text.includes('الضمان')
+  );
+}
+
 export function getSavedFallbackLogs() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -98,6 +116,7 @@ export function appendFallbackLog({
   actor = 'system',
   label,
   detail = '',
+  category = 'loan', // 'loan' | 'collateral'
   lang
 }) {
   if (!appId || !detail) return getSavedFallbackLogs();
@@ -109,7 +128,8 @@ export function appendFallbackLog({
     id: `FB-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
     appId,
     borrowerName: borrowerName || t.defaultBorrower,
-    actor, // 'lender' | 'borrower' | 'system'
+    actor,
+    category,
     label: label || t.defaultLabel,
     detail: String(detail).trim(),
     timestamp: new Date().toISOString()
@@ -147,7 +167,7 @@ export function syncFallbackLogsFromApps(activeApps = [], lang) {
     'tenor_agreed'
   ]);
 
-  const addIfMissing = (app, actor, label, detail, ts) => {
+  const addIfMissing = (app, actor, label, detail, ts, category = 'loan') => {
     const cleanDetail = String(detail || '').trim();
     if (!cleanDetail) return;
     const exists = next.some(
@@ -159,6 +179,7 @@ export function syncFallbackLogsFromApps(activeApps = [], lang) {
         appId: app.id,
         borrowerName: app.borrower_name || t.defaultBorrower,
         actor,
+        category,
         label,
         detail: cleanDetail,
         timestamp: ts || new Date().toISOString()
@@ -178,17 +199,18 @@ export function syncFallbackLogsFromApps(activeApps = [], lang) {
         'borrower',
         t.agreedLabel,
         t.agreedDetail(app.currency || 'IDR', formattedAmt),
-        ts
+        ts,
+        'loan'
       );
     }
 
     if (app.borrower_reply_note && String(app.borrower_reply_note).trim() !== '') {
-      addIfMissing(app, 'borrower', t.replyLabel, app.borrower_reply_note, ts);
+      addIfMissing(app, 'borrower', t.replyLabel, app.borrower_reply_note, ts, 'loan');
     }
 
     if (app.rejection_reason && String(app.rejection_reason).trim() !== '') {
       const label = st === 'tenor_offer' ? t.tenorFinalLabel : t.lenderActionLabel;
-      addIfMissing(app, 'lender', label, app.rejection_reason, ts);
+      addIfMissing(app, 'lender', label, app.rejection_reason, ts, 'loan');
     }
 
     if (
@@ -196,7 +218,7 @@ export function syncFallbackLogsFromApps(activeApps = [], lang) {
       String(app.collateral_feedback).trim() !== '' &&
       !String(app.collateral_feedback).includes('[DROP_DELETED]')
     ) {
-      addIfMissing(app, 'lender', t.collateralUpdateLabel, app.collateral_feedback, ts);
+      addIfMissing(app, 'lender', t.collateralUpdateLabel, app.collateral_feedback, ts, 'collateral');
     }
   }
 
@@ -215,6 +237,7 @@ export default function QrFallbackPanel({
   isDarkMode = true,
   incomingApps = [],
   className = '',
+  scope = 'all', // 'all' | 'collateral'
   lang
 }) {
   const [detectedLang, setDetectedLang] = useState(() => resolveLang(lang));
@@ -244,20 +267,33 @@ export default function QrFallbackPanel({
     }
   }, [incomingApps, detectedLang]);
 
-  if (logs.length === 0) return null;
+  const visibleLogs =
+    scope === 'collateral' ? logs.filter((l) => isCollateralLog(l)) : logs;
+
+  if (visibleLogs.length === 0) return null;
 
   const t = FALLBACK_I18N[detectedLang] || FALLBACK_I18N.id;
   const isRtl = detectedLang === 'ar';
+  const isCollateralScope = scope === 'collateral';
 
   const containerClass = isDarkMode
     ? 'bg-slate-950/70 border-slate-800 text-slate-100'
     : 'bg-slate-50 border-slate-300 text-slate-900';
 
   const handleClear = () => {
-    setLogs([]);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {}
+    if (isCollateralScope) {
+      const remaining = logs.filter((l) => !isCollateralLog(l));
+      setLogs(remaining);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      } catch {}
+      window.dispatchEvent(new Event('wgen_fallback_logs_updated'));
+    } else {
+      setLogs([]);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {}
+    }
   };
 
   return (
@@ -268,9 +304,23 @@ export default function QrFallbackPanel({
           onClick={() => setExpanded((p) => !p)}
           className="flex items-center gap-1.5 text-xs font-bold text-left"
         >
-          <History className={`w-3.5 h-3.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />
-          <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
-            {t.title} ({logs.length})
+          {isCollateralScope ? (
+            <PackageCheck className={`w-3.5 h-3.5 ${isDarkMode ? 'text-sky-400' : 'text-sky-600'}`} />
+          ) : (
+            <History className={`w-3.5 h-3.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />
+          )}
+          <span
+            className={
+              isCollateralScope
+                ? isDarkMode
+                  ? 'text-sky-300'
+                  : 'text-sky-700'
+                : isDarkMode
+                ? 'text-amber-300'
+                : 'text-amber-700'
+            }
+          >
+            {isCollateralScope ? t.collateralTitle : t.title} ({visibleLogs.length})
           </span>
           {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
@@ -289,11 +339,15 @@ export default function QrFallbackPanel({
 
       {expanded && (
         <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
-          {logs.map((log) => (
+          {visibleLogs.map((log) => (
             <div
               key={log.id}
               className={`p-2 rounded-lg border text-[11px] space-y-0.5 ${
-                log.actor === 'borrower'
+                isCollateralScope
+                  ? isDarkMode
+                    ? 'bg-sky-950/35 border-sky-500/40 text-sky-100'
+                    : 'bg-sky-50 border-sky-300 text-sky-900'
+                  : log.actor === 'borrower'
                   ? isDarkMode
                     ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-100'
                     : 'bg-emerald-50 border-emerald-300 text-emerald-900'

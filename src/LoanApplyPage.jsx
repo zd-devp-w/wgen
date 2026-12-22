@@ -2513,99 +2513,114 @@ export default function LoanApplyPage() {
                   )}
                 </div>
               )}              
-              {dropProofSuccessMsg &&
-                !String(ticketData?.collateral_feedback || '').includes('[✓ BARANG JAMINAN DITERIMA]') && (
-                  <div className={`p-3.5 rounded-xl border text-xs ${ui.alertInfo}`}>
-                    {dropProofSuccessMsg}
-                  </div>
-                )}
+              {(() => {
+                const fbText = String(ticketData?.collateral_feedback || '');
+                const isCollateralAccepted =
+                  fbText.includes('[✓ BARANG JAMINAN DITERIMA]') ||
+                  fbText.includes('BARANG JAMINAN DITERIMA') ||
+                  fbText.toLowerCase().includes('telah diterima') ||
+                  fbText.toLowerCase().includes('diverifikasi fisik');
 
-              {ticketData.collateral_feedback && (
-                <div className={`p-3.5 rounded-xl border space-y-2.5 ${ui.subCardBg}`}>
-                  <div className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
-                    Status & Instruksi Serah Terima Jaminan:
-                  </div>
-                  <p className={`leading-relaxed whitespace-pre-line ${ui.softText}`}>
-                    {ticketData.collateral_feedback}
-                  </p>
-
-                  {!isCollateralPickupPhase &&
-                    !ticketData.collateral_feedback.includes('BARANG JAMINAN DITERIMA') && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setShowDropProofForm((prev) => !prev)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]"
-                        >
-                          {showDropProofForm ? 'Tutup Form Bukti Drop' : 'Upload Bukti Drop Jaminan'}
-                        </button>
-
-                        {hotlineWaDigits && (
-                          <a
-                            href={`https://wa.me/${hotlineWaDigits}?text=${encodeURIComponent(
-                              `Halo, saya ${ticketData.borrower_name} (Tiket: ${ticketData.id}). Barang jaminan (${ticketData.collateral_desc}) sudah saya antar/kirim ke alamat drop-off sesuai instruksi. Mohon dicek ya.`
-                            )}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px]"
-                          >
-                            Konfirmasi via WhatsApp
-                          </a>
-                        )}
+                return (
+                  <>
+                    {dropProofSuccessMsg && !isCollateralAccepted && (
+                      <div className={`p-3.5 rounded-xl border text-xs ${ui.alertInfo}`}>
+                        {dropProofSuccessMsg}
                       </div>
                     )}
 
-                  {showDropProofForm &&
-                    !isCollateralPickupPhase &&
-                    !ticketData.collateral_feedback.includes('BARANG JAMINAN DITERIMA') && (
-                      <form
-                        onSubmit={handleSubmitDropProof}
-                        className={`p-3 rounded-lg border space-y-2.5 text-[11px] mt-2 ${ui.innerBg}`}
-                      >
+                    {ticketData.collateral_feedback && (
+                      <div className={`p-3.5 rounded-xl border space-y-2.5 ${ui.subCardBg}`}>
                         <div className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
-                          Form Upload Bukti Drop Barang Jaminan
+                          Status & Instruksi Serah Terima Jaminan:
                         </div>
 
-                        <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer flex items-center justify-between ${ui.dashedBox}`}>
-                          <span className={ui.softText}>
-                            {dropProofPhoto
-                              ? '✓ Foto Bukti Drop Terlampir'
-                              : 'Foto Bukti Barang Diantar / Drop *'}
-                          </span>
-                          <span className={`underline ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>Pilih Foto</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={handleDropProofPhotoChange}
-                            className="hidden"
-                          />
-                        </label>
+                        {isCollateralAccepted && (
+                          <div className={`p-2.5 rounded-lg border text-xs font-semibold ${ui.alertSuccess}`}>
+                            ✓ Barang jaminan telah dikonfirmasi diterima & diverifikasi oleh kreditur.
+                          </div>
+                        )}
 
-                        <div>
-                          <label className={`block mb-1 ${ui.mutedText}`}>
-                            Catatan Tambahan (Jam antar, titip ke siapa, dll)
-                          </label>
-                          <input
-                            type="text"
-                            value={dropProofNote}
-                            onChange={(e) => setDropProofNote(e.target.value)}
-                            placeholder="Contoh: Diantar jam 15.00 / dititip di pos..."
-                            className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
-                          />
-                        </div>
+                        <p className={`leading-relaxed whitespace-pre-line ${ui.softText}`}>
+                          {ticketData.collateral_feedback}
+                        </p>
 
-                        <button
-                          type="submit"
-                          disabled={submittingDropProof}
-                          className="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold"
-                        >
-                          {submittingDropProof ? 'Mengirim Bukti...' : 'Kirim Bukti Drop Jaminan'}
-                        </button>
-                      </form>
+                        {!isCollateralPickupPhase && !isCollateralAccepted && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setShowDropProofForm((prev) => !prev)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]"
+                            >
+                              {showDropProofForm ? 'Tutup Form Bukti Drop' : 'Upload Bukti Drop Jaminan'}
+                            </button>
+
+                            {hotlineWaDigits && (
+                              <a
+                                href={`https://wa.me/${hotlineWaDigits}?text=${encodeURIComponent(
+                                  `Halo, saya ${ticketData.borrower_name} (Tiket: ${ticketData.id}). Barang jaminan (${ticketData.collateral_desc}) sudah saya antar/kirim ke alamat drop-off sesuai instruksi. Mohon dicek ya.`
+                                )}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px]"
+                              >
+                                Konfirmasi via WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {showDropProofForm && !isCollateralPickupPhase && !isCollateralAccepted && (
+                          <form
+                            onSubmit={handleSubmitDropProof}
+                            className={`p-3 rounded-lg border space-y-2.5 text-[11px] mt-2 ${ui.innerBg}`}
+                          >
+                            <div className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
+                              Form Upload Bukti Drop Barang Jaminan
+                            </div>
+
+                            <label className={`p-2.5 rounded-lg border border-dashed cursor-pointer flex items-center justify-between ${ui.dashedBox}`}>
+                              <span className={ui.softText}>
+                                {dropProofPhoto
+                                  ? '✓ Foto Bukti Drop Terlampir'
+                                  : 'Foto Bukti Barang Diantar / Drop *'}
+                              </span>
+                              <span className={`underline ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>Pilih Foto</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleDropProofPhotoChange}
+                                className="hidden"
+                              />
+                            </label>
+
+                            <div>
+                              <label className={`block mb-1 ${ui.mutedText}`}>
+                                Catatan Tambahan (Jam antar, titip ke siapa, dll)
+                              </label>
+                              <input
+                                type="text"
+                                value={dropProofNote}
+                                onChange={(e) => setDropProofNote(e.target.value)}
+                                placeholder="Contoh: Diantar jam 15.00 / dititip di pos..."
+                                className={`w-full px-2.5 py-1.5 rounded border ${ui.inputBg}`}
+                              />
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={submittingDropProof}
+                              className="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold"
+                            >
+                              {submittingDropProof ? 'Mengirim Bukti...' : 'Kirim Bukti Drop Jaminan'}
+                            </button>
+                          </form>
+                        )}
+                      </div>
                     )}
-                </div>
-              )}
-
+                  </>
+                );
+              })()}
               {ticketData.rejection_reason && (
                 <div className={`p-3 rounded-lg border space-y-1 ${ui.alertError}`}>
                   <div className="font-semibold">Keterangan Kreditur:</div>

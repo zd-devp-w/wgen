@@ -2858,6 +2858,7 @@ export default function QrLoanHub({
               isDarkMode={isDarkMode}
               incomingApps={incomingApps}
               lang={activeLang}
+              scope="collateral"
             />
 
             {loadingDropProofs && dropProofList.length === 0 ? (
@@ -3043,7 +3044,7 @@ export default function QrLoanHub({
           </div>
         </div>
       )}
-      
+
       {/* MODAL: DAFTAR TRANSFER MASUK */}
       {showTransferNotifModal && (
         <div
