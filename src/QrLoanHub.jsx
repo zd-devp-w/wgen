@@ -39,6 +39,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { sendAndroidLocalNotif } from './lib/androidNotifier';
+import QrFallbackPanel, { appendFallbackLog } from './QrFallbackPanel';
 
 const PUBLIC_WEB_ORIGIN =
   window.location.hostname === 'localhost' && !window.Capacitor
@@ -957,10 +958,10 @@ export default function QrLoanHub({
     return false;
   };
 
-    const debtsRef = useRef(debts);
-     useEffect(() => {
-     debtsRef.current = debts;
-     }, [debts]);
+  const debtsRef = useRef(debts);
+  useEffect(() => {
+    debtsRef.current = debts;
+  }, [debts]);
 
   // === POLLING & REFRESH DATA INBOX, BUKTI DROP JAMINAN, & TRANSFER MASUK ===
   const loadQrApplicationsAndReports = async (explicitUid = '', showSpinner = false) => {
@@ -1836,76 +1837,77 @@ export default function QrLoanHub({
   };
 
   // === LEMPAR DATA KE FORM UTAMA DEBTMANAGER SAAT ACC ===
-const triggerApproveToParent = async (app) => {
-  setShowInboxModal(false);
-  if (onApproveApplication) {
-    const fullApp = (await getLoanApplicationById(app.id, { includeMedia: true }).catch((err) => {
-    console.error('Gagal load detail gambar dari Turso:', err);
-    return null;
-    })) || app;
-    const fingerprint = fullApp.debtor_fingerprint || fullApp.debtorFingerprint || '';
-    const signature = fullApp.debtor_signature || fullApp.debtorSignature || '';
-    const photoId = fullApp.photo_id || fullApp.photoId || '';
-    const photoSelfie = fullApp.photo_selfie || fullApp.photoSelfie || '';
-    const photoSelfieId = fullApp.photo_selfie_id || fullApp.photoSelfieId || '';
-    const photoCollateral1 = fullApp.photo_collateral_1 || fullApp.photoCollateral1 || '';
-    const photoCollateral2 = fullApp.photo_collateral_2 || fullApp.photoCollateral2 || '';
+  const triggerApproveToParent = async (app) => {
+    setShowInboxModal(false);
+    if (onApproveApplication) {
+      const fullApp = (await getLoanApplicationById(app.id, { includeMedia: true }).catch((err) => {
+        console.error('Gagal load detail gambar dari Turso:', err);
+        return null;
+      })) || app;
+      const fingerprint = fullApp.debtor_fingerprint || fullApp.debtorFingerprint || '';
+      const signature = fullApp.debtor_signature || fullApp.debtorSignature || '';
+      const photoId = fullApp.photo_id || fullApp.photoId || '';
+      const photoSelfie = fullApp.photo_selfie || fullApp.photoSelfie || '';
+      const photoSelfieId = fullApp.photo_selfie_id || fullApp.photoSelfieId || '';
+      const photoCollateral1 = fullApp.photo_collateral_1 || fullApp.photoCollateral1 || '';
+      const photoCollateral2 = fullApp.photo_collateral_2 || fullApp.photoCollateral2 || '';
 
-    const fallbackPaymentAcc =
-      qrLinkData?.payment_account_info ||
-      qrPaymentAccount ||
-      localStorage.getItem('wgen_default_payment_account') ||
-      '';
-    const fallbackPaymentMethod =
-      qrLinkData?.payment_method_key ||
-      qrPaymentMethod ||
-      localStorage.getItem('wgen_default_payment_method') ||
-      'transfer';
+      const fallbackPaymentAcc =
+        qrLinkData?.payment_account_info ||
+        qrPaymentAccount ||
+        localStorage.getItem('wgen_default_payment_account') ||
+        '';
+      const fallbackPaymentMethod =
+        qrLinkData?.payment_method_key ||
+        qrPaymentMethod ||
+        localStorage.getItem('wgen_default_payment_method') ||
+        'transfer';
 
-    const extractedDebtorAccount = String(
-      fullApp.debtor_account_info ||
-        fullApp.debtorAccountInfo ||
-        fullApp.borrower_account_info ||
-        fullApp.borrowerAccountInfo ||
-        fullApp.disbursement_account ||
-        ''
-    ).trim();
+      const extractedDebtorAccount = String(
+        fullApp.debtor_account_info ||
+          fullApp.debtorAccountInfo ||
+          fullApp.borrower_account_info ||
+          fullApp.borrowerAccountInfo ||
+          fullApp.disbursement_account ||
+          ''
+      ).trim();
 
-    try {
-      sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
-      sessionStorage.setItem('wgen_pending_qr_app_id', String(fullApp.id || ''));
-    } catch {}
+      try {
+        sessionStorage.setItem('wgen_pending_qr_debtor_account', extractedDebtorAccount);
+        sessionStorage.setItem('wgen_pending_qr_app_id', String(fullApp.id || ''));
+      } catch {}
 
-    const effectiveQrData = {
-      ...(qrLinkData || {}),
-      payment_account_info: fallbackPaymentAcc,
-      payment_method_key: fallbackPaymentMethod
-    };
+      const effectiveQrData = {
+        ...(qrLinkData || {}),
+        payment_account_info: fallbackPaymentAcc,
+        payment_method_key: fallbackPaymentMethod
+      };
 
-    const enrichedApp = {
-      ...fullApp,
-      photo_id: photoId,
-      photoId,
-      photo_selfie: photoSelfie,
-      photoSelfie,
-      photo_selfie_id: photoSelfieId,
-      photoSelfieId,
-      photo_collateral_1: photoCollateral1,
-      photoCollateral1,
-      photo_collateral_2: photoCollateral2,
-      photoCollateral2,
-      debtor_fingerprint: fingerprint,
-      debtorFingerprint: fingerprint,
-      debtor_signature: signature,
-      debtorSignature: signature,
-      lender_payment_account: fallbackPaymentAcc,
-      debtorAccountInfo: extractedDebtorAccount,
-      debtor_account_info: extractedDebtorAccount
-    };
+      const enrichedApp = {
+        ...fullApp,
+        photo_id: photoId,
+        photoId,
+        photo_selfie: photoSelfie,
+        photoSelfie,
+        photo_selfie_id: photoSelfieId,
+        photoSelfieId,
+        photo_collateral_1: photoCollateral1,
+        photoCollateral1,
+        photo_collateral_2: photoCollateral2,
+        photoCollateral2,
+        debtor_fingerprint: fingerprint,
+        debtorFingerprint: fingerprint,
+        debtor_signature: signature,
+        debtorSignature: signature,
+        lender_payment_account: fallbackPaymentAcc,
+        debtorAccountInfo: extractedDebtorAccount,
+        debtor_account_info: extractedDebtorAccount
+      };
 
-    onApproveApplication(enrichedApp, effectiveQrData);
-  }
-};  
+      onApproveApplication(enrichedApp, effectiveQrData);
+    }
+  };
+
   const buildWaMessage = (type, app, overrides = {}) => {
     if (!app) return '';
     const curr = (app.currency || managerCurrency || 'IDR').toUpperCase();
@@ -2186,6 +2188,48 @@ const triggerApproveToParent = async (app) => {
             showToast('Jaminan ditandai diterima & tersimpan di menu Bukti Drop Jaminan!', 'success');
           }
         }
+      }
+
+      if (type === 'principal_offer') {
+        appendFallbackLog({
+          appId: app.id,
+          borrowerName: app.borrower_name,
+          actor: 'lender',
+          label: 'Lelang Pokok',
+          detail: `Tawaran pokok ${app.currency || 'IDR'} ${Number(offeredPrincipal || 0).toLocaleString('id-ID')}. ${reasonText || ''}`
+        });
+      } else if (type === 'counter_offer' || type === 'upgrade_collateral') {
+        appendFallbackLog({
+          appId: app.id,
+          borrowerName: app.borrower_name,
+          actor: 'lender',
+          label: type === 'counter_offer' ? 'Lelang Jasa' : 'Upgrade ke Jaminan',
+          detail: reasonText
+        });
+      } else if (type === 'tenor_approval') {
+        appendFallbackLog({
+          appId: app.id,
+          borrowerName: app.borrower_name,
+          actor: 'lender',
+          label: `Tenor Final (${offeredTenor} Bln)`,
+          detail: reasonText
+        });
+      } else if (type === 'rejected') {
+        appendFallbackLog({
+          appId: app.id,
+          borrowerName: app.borrower_name,
+          actor: 'lender',
+          label: 'Pengajuan Ditolak',
+          detail: reasonText
+        });
+      } else if (type === 'collateral_drop') {
+        appendFallbackLog({
+          appId: app.id,
+          borrowerName: app.borrower_name,
+          actor: 'lender',
+          label: collateralReceived ? 'Jaminan Diterima' : 'Instruksi Drop Jaminan',
+          detail: collateralNote
+        });
       }
 
       if (sendToWa && app.borrower_phone) {
@@ -2518,11 +2562,6 @@ const triggerApproveToParent = async (app) => {
                             </span>
                           )}{' '}
                           (Jasa {getEffectiveRewardPercent(appItem)}%).
-                          {appItem.borrower_reply_note && (
-                            <span className="block italic opacity-90 mt-0.5">
-                              Catatan: "{appItem.borrower_reply_note}"
-                            </span>
-                          )}
                         </>
                       ) : (
                         <>
@@ -3424,6 +3463,9 @@ const triggerApproveToParent = async (app) => {
               </div>
             </div>
 
+            {/* PANEL LOG FALLBACK TERPISAH */}
+            <QrFallbackPanel isDarkMode={isDarkMode} incomingApps={incomingApps} />
+
             {loadingInbox && incomingApps.length === 0 ? (
               <div className={`py-10 text-center text-xs animate-pulse ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
                 {t.loadingApps}
@@ -3593,17 +3635,6 @@ const triggerApproveToParent = async (app) => {
                             </span>
                           </div>
                         )}
-                        {app.collateral_feedback && (
-                          <div
-                            className={`p-2 rounded border text-[11px] ${
-                              isDarkMode
-                                ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-200'
-                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                            }`}
-                          >
-                            <strong>Status Jaminan:</strong> {app.collateral_feedback}
-                          </div>
-                        )}
                         {app.notes && <div className={textSecondary}>Catatan: {app.notes}</div>}
                       </div>
 
@@ -3654,18 +3685,6 @@ const triggerApproveToParent = async (app) => {
                               />
                             </div>
                           )}
-                        </div>
-                      )}
-
-                      {app.borrower_reply_note && (
-                        <div
-                          className={`p-2 rounded border text-[11px] ${
-                            isDarkMode
-                              ? 'bg-amber-950/50 border-amber-700/50 text-amber-200'
-                              : 'bg-amber-50 border-amber-300 text-amber-900'
-                          }`}
-                        >
-                          <strong>Permintaan / Balasan Debitur:</strong> {app.borrower_reply_note}
                         </div>
                       )}
 
