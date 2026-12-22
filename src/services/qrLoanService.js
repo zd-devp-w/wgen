@@ -1124,7 +1124,7 @@ export async function deleteSettledLoanApplication(
   await ensureApplicationExtraColumns();
   await ensureCollateralDropTable();
 
-  const cleanId = String(applicationId || '').trim();
+  const cleanId = String(applicationId).trim();
   if (!cleanId) {
     return { action: 'already_deleted' };
   }

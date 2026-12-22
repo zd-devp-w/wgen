@@ -1839,11 +1839,10 @@ export default function QrLoanHub({
 const triggerApproveToParent = async (app) => {
   setShowInboxModal(false);
   if (onApproveApplication) {
-    const fullApp = (await getLoanApplicationById({ includeMedia: true }, app.id).catch((err) => {
-      console.error('Gagal load detail gambar dari Turso:', err);
-      return null;
+    const fullApp = (await getLoanApplicationById(app.id, { includeMedia: true }).catch((err) => {
+    console.error('Gagal load detail gambar dari Turso:', err);
+    return null;
     })) || app;
-
     const fingerprint = fullApp.debtor_fingerprint || fullApp.debtorFingerprint || '';
     const signature = fullApp.debtor_signature || fullApp.debtorSignature || '';
     const photoId = fullApp.photo_id || fullApp.photoId || '';
