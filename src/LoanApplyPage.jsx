@@ -743,6 +743,20 @@ export default function LoanApplyPage() {
       fetchTicketStatus(ticketParam);
     }
   }, [ticketParam]);
+ 
+  useEffect(() => {
+    if (ticketData?.status !== 'rejected') return;
+
+    const timer = setTimeout(() => {
+      setTicketData(null);
+      setTicketInput('');
+      setTicketError(
+        'Tiket pengajuan telah hangus dan tidak ditemukan karena data tidak disimpan.'
+      );
+    }, 10000);
+
+    return () => clearTimeout(timer);
+  }, [ticketData?.id, ticketData?.status]);
 
   useEffect(() => {
     if (!tokenParam) {
@@ -1817,13 +1831,12 @@ export default function LoanApplyPage() {
                 <strong>data anda 100% otomatis terhapus dari database.</strong>
               </p>
               <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
-                Tiket pengajuan ini akan hangus dan tidak dapat ditemukan lagi dalam waktu 30 detik karena data tidak disimpan.
+                Tiket pengajuan ini akan hangus dan tidak dapat ditemukan lagi dalam waktu 10 detik karena data tidak disimpan.
               </p>
             </div>
           )}
 
-          {ticketData && !isSettledDeleted && (
-            <div className={`border rounded-xl p-3.5 sm:p-4 space-y-4 text-xs ${ui.innerBg}`}>
+          {ticketData && !isSettledDeleted && status !== 'rejected' && (            <div className={`border rounded-xl p-3.5 sm:p-4 space-y-4 text-xs ${ui.innerBg}`}>
               <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${ui.borderDivider}`}>
                 <div>
                   <div className={`text-[11px] ${ui.sectionTitle}`}>Pemohon</div>
