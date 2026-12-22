@@ -400,6 +400,29 @@ function resolveHotlineData(qrInfo, ticketData) {
     note: isEnabled ? note : ''
   };
 }
+// Ekstrak nominal penawaran pokok revisi dari kreditur
+function extractOfferedPrincipal(ticketData) {
+  if (!ticketData) return 0;
+
+  const direct = Number(
+    ticketData.offered_principal ||
+      ticketData.revised_principal ||
+      ticketData.counter_principal ||
+      ticketData.approved_amount ||
+      0
+  );
+  if (direct > 0) return direct;
+
+  // Fallback jika kreditur menyimpan nominal tawaran di dalam teks rejection_reason
+  const text = `${ticketData.rejection_reason || ''}`;
+  const match = text.match(/\[(?:PENAWARAN POKOK|REVISI POKOK|TAWARAN POKOK)[^:]*:\s*([0-9.,]+)\]/i);
+  if (match && match[1]) {
+    const cleaned = Number(match[1].replace(/[^0-9]/g, ''));
+    if (cleaned > 0) return cleaned;
+  }
+
+  return 0;
+}
 
 // Ekstrak tenor final yang ditetapkan kreditur
 function extractApprovedTenor(ticketData) {
