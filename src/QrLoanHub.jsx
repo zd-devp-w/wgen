@@ -3830,7 +3830,7 @@ export default function QrLoanHub({
                       onChange={(e) => {
                         const checked = e.target.checked;
                         const note = checked
-                          ? 'Barang jaminan telah diterima dan diverifikasi fisik oleh Pemberi Pinjaman. Silakan lanjutkan proses pencairan.'
+                          ? 'Barang jaminan telah diterima dan diverifikasi fisik oleh Pemberi Pinjaman. proses pencairan segera dilakukan, mohon tunggu dalam waktu 10 menit s.d 1 jam.'
                           : actionModal.collateralNote;
                         setActionModal((prev) => ({
                           ...prev,
