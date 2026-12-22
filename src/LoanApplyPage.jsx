@@ -1767,31 +1767,33 @@ export default function LoanApplyPage() {
     return (
       <div className={`min-h-screen py-6 px-3 sm:px-4 transition-colors duration-200 ${ui.pageBg}`}>
         {renderHotlineModal()}
-        <div className={`max-w-lg mx-auto border rounded-2xl p-4 sm:p-6 space-y-5 ${ui.cardBg}`}>
-          <div className={`border-b pb-3 flex items-start justify-between gap-2 ${ui.borderDivider}`}>
+        <div className={`relative max-w-lg mx-auto border rounded-2xl p-4 sm:p-6 space-y-5 ${ui.cardBg}`}>
+          {/* Simbol Dark/Light Mode di pojok kanan atas tanpa teks */}
+          <span
+            title={isDarkMode ? 'Dark Mode' : 'Light Mode'}
+            className={`absolute top-3.5 right-3.5 w-7 h-7 flex items-center justify-center rounded-full border text-xs select-none ${ui.badgeMono}`}
+          >
+            {isDarkMode ? '🌙' : '☀️'}
+          </span>
+
+          <div className={`border-b pb-3 pr-9 flex items-start justify-between gap-2 ${ui.borderDivider}`}>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className={`text-lg font-bold ${ui.headingText}`}>Cek Status Pengajuan & Angsuran</h1>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${ui.badgeMono}`}>
-                  {isDarkMode ? '🌙 Dark' : '☀️ Light'}
-                </span>
-              </div>
+              <h1 className={`text-lg font-bold leading-snug ${ui.headingText}`}>
+                Cek Status Pengajuan &amp; Angsuran
+              </h1>
               <p className={`text-xs mt-1 ${ui.mutedText}`}>
                 Pantau status persetujuan (ACC), progres verifikasi cicilan, atau lakukan penawaran lelang / upgrade jaminan.
               </p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {renderHotlineTriggerButton()}
-              {tokenParam && (
-                <button
-                  type="button"
-                  onClick={() => setTrackingMode(false)}
-                  className={`shrink-0 text-[11px] px-2.5 py-1 rounded border ${ui.secondaryBtn}`}
-                >
-                  Kembali ke Form
-                </button>
-              )}
-            </div>
+            {tokenParam && (
+              <button
+                type="button"
+                onClick={() => setTrackingMode(false)}
+                className={`shrink-0 text-[11px] px-2.5 py-1 rounded border ${ui.secondaryBtn}`}
+              >
+                Kembali ke Form
+              </button>
+            )}
           </div>
 
           <form
@@ -1817,6 +1819,11 @@ export default function LoanApplyPage() {
             </button>
           </form>
 
+          {/* Tombol Hotline tepat di bawah kotak (rata kiri, jarak 30mm) */}
+          <div style={{ marginTop: '30mm' }} className="flex justify-start">
+            {renderHotlineTriggerButton()}
+          </div>
+          
           {ticketError && (
             <div className={`p-3 rounded-lg border text-xs ${ui.alertError}`}>
               {ticketError}
