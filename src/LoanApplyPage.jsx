@@ -787,7 +787,7 @@ export default function LoanApplyPage() {
           const initialContract = Number(data.is_micro) === 1 ? 'micro_unsecured' : 'secured_collateral';
           setForm((prev) => ({
             ...prev,
-            currency: data.default_currency || 'IDR',
+            currency: 'IDR',
             contractType: initialContract,
             rewardPercent: String(getContractMaxReward(initialContract))
           }));
