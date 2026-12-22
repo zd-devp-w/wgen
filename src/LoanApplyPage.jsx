@@ -613,33 +613,32 @@ export default function LoanApplyPage() {
         auctionBody: 'text-slate-300'
       }
     : {
-        pageBg: 'bg-emerald-50/70 text-slate-900',
-        cardBg: 'bg-white border-emerald-200 shadow-lg',
-        innerBg: 'bg-emerald-50/60 border-emerald-200',
-        subCardBg: 'bg-white border-emerald-200',
-        inputBg: 'bg-white border-emerald-300 text-slate-900 placeholder:text-slate-400 focus:border-emerald-600',
+        pageBg: 'bg-slate-100 text-slate-900',
+        cardBg: 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/70',
+        innerBg: 'bg-slate-50 border-slate-200',
+        subCardBg: 'bg-white border-slate-200',
+        inputBg: 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20',
         headingText: 'text-slate-900',
-        sectionTitle: 'text-emerald-700',
-        labelText: 'text-emerald-800',
-        mutedText: 'text-slate-600',
-        softText: 'text-slate-700',
-        borderDivider: 'border-emerald-200',
-        badgeMono: 'bg-emerald-100 border-emerald-300 text-emerald-800',
-        secondaryBtn: 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100',
-        dashedBox: 'bg-emerald-50/50 border-emerald-300 hover:border-emerald-500',
-        dashedBoxAccent: 'bg-emerald-50/60 border-emerald-400 hover:border-emerald-600',
-        contractSelected: 'bg-emerald-100/80 border-emerald-600 shadow-xs',
-        contractDefault: 'bg-white border-emerald-200 hover:border-emerald-400',
-        hotlineBtn: 'bg-teal-50 hover:bg-teal-100 border-teal-400 text-teal-800',
-        modalCard: 'bg-white border-teal-500 text-slate-900',
-        alertError: 'bg-red-50 border-red-300 text-red-800',
-        alertSuccess: 'bg-emerald-50 border-emerald-400 text-emerald-900',
-        alertInfo: 'bg-sky-50 border-sky-300 text-sky-900',
-        auctionBox: 'bg-amber-50 border-amber-300',
-        auctionTitle: 'text-amber-900',
-        auctionBody: 'text-amber-800'
-      };
-      
+        sectionTitle: 'text-emerald-600',
+        labelText: 'text-slate-700',
+        mutedText: 'text-slate-500',
+        softText: 'text-slate-600',
+        borderDivider: 'border-slate-200',
+        badgeMono: 'bg-slate-100 border-emerald-500/40 text-emerald-700',
+        secondaryBtn: 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200 transition-colors',
+        dashedBox: 'bg-slate-50 border-slate-300 hover:border-emerald-500 transition-colors',
+        dashedBoxAccent: 'bg-slate-50 border-cyan-400/70 hover:border-cyan-500 transition-colors',
+        contractSelected: 'bg-emerald-50/70 border-emerald-500 ring-1 ring-emerald-500/20',
+        contractDefault: 'bg-white border-slate-200 hover:border-slate-400 transition-colors',
+        hotlineBtn: 'bg-slate-50 hover:bg-cyan-50 border-cyan-500/60 text-cyan-700 transition-colors',
+        modalCard: 'bg-white border-cyan-500/60 text-slate-900 shadow-2xl shadow-slate-300/60',
+        alertError: 'bg-rose-50 border-rose-300 text-rose-800',
+        alertSuccess: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+        alertInfo: 'bg-cyan-50 border-cyan-300 text-cyan-800',
+        auctionBox: 'bg-amber-50/70 border-amber-300',
+        auctionTitle: 'text-amber-800',
+        auctionBody: 'text-slate-700'
+      };    
   useEffect(() => {
     let active = true;
     fetchLiveExchangeRates()
