@@ -4,6 +4,85 @@ import { ChevronDown, ChevronUp, Trash2, History } from 'lucide-react';
 const STORAGE_KEY = 'wgen_qr_fallback_logs';
 const MAX_LOGS = 50;
 
+const FALLBACK_I18N = {
+  id: {
+    title: 'Update',
+    clear: 'Bersihkan',
+    defaultBorrower: 'Peminjam',
+    defaultLabel: 'Update Status',
+    agreedLabel: 'Debitur Setuju / Oke',
+    agreedDetail: (curr, amt) => `Menyetujui penawaran ${curr} ${amt}.`,
+    replyLabel: 'Balasan / Permintaan Debitur',
+    tenorFinalLabel: 'Persetujuan Tenor Final',
+    lenderActionLabel: 'Aksi Lelang / Keterangan Kreditur',
+    collateralUpdateLabel: 'Update Jaminan / Drop',
+    locale: 'id-ID'
+  },
+  en: {
+    title: 'Updates',
+    clear: 'Clear',
+    defaultBorrower: 'Borrower',
+    defaultLabel: 'Status Update',
+    agreedLabel: 'Borrower Agreed / OK',
+    agreedDetail: (curr, amt) => `Agreed to the offer of ${curr} ${amt}.`,
+    replyLabel: 'Borrower Reply / Request',
+    tenorFinalLabel: 'Final Tenor Approval',
+    lenderActionLabel: 'Auction Action / Lender Note',
+    collateralUpdateLabel: 'Collateral / Drop Update',
+    locale: 'en-US'
+  },
+  jp: {
+    title: '履歴',
+    clear: 'クリア',
+    defaultBorrower: '借主',
+    defaultLabel: 'ステータス更新',
+    agreedLabel: '借主が同意 / OK',
+    agreedDetail: (curr, amt) => `提案条件（${curr} ${amt}）に同意しました。`,
+    replyLabel: '借主からの返信・要望',
+    tenorFinalLabel: '最終期間承認',
+    lenderActionLabel: 'オークション対応・貸主メモ',
+    collateralUpdateLabel: '担保・引渡し更新',
+    locale: 'ja-JP'
+  },
+  cn: {
+    title: '更新',
+    clear: '清空',
+    defaultBorrower: '借款人',
+    defaultLabel: '状态更新',
+    agreedLabel: '借款人已同意 / OK',
+    agreedDetail: (curr, amt) => `已同意报价 ${curr} ${amt}。`,
+    replyLabel: '借款人回复 / 请求',
+    tenorFinalLabel: '最终期限审批',
+    lenderActionLabel: '竞价操作 / 出借人备注',
+    collateralUpdateLabel: '抵押物 / 交付更新',
+    locale: 'zh-CN'
+  },
+  ar: {
+    title: 'تحديث',
+    clear: 'مسح',
+    defaultBorrower: 'المقترض',
+    defaultLabel: 'تحديث الحالة',
+    agreedLabel: 'وافق المقترض / موافق',
+    agreedDetail: (curr, amt) => `تمت الموافقة على العرض بمبلغ ${curr} ${amt}.`,
+    replyLabel: 'رد / طلب المقترض',
+    tenorFinalLabel: 'اعتماد المدة النهائية',
+    lenderActionLabel: 'إجراء المزايدة / ملاحظة المُقرض',
+    collateralUpdateLabel: 'تحديث الضمان / التسليم',
+    locale: 'ar-SA'
+  }
+};
+
+function resolveLang(explicitLang) {
+  const raw =
+    explicitLang ||
+    localStorage.getItem('wgen_lang') ||
+    localStorage.getItem('wgen_language') ||
+    localStorage.getItem('app_lang') ||
+    'id';
+  const code = String(raw).toLowerCase().slice(0, 2);
+  return FALLBACK_I18N[code] ? code : 'id';
+}
+
 export function getSavedFallbackLogs() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -13,15 +92,25 @@ export function getSavedFallbackLogs() {
   }
 }
 
-export function appendFallbackLog({ appId, borrowerName, actor = 'system', label = 'Update Status', detail = '' }) {
+export function appendFallbackLog({
+  appId,
+  borrowerName,
+  actor = 'system',
+  label,
+  detail = '',
+  lang
+}) {
   if (!appId || !detail) return getSavedFallbackLogs();
+  const activeLang = resolveLang(lang);
+  const t = FALLBACK_I18N[activeLang];
+
   const prev = getSavedFallbackLogs();
   const entry = {
     id: `FB-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
     appId,
-    borrowerName: borrowerName || 'Peminjam',
+    borrowerName: borrowerName || t.defaultBorrower,
     actor, // 'lender' | 'borrower' | 'system'
-    label,
+    label: label || t.defaultLabel,
     detail: String(detail).trim(),
     timestamp: new Date().toISOString()
   };
@@ -41,8 +130,11 @@ export function appendFallbackLog({ appId, borrowerName, actor = 'system', label
   return next;
 }
 
-export function syncFallbackLogsFromApps(activeApps = []) {
+export function syncFallbackLogsFromApps(activeApps = [], lang) {
   if (!Array.isArray(activeApps) || activeApps.length === 0) return;
+  const activeLang = resolveLang(lang);
+  const t = FALLBACK_I18N[activeLang];
+
   const prev = getSavedFallbackLogs();
   const next = [...prev];
   let changed = false;
@@ -65,7 +157,7 @@ export function syncFallbackLogsFromApps(activeApps = []) {
       next.unshift({
         id: `FB-${app.id}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         appId: app.id,
-        borrowerName: app.borrower_name || 'Peminjam',
+        borrowerName: app.borrower_name || t.defaultBorrower,
         actor,
         label,
         detail: cleanDetail,
@@ -80,21 +172,22 @@ export function syncFallbackLogsFromApps(activeApps = []) {
     const st = String(app.status || '').toLowerCase().trim();
 
     if (AGREED_STATUSES.has(st)) {
+      const formattedAmt = Number(app.requested_amount || 0).toLocaleString(t.locale);
       addIfMissing(
         app,
         'borrower',
-        'Debitur Setuju / Oke',
-        `Menyetujui penawaran ${app.currency || 'IDR'} ${Number(app.requested_amount || 0).toLocaleString('id-ID')}.`,
+        t.agreedLabel,
+        t.agreedDetail(app.currency || 'IDR', formattedAmt),
         ts
       );
     }
 
     if (app.borrower_reply_note && String(app.borrower_reply_note).trim() !== '') {
-      addIfMissing(app, 'borrower', 'Balasan / Permintaan Debitur', app.borrower_reply_note, ts);
+      addIfMissing(app, 'borrower', t.replyLabel, app.borrower_reply_note, ts);
     }
 
     if (app.rejection_reason && String(app.rejection_reason).trim() !== '') {
-      const label = st === 'tenor_offer' ? 'Persetujuan Tenor Final' : 'Aksi Lelang / Keterangan Kreditur';
+      const label = st === 'tenor_offer' ? t.tenorFinalLabel : t.lenderActionLabel;
       addIfMissing(app, 'lender', label, app.rejection_reason, ts);
     }
 
@@ -103,7 +196,7 @@ export function syncFallbackLogsFromApps(activeApps = []) {
       String(app.collateral_feedback).trim() !== '' &&
       !String(app.collateral_feedback).includes('[DROP_DELETED]')
     ) {
-      addIfMissing(app, 'lender', 'Update Jaminan / Drop', app.collateral_feedback, ts);
+      addIfMissing(app, 'lender', t.collateralUpdateLabel, app.collateral_feedback, ts);
     }
   }
 
@@ -118,9 +211,22 @@ export function syncFallbackLogsFromApps(activeApps = []) {
   }
 }
 
-export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], className = '' }) {
+export default function QrFallbackPanel({
+  isDarkMode = true,
+  incomingApps = [],
+  className = '',
+  lang
+}) {
+  const [detectedLang, setDetectedLang] = useState(() => resolveLang(lang));
   const [logs, setLogs] = useState(() => getSavedFallbackLogs());
   const [expanded, setExpanded] = useState(true);
+
+  useEffect(() => {
+    const syncLang = () => setDetectedLang(resolveLang(lang));
+    syncLang();
+    window.addEventListener('storage', syncLang);
+    return () => window.removeEventListener('storage', syncLang);
+  }, [lang]);
 
   useEffect(() => {
     const refresh = () => setLogs(getSavedFallbackLogs());
@@ -134,11 +240,14 @@ export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], 
 
   useEffect(() => {
     if (Array.isArray(incomingApps) && incomingApps.length > 0) {
-      syncFallbackLogsFromApps(incomingApps);
+      syncFallbackLogsFromApps(incomingApps, detectedLang);
     }
-  }, [incomingApps]);
+  }, [incomingApps, detectedLang]);
 
   if (logs.length === 0) return null;
+
+  const t = FALLBACK_I18N[detectedLang] || FALLBACK_I18N.id;
+  const isRtl = detectedLang === 'ar';
 
   const containerClass = isDarkMode
     ? 'bg-slate-950/70 border-slate-800 text-slate-100'
@@ -152,7 +261,7 @@ export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], 
   };
 
   return (
-    <div className={`p-3 rounded-xl border space-y-2 ${containerClass} ${className}`}>
+    <div dir={isRtl ? 'rtl' : 'ltr'} className={`p-3 rounded-xl border space-y-2 ${containerClass} ${className}`}>
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -161,7 +270,7 @@ export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], 
         >
           <History className={`w-3.5 h-3.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />
           <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
-            Update Fallback ({logs.length})
+            {t.title} ({logs.length})
           </span>
           {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
@@ -174,7 +283,7 @@ export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], 
           }`}
         >
           <Trash2 className="w-3 h-3" />
-          <span>Bersihkan</span>
+          <span>{t.clear}</span>
         </button>
       </div>
 
@@ -202,7 +311,7 @@ export default function QrFallbackPanel({ isDarkMode = true, incomingApps = [], 
                   <span className="opacity-75">• {log.label}</span>
                 </div>
                 <span className="text-[10px] opacity-70 font-mono">
-                  {new Date(log.timestamp).toLocaleTimeString('id-ID', {
+                  {new Date(log.timestamp).toLocaleTimeString(t.locale, {
                     hour: '2-digit',
                     minute: '2-digit'
                   })}

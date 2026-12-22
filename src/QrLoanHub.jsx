@@ -2853,6 +2853,13 @@ export default function QrLoanHub({
               </div>
             </div>
 
+            {/* PANEL LOG FALLBACK / UPDATE DI MODAL BUKTI DROP JAMINAN */}
+            <QrFallbackPanel
+              isDarkMode={isDarkMode}
+              incomingApps={incomingApps}
+              lang={activeLang}
+            />
+
             {loadingDropProofs && dropProofList.length === 0 ? (
               <div className={`py-10 text-center text-xs animate-pulse ${isDarkMode ? 'text-sky-400' : 'text-sky-600'}`}>
                 {t.loadingDrops}
@@ -3036,7 +3043,7 @@ export default function QrLoanHub({
           </div>
         </div>
       )}
-
+      
       {/* MODAL: DAFTAR TRANSFER MASUK */}
       {showTransferNotifModal && (
         <div
@@ -3464,7 +3471,7 @@ export default function QrLoanHub({
             </div>
 
             {/* PANEL LOG FALLBACK TERPISAH */}
-            <QrFallbackPanel isDarkMode={isDarkMode} incomingApps={incomingApps} />
+            <QrFallbackPanel isDarkMode={isDarkMode} incomingApps={incomingApps} lang={activeLang} />
 
             {loadingInbox && incomingApps.length === 0 ? (
               <div className={`py-10 text-center text-xs animate-pulse ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
