@@ -281,12 +281,12 @@ export default function App() {
     hostname === 'localhost' ||
     hostname === '127.0.0.1';
 
-  // Deteksi domain publik formadd (terisolasi penuh dari aplikasi utama WGen Note)
+  // Deteksi domain publik form-personloan (terisolasi penuh dari aplikasi utama WGen Note)
   const isFormOnlySite =
     import.meta.env.VITE_PUBLIC_PORTAL_ONLY === 'true' ||
-    hostname === 'formadd.vercel.app' ||
-    hostname.startsWith('formadd-') ||
-    hostname.includes('formadd');
+    hostname === 'form-personloan.vercel.app' ||
+    hostname.startsWith('form-personloan-') ||
+    hostname.includes('form-personloan');
 
   const isPublicApplyRoute =
     isFormOnlySite ||

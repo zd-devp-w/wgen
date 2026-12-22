@@ -444,7 +444,7 @@ export default function LoanApplyPage() {
   }, []);
 
   useEffect(() => {
-    document.title = 'formadd';
+    document.title = 'form-personloan';
   }, []);
 
   const [liveRates, setLiveRates] = useState(FALLBACK_USD_RATES);
