@@ -1665,9 +1665,7 @@ export default function LoanApplyPage() {
       ticketContractType === 'standard_unsecured';
 
     const isNegotiableStatus =
-      status === 'counter_offer' || status === 'rejected' || status === 'pending';
-
-    
+     status === 'counter_offer' || status === 'pending';
     const creditorDestinationAccount = extractDestinationAccount(ticketData, qrInfo);
     const debtorSavedAccount = String(
       ticketData?.debtor_account_info || ticketData?.debtorAccountInfo || ''
@@ -1793,6 +1791,33 @@ export default function LoanApplyPage() {
               </p>
               <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
                 Seluruh data identitas, foto verifikasi, sidik jari, tanda tangan, serta dokumen jaminan Anda telah dihapus permanen dari sistem demi keamanan privasi.
+              </p>
+            </div>
+          )}
+
+          {/* TAMPILAN KHUSUS JIKA PENGAJUAN DITOLAK (REJECTED) */}
+          {ticketData && status === 'rejected' && !isSettledDeleted && (
+            <div className={`border rounded-xl p-5 space-y-3 text-xs text-center ${ui.alertError}`}>
+              <div className="w-11 h-11 rounded-full bg-rose-500/20 border border-rose-500 text-rose-400 flex items-center justify-center mx-auto text-lg font-bold">
+                ✕
+              </div>
+              <div className={`font-bold text-sm ${ui.headingText}`}>
+                Pengajuan Ditolak
+              </div>
+
+              {ticketData.rejection_reason && (
+                <div className={`p-3 rounded-lg border text-left space-y-1 ${ui.innerBg}`}>
+                  <div className="font-semibold text-rose-400">Keterangan Kreditur:</div>
+                  <p className={`leading-relaxed ${ui.softText}`}>{ticketData.rejection_reason}</p>
+                </div>
+              )}
+
+              <p className="leading-relaxed font-medium">
+                Nomor pengajuan <span className="font-mono font-bold">{ticketData.id}</span> telah ditolak dan{' '}
+                <strong>data anda 100% otomatis terhapus dari database.</strong>
+              </p>
+              <p className={`text-[11px] leading-relaxed ${ui.mutedText}`}>
+                Tiket pengajuan ini akan hangus dan tidak dapat ditemukan lagi dalam waktu 30 detik karena data tidak disimpan.
               </p>
             </div>
           )}
