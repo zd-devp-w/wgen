@@ -2624,9 +2624,15 @@ export default function LoanApplyPage() {
                 );
               })()}
               {ticketData.rejection_reason && (
-                <div className={`p-3 rounded-lg border space-y-1 ${ui.alertError}`}>
-                  <div className="font-semibold">Keterangan Kreditur:</div>
-                  <p className="leading-relaxed">{ticketData.rejection_reason}</p>
+                <div className={`p-3.5 rounded-xl border space-y-1.5 ${ui.alertError}`}>
+                  <div className="font-bold flex items-center gap-1.5">
+                    {String(ticketData.rejection_reason).includes('MUTASI BELUM MASUK')
+                      ? '⚠ Peringatan: Mutasi Belum Masuk — Harap Segera Bayar!'
+                      : 'Keterangan Kreditur:'}
+                  </div>
+                  <p className="leading-relaxed whitespace-pre-line">
+                    {ticketData.rejection_reason}
+                  </p>
                 </div>
               )}
 

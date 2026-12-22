@@ -176,7 +176,16 @@ const QR_HUB_I18N = {
     confirmMutationBtn: '✓ Mutasi Masuk — Konfirmasi & Update Tiket',
     saveToLinkOnly: 'Simpan ke Link Saja',
     saveSendWa: 'Simpan & Kirim via WhatsApp',
-    openWaAcc: 'Buka WhatsApp & Kirim Info ACC'
+    openWaAcc: 'Buka WhatsApp & Kirim Info ACC',
+    rejectMutationBtn: '✕ Mutasi Belum Masuk',
+    rejecting: 'Menolak...',
+    confirmRejectMutation:
+      'Tolak laporan transfer angsuran ke-{term} dari {name}? Peringatan pembayaran akan dikirim ke halaman status debitur.',
+    rejectedMutationToast:
+      'Laporan ditolak & peringatan pembayaran dikirim ke halaman debitur.',
+    rejectMutationError: 'Gagal menolak laporan transfer.',
+    fallbackMutationRejectedLabel: 'Mutasi Belum Masuk (Termin #{term})'
+    
   },
   en: {
     btnQr: 'Loan QR',
@@ -281,7 +290,16 @@ const QR_HUB_I18N = {
     confirmMutationBtn: '✓ Payment Received — Confirm & Update Ticket',
     saveToLinkOnly: 'Save to Link Only',
     saveSendWa: 'Save & Send via WhatsApp',
-    openWaAcc: 'Open WhatsApp & Send Approval'
+   openWaAcc: 'Open WhatsApp & Send Approval',
+    rejectMutationBtn: '✕ Payment Not Received',
+    rejecting: 'Rejecting...',
+    confirmRejectMutation:
+      'Reject installment #{term} transfer report from {name}? A payment warning will be sent to the borrower status page.',
+    rejectedMutationToast:
+      'Report rejected & payment warning sent to the borrower page.',
+    rejectMutationError: 'Failed to reject transfer report.',
+    fallbackMutationRejectedLabel: 'Payment Not Received (Term #{term})'
+
   },
   jp: {
     btnQr: '申請用QR',
@@ -386,7 +404,15 @@ const QR_HUB_I18N = {
     confirmMutationBtn: '✓ 入金確認完了 — チケットを更新',
     saveToLinkOnly: 'リンクのみに保存',
     saveSendWa: '保存してWhatsApp送信',
-    openWaAcc: 'WhatsAppを開いて承認通知'
+    openWaAcc: 'WhatsAppを開いて承認通知',
+    rejectMutationBtn: '✕ 入金未確認（却下）',
+    rejecting: '処理中...',
+    confirmRejectMutation:
+      '{name}様の第{term}回振込報告を却下しますか？支払いの警告が借主のステータス画面に送信されます。',
+    rejectedMutationToast:
+      '報告を却下し、借主画面へ支払いの警告を送信しました。',
+    rejectMutationError: '振込報告の却下に失敗しました。',
+    fallbackMutationRejectedLabel: '入金未確認（第{term}回）'
   },
   cn: {
     btnQr: '申请二维码',
@@ -490,7 +516,15 @@ const QR_HUB_I18N = {
     confirmMutationBtn: '✓ 已收到款项 — 确认并更新账单',
     saveToLinkOnly: '仅保存到链接',
     saveSendWa: '保存并通过 WhatsApp 发送',
-    openWaAcc: '打开 WhatsApp 发送审批通知'
+   openWaAcc: '打开 WhatsApp 发送审批通知',
+    rejectMutationBtn: '✕ 未收到款项（驳回）',
+    rejecting: '驳回中...',
+    confirmRejectMutation:
+      '确定驳回 {name} 的第 {term} 期转账报告吗？系统将向借款人状态页面发送催款警告。',
+    rejectedMutationToast:
+      '已驳回报告并向借款人页面发送催款警告。',
+    rejectMutationError: '驳回转账报告失败。',
+    fallbackMutationRejectedLabel: '未收到款项（第{term}期）'
   },
   ar: {
     btnQr: 'رمز QR للطلب',
@@ -595,7 +629,15 @@ const QR_HUB_I18N = {
     confirmMutationBtn: '✓ تم استلام التحويل — تأكيد وتحديث التذكرة',
     saveToLinkOnly: 'حفظ في الرابط فقط',
     saveSendWa: 'حفظ وإرسال عبر واتساب',
-    openWaAcc: 'فتح واتساب وإرسال الموافقة'
+    openWaAcc: 'فتح واتساب وإرسال الموافقة',
+    rejectMutationBtn: '✕ لم يصل التحويل',
+    rejecting: 'جاري الرفض...',
+    confirmRejectMutation:
+      'هل تريد رفض بلاغ تحويل القسط رقم {term} من {name}؟ سيتم إرسال تحذير بالدفع إلى صفحة حالة المقترض.',
+    rejectedMutationToast:
+      'تم رفض البلاغ وإرسال تحذير الدفع إلى صفحة المقترض.',
+    rejectMutationError: 'فشل في رفض بلاغ التحويل.',
+    fallbackMutationRejectedLabel: 'لم يصل التحويل (القسط #{term})'
   }
 };
 
@@ -1607,6 +1649,52 @@ export default function QrLoanHub({
       showToast(err.message || 'Gagal memverifikasi pembayaran masuk.', 'error');
     } finally {
       setVerifyingReportId(null);
+    }
+  };
+  const [rejectingReportId, setRejectingReportId] = useState(null);
+
+  const handleRejectTransferFromBorrower = async (report) => {
+    const confirmMsg = t.confirmRejectMutation
+      .replace('{term}', report.installmentNumber)
+      .replace('{name}', report.borrowerName);
+
+    const ok = await showConfirm(confirmMsg);
+    if (!ok) return;
+
+    setRejectingReportId(report.id);
+    try {
+      // Tetap Bahasa Indonesia karena dikirim ke LoanApplyPage (khusus transaksi Indonesia)
+      const warningText =
+        `[MUTASI BELUM MASUK - ANGSURAN KE-${report.installmentNumber}] ` +
+        `Laporan transfer sebesar ${report.currency} ${Number(report.amount || 0).toLocaleString('id-ID')} belum terdeteksi di mutasi rekening kami. ` +
+        `Mohon segera lakukan pembayaran sebelum terkena denda berlebih! ` +
+        `Data Anda tidak akan dihapus dan barang jaminan (jika ada) tidak akan dikembalikan sebelum pembayaran lunas.`;
+
+      await updateApplicationFeedback({
+        applicationId: report.applicationId,
+        status: 'approved',
+        rejectionReason: warningText
+      });
+
+      appendFallbackLog({
+        appId: report.applicationId,
+        borrowerName: report.borrowerName,
+        actor: 'lender',
+        label: t.fallbackMutationRejectedLabel.replace('{term}', report.installmentNumber),
+        detail: warningText
+      });
+
+      setPendingInstallmentReports((prev) => prev.filter((item) => item.id !== report.id));
+
+      if (showToast) {
+        showToast(t.rejectedMutationToast, 'warning');
+      }
+    } catch (err) {
+      if (showToast) {
+        showToast(err.message || t.rejectMutationError, 'error');
+      }
+    } finally {
+      setRejectingReportId(null);
     }
   };
 
@@ -3045,39 +3133,33 @@ export default function QrLoanHub({
         </div>
       )}
 
-      {/* MODAL: DAFTAR TRANSFER MASUK */}
+     {/* MODAL: DAFTAR TRANSFER MASUK (WARNA SERAGAM + TOMBOL TOLAK MUTASI) */}
       {showTransferNotifModal && (
         <div
           dir={isRtl ? 'rtl' : 'ltr'}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div
-            className={`max-w-lg w-full max-h-[85vh] overflow-y-auto border rounded-2xl p-5 space-y-4 shadow-2xl ${
-              isDarkMode
-                ? 'bg-[#0c2119] border-sky-600/80 text-emerald-50'
-                : 'bg-white border-sky-400 text-slate-900'
-            }`}
-          >
+          <div className={`border rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl ${effectiveModalBg}`}>
             <div className={`flex items-center justify-between border-b pb-3 ${borderDivider}`}>
               <div>
-                <h3 className={`text-base font-bold ${textPrimary}`}>
+                <h3 className={`text-base font-bold ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>
                   {t.transferModalTitle} ({pendingInstallmentReports.length})
                 </h3>
-                <p className={`text-[11px] ${isDarkMode ? 'text-emerald-200/75' : 'text-slate-600'}`}>
+                <p className={`text-[11px] ${textMuted}`}>
                   {t.transferModalSub}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowTransferNotifModal(false)}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-bold ${secondaryBtnClass}`}
+                className={`p-1 ${closeBtnClass}`}
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {pendingInstallmentReports.length === 0 ? (
-              <div className={`py-8 text-center text-xs ${isDarkMode ? 'text-emerald-300/80' : 'text-emerald-700'}`}>
+              <div className={`py-8 text-center text-xs ${textMuted}`}>
                 {t.allTransfersVerified}
               </div>
             ) : (
@@ -3085,11 +3167,7 @@ export default function QrLoanHub({
                 {pendingInstallmentReports.map((rep) => (
                   <div
                     key={rep.id}
-                    className={`p-3.5 rounded-xl border space-y-2.5 text-xs ${
-                      isDarkMode
-                        ? 'bg-[#071510] border-emerald-800/80'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
+                    className={`p-4 rounded-xl border space-y-2.5 text-xs ${effectiveInnerBox}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -3101,7 +3179,7 @@ export default function QrLoanHub({
                       <span
                         className={`px-2.5 py-1 rounded-full border font-semibold text-[11px] ${
                           isDarkMode
-                            ? 'bg-sky-950 border-sky-600 text-sky-300'
+                            ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
                             : 'bg-sky-100 border-sky-300 text-sky-800'
                         }`}
                       >
@@ -3112,21 +3190,19 @@ export default function QrLoanHub({
 
                     <div
                       className={`grid grid-cols-2 gap-2 p-2.5 rounded-lg border ${
-                        isDarkMode
-                          ? 'bg-[#0c2119] border-emerald-800/60'
-                          : 'bg-white border-slate-200'
+                        isDarkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-white border-slate-200'
                       }`}
                     >
                       <div>
-                        <span className={`text-[11px] block ${isDarkMode ? 'text-emerald-400/80' : 'text-slate-500'}`}>
+                        <span className={`text-[11px] block ${textMuted}`}>
                           {t.transferAmount}
                         </span>
-                        <span className={`font-bold text-sm ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                        <span className={`font-bold text-sm ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
                           {rep.currency} {Number(rep.amount || 0).toLocaleString('id-ID')}
                         </span>
                       </div>
                       <div>
-                        <span className={`text-[11px] block ${isDarkMode ? 'text-emerald-400/80' : 'text-slate-500'}`}>
+                        <span className={`text-[11px] block ${textMuted}`}>
                           {t.viaAccount}
                         </span>
                         <span className={`font-semibold ${textPrimary}`}>{rep.transferMethod || '-'}</span>
@@ -3135,25 +3211,38 @@ export default function QrLoanHub({
 
                     {rep.proofImage && (
                       <div className="space-y-1">
-                        <div className={`text-[11px] ${isDarkMode ? 'text-emerald-300' : 'text-slate-700'}`}>
+                        <div className={`text-[11px] ${textMuted}`}>
                           {t.receiptPhotoLabel}
                         </div>
                         <img
                           src={rep.proofImage}
                           alt="Bukti Transfer"
                           className={`w-full max-h-56 object-contain rounded-lg border ${
-                            isDarkMode ? 'border-emerald-800 bg-black' : 'border-slate-300 bg-slate-100'
+                            isDarkMode ? 'border-slate-700 bg-black' : 'border-slate-300 bg-slate-100'
                           }`}
                         />
                       </div>
                     )}
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className={`flex flex-col sm:flex-row items-center gap-2 pt-2 border-t ${borderDivider}`}>
                       <button
                         type="button"
-                        disabled={verifyingReportId === rep.id}
+                        disabled={verifyingReportId === rep.id || rejectingReportId === rep.id}
+                        onClick={() => handleRejectTransferFromBorrower(rep)}
+                        className={`w-full sm:w-auto px-3.5 py-2.5 rounded-lg border font-bold text-xs transition ${
+                          isDarkMode
+                            ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/40 text-rose-300'
+                            : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-700'
+                        }`}
+                      >
+                       {rejectingReportId === rep.id ? t.rejecting : t.rejectMutationBtn}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={verifyingReportId === rep.id || rejectingReportId === rep.id}
                         onClick={() => handleConfirmTransferFromBorrower(rep)}
-                        className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs transition-colors"
+                        className="w-full flex-1 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs transition-colors"
                       >
                         {verifyingReportId === rep.id ? t.verifying : t.confirmMutationBtn}
                       </button>
