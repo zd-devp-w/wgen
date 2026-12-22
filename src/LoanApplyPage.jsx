@@ -2537,13 +2537,15 @@ export default function LoanApplyPage() {
 
                         {isCollateralAccepted && (
                           <div className={`p-2.5 rounded-lg border text-xs font-semibold ${ui.alertSuccess}`}>
-                            ✓ Barang jaminan telah dikonfirmasi diterima & diverifikasi oleh kreditur.
+                            ✓ Barang jaminan telah dikonfirmasi diterima & diverifikasi oleh kreditur. Mohon tunggu dalam 10 menit s.d 1 jam, jika mengalami keterlambatan mohon beritahu kami, kirim no pengajuan anda! klik hotline untuk mengetahuinya!
                           </div>
                         )}
 
-                        <p className={`leading-relaxed whitespace-pre-line ${ui.softText}`}>
-                          {ticketData.collateral_feedback}
-                        </p>
+                        {!isCollateralAccepted && (
+                           <p className={`leading-relaxed whitespace-pre-line ${ui.softText}`}>
+                              {ticketData.collateral_feedback}
+                           </p>
+                          )}
 
                         {!isCollateralPickupPhase && !isCollateralAccepted && (
                           <div className="flex flex-wrap items-center gap-2 pt-1">
