@@ -2537,7 +2537,7 @@ export default function LoanApplyPage() {
 
                         {isCollateralAccepted && (
                           <div className={`p-2.5 rounded-lg border text-xs font-semibold ${ui.alertSuccess}`}>
-                            ✓ Barang jaminan telah dikonfirmasi diterima & diverifikasi oleh kreditur. Mohon tunggu dalam 10 menit s.d 1 jam, jika mengalami keterlambatan mohon beritahu kami, kirim no pengajuan anda! klik hotline untuk mengetahuinya!
+                            ✓ Barang jaminan telah diverifikasi oleh kreditur. Mohon tunggu dalam 10 menit s.d 1 jam, jika mengalami keterlambatan mohon beritahu kami, kirim no pengajuan anda! klik hotline untuk mengetahuinya!
                           </div>
                         )}
 
