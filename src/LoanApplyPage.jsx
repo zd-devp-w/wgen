@@ -696,8 +696,26 @@ export default function LoanApplyPage() {
         setTicketData(null);
         setTicketError('Nomor tiket pengajuan tidak ditemukan. Pastikan kode unik diketik dengan benar.');
       } else {
-        setTicketData(app);
+        // Jika status sudah rejected, cek apakah sudah lewat 10 detik dari waktu server
+        if (app.status === 'rejected') {
+          const ts = app.updated_at || app.rejected_at || app.created_at;
+          const rejectedMs = ts ? new Date(ts).getTime() : 0;
+          const alreadyExpired =
+            isTicketMarkedExpired(cleanId) ||
+            (rejectedMs > 0 && Date.now() - rejectedMs >= 10000);
 
+          if (alreadyExpired) {
+            markTicketAsExpired(cleanId);
+            setTicketData(null);
+            setTicketInput('');
+            setTicketError(
+              'Tiket pengajuan telah hangus dan tidak ditemukan karena data tidak disimpan.'
+            );
+            return;
+          }
+        }
+
+        setTicketData(app);
         // Jika tiket berasal dari akun/QR tertentu, langsung sinkronkan hotline dari pemilik tiket
         if (app.qr_token && !app.hotline_phone && !app.hotline_hours && !app.hotline_note) {
           getQrLinkByToken(app.qr_token)
@@ -793,7 +811,7 @@ export default function LoanApplyPage() {
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
-  
+
   useEffect(() => {
     if (!tokenParam) {
       setLoadingToken(false);
