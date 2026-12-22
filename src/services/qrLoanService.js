@@ -425,7 +425,6 @@ async function hydrateApplicationRecord(row) {
   if (!enriched.qr_token && !enriched.lender_uid) return enriched;
 
   try {
-    await ensureQrLinkExtraColumns();
     const qrRes = enriched.qr_token
       ? await turso.execute({
           sql: `SELECT payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
@@ -533,14 +532,24 @@ export async function updateApplicationStatus(applicationId, status) {
   });
 }
 
-// 8. Ambil status pengajuan berdasarkan ID Tiket (mendukung deteksi tiket yang sudah selesai & dihapus)
+// 8. Ambil status pengajuan berdasarkan ID Tiket (RINGAN & CEPAT - tanpa tarik Base64 foto)
 export async function getLoanApplicationById(applicationId) {
   if (!applicationId) return null;
-  await ensureApplicationExtraColumns();
   const cleanId = applicationId.trim();
 
+  const statusColumns = `
+    id, qr_token, lender_uid, borrower_name, borrower_phone,
+    requested_amount, currency, reward_percent, contract_type,
+    tenor_months, is_installment, has_collateral, collateral_desc,
+    collateral_value, counter_principal_amount, principal_add_requests,
+    rejection_reason, collateral_feedback, notes,
+    payment_destination, debtor_account_info, status,
+    paid_amount, paid_installments, installment_history,
+    created_at, updated_at
+  `;
+
   const res = await turso.execute({
-    sql: `SELECT * FROM loan_applications WHERE id = ? LIMIT 1`,
+    sql: `SELECT ${statusColumns} FROM loan_applications WHERE id = ? LIMIT 1`,
     args: [cleanId]
   });
   const row = res.rows?.[0] || null;
@@ -549,16 +558,20 @@ export async function getLoanApplicationById(applicationId) {
   }
 
   // Cek apakah tiket ini pernah ada dan sudah dihapus permanen setelah transaksi selesai
-  const delRes = await turso.execute({
-    sql: `SELECT id, deleted_at FROM deleted_loan_tickets WHERE id = ? LIMIT 1`,
-    args: [cleanId]
-  });
-  if (delRes.rows.length > 0) {
-    return {
-      id: delRes.rows[0].id,
-      status: 'deleted_settled',
-      deleted_at: delRes.rows[0].deleted_at
-    };
+  try {
+    const delRes = await turso.execute({
+      sql: `SELECT id, deleted_at FROM deleted_loan_tickets WHERE id = ? LIMIT 1`,
+      args: [cleanId]
+    });
+    if (delRes.rows.length > 0) {
+      return {
+        id: delRes.rows[0].id,
+        status: 'deleted_settled',
+        deleted_at: delRes.rows[0].deleted_at
+      };
+    }
+  } catch {
+    // Abaikan jika tabel deleted_loan_tickets belum dibuat
   }
 
   return null;
