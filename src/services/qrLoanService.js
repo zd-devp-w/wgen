@@ -1027,6 +1027,48 @@ export async function recordVerifiedInstallmentPayment({
     installmentHistory: updatedHistory
   };
 }
+// 12b. Kreditur menolak laporan transfer -> langsung HAPUS item dari installment_history (tanpa simpan status rejected)
+export async function deleteInstallmentPaymentReport({
+  applicationId,
+  reportId = null,
+  installmentNumber = null
+}) {
+  await ensureApplicationExtraColumns();
+  const app = await getLoanApplicationById(applicationId);
+  if (!app || app.status === 'deleted_settled') {
+    throw new Error('Tiket pengajuan tidak ditemukan.');
+  }
+
+  let history = [];
+  try {
+    history = JSON.parse(app.installment_history || '[]');
+    if (!Array.isArray(history)) history = [];
+  } catch {
+    history = [];
+  }
+
+  const updatedHistory = history.filter((item) => {
+    if (reportId) return item.id !== reportId;
+    if (installmentNumber !== null) {
+      return !(
+        Number(item.installmentNumber) === Number(installmentNumber) &&
+        item.status === 'pending_verification'
+      );
+    }
+    return true;
+  });
+
+  const nowIso = new Date().toISOString();
+  await turso.execute({
+    sql: `UPDATE loan_applications
+          SET installment_history = ?,
+              updated_at = ?
+          WHERE id = ?`,
+    args: [JSON.stringify(updatedHistory), nowIso, applicationId]
+  });
+
+  return updatedHistory;
+}
 
 // 13. Sinkronisasi langsung total terbayar
 export async function syncInstallmentStatusFromLoan({

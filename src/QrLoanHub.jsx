@@ -30,6 +30,7 @@ import {
   updateApplicationStatus,
   updateApplicationFeedback,
   recordVerifiedInstallmentPayment,
+  deleteInstallmentPaymentReport,
   getCollateralDropProofs,
   verifyCollateralDropProof,
   deleteSettledLoanApplication
@@ -1675,7 +1676,13 @@ export default function QrLoanHub({
         status: 'approved',
         rejectionReason: warningText
       });
+      await deleteInstallmentPaymentReport({
+        applicationId: report.applicationId,
+        reportId: report.id,
+        installmentNumber: report.installmentNumber
+      });
 
+      setPendingInstallmentReports((prev) => prev.filter((item) => item.id !== report.id));
       appendFallbackLog({
         appId: report.applicationId,
         borrowerName: report.borrowerName,
