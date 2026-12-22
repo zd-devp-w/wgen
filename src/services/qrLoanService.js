@@ -10,21 +10,39 @@ function generateRandomToken(prefix = 'WGN') {
 }
 
 // Format Kode Unik 12 karakter alfanumerik: "APP-13BA-1sQ22"
+// Format Kode Unik 12 karakter alfanumerik: "APP-13BA-1sQ22"
+// Bagian belakang (5 karakter): WAJIB ada minimal 1 angka & maksimal 2 angka
 function generateAppId() {
-  const digits = Math.floor(10 + Math.random() * 90).toString(); // 2 angka (10-99)
+  const digits2 = Math.floor(10 + Math.random() * 90).toString(); // 2 angka (10-99)
   const upperChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const letterChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const numChars = '0123456789';
+
+  // Bagian tengah: 2 huruf besar
   let twoUpper = '';
   for (let i = 0; i < 2; i++) {
     twoUpper += upperChars.charAt(Math.floor(Math.random() * upperChars.length));
   }
 
-  const mixedChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let suffix = '';
-  for (let i = 0; i < 5; i++) {
-    suffix += mixedChars.charAt(Math.floor(Math.random() * mixedChars.length));
+  // Bagian belakang (5 karakter): pilih jumlah angka secara acak (1 atau 2)
+  const digitCount = Math.random() < 0.5 ? 1 : 2;
+  const letterCount = 5 - digitCount;
+
+  const suffixArr = [];
+  for (let i = 0; i < digitCount; i++) {
+    suffixArr.push(numChars.charAt(Math.floor(Math.random() * numChars.length)));
+  }
+  for (let i = 0; i < letterCount; i++) {
+    suffixArr.push(letterChars.charAt(Math.floor(Math.random() * letterChars.length)));
   }
 
-  return `APP-${digits}${twoUpper}-${suffix}`; // Contoh: APP-13BA-1sQ22
+  // Acak urutan posisi angka & huruf di bagian belakang (Fisher-Yates shuffle)
+  for (let i = suffixArr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [suffixArr[i], suffixArr[j]] = [suffixArr[j], suffixArr[i]];
+  }
+
+  return `APP-${digits2}${twoUpper}-${suffixArr.join('')}`;
 }
 
 // 0a & 0b. Migrasi paralel (1x jalan, tidak bikin loading lama)
