@@ -586,31 +586,31 @@ export default function LoanApplyPage() {
 
   const ui = isDarkMode
     ? {
-        pageBg: 'bg-[#071510] text-emerald-50',
-        cardBg: 'bg-[#0c2119] border-emerald-800/80 shadow-xl',
-        innerBg: 'bg-[#071510] border-emerald-800/80',
-        subCardBg: 'bg-[#0c2119] border-emerald-800/80',
-        inputBg: 'bg-[#071510] border-emerald-800 text-white placeholder:text-emerald-500/40 focus:border-emerald-500',
-        headingText: 'text-white',
+        pageBg: 'bg-slate-950 text-slate-100',
+        cardBg: 'bg-slate-900/95 border-slate-700/80 shadow-2xl shadow-black/50',
+        innerBg: 'bg-slate-950/75 border-slate-800',
+        subCardBg: 'bg-slate-900/90 border-slate-700/70',
+        inputBg: 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-500/30',
+        headingText: 'text-slate-50',
         sectionTitle: 'text-emerald-400',
-        labelText: 'text-emerald-300',
-        mutedText: 'text-emerald-200/80',
-        softText: 'text-emerald-100/85',
-        borderDivider: 'border-emerald-800/70',
-        badgeMono: 'bg-emerald-900/70 border-emerald-700 text-emerald-300',
-        secondaryBtn: 'bg-[#071510] border-emerald-700 text-emerald-300 hover:bg-emerald-900/40',
-        dashedBox: 'bg-[#071510] border-emerald-700 hover:border-emerald-500',
-        dashedBoxAccent: 'bg-[#071510] border-emerald-600 hover:border-emerald-400',
-        contractSelected: 'bg-emerald-900/40 border-emerald-400',
-        contractDefault: 'bg-[#071510] border-emerald-800/80 hover:border-emerald-600',
-        hotlineBtn: 'bg-teal-900/60 hover:bg-teal-800/70 border-teal-500/60 text-teal-200',
-        modalCard: 'bg-[#0c2119] border-teal-500/70 text-emerald-50',
-        alertError: 'bg-red-950/80 border-red-600 text-red-200',
-        alertSuccess: 'bg-emerald-950/80 border-emerald-500 text-emerald-200',
-        alertInfo: 'bg-sky-950/80 border-sky-500 text-sky-200',
-        auctionBox: 'bg-amber-950/40 border-amber-600/70',
+        labelText: 'text-slate-200',
+        mutedText: 'text-slate-400',
+        softText: 'text-slate-300',
+        borderDivider: 'border-slate-800',
+        badgeMono: 'bg-slate-800/90 border-emerald-500/40 text-emerald-300',
+        secondaryBtn: 'bg-slate-800 border-slate-600/80 text-slate-200 hover:bg-slate-700 transition-colors',
+        dashedBox: 'bg-slate-950/60 border-slate-700 hover:border-emerald-500/70 transition-colors',
+        dashedBoxAccent: 'bg-slate-950/60 border-cyan-500/40 hover:border-cyan-400 transition-colors',
+        contractSelected: 'bg-emerald-950/35 border-emerald-400/90 ring-1 ring-emerald-500/30',
+        contractDefault: 'bg-slate-950/60 border-slate-800 hover:border-slate-600 transition-colors',
+        hotlineBtn: 'bg-slate-800/90 hover:bg-cyan-950/80 border-cyan-500/50 text-cyan-300 transition-colors',
+        modalCard: 'bg-slate-900 border-cyan-500/60 text-slate-100 shadow-2xl shadow-black/60',
+        alertError: 'bg-rose-950/60 border-rose-500/50 text-rose-200',
+        alertSuccess: 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200',
+        alertInfo: 'bg-cyan-950/60 border-cyan-500/50 text-cyan-200',
+        auctionBox: 'bg-slate-900/90 border-amber-500/40',
         auctionTitle: 'text-amber-300',
-        auctionBody: 'text-amber-100/85'
+        auctionBody: 'text-slate-300'
       }
     : {
         pageBg: 'bg-emerald-50/70 text-slate-900',
@@ -639,7 +639,7 @@ export default function LoanApplyPage() {
         auctionTitle: 'text-amber-900',
         auctionBody: 'text-amber-800'
       };
-
+      
   useEffect(() => {
     let active = true;
     fetchLiveExchangeRates()
@@ -3074,7 +3074,7 @@ export default function LoanApplyPage() {
             </span>
           </div>
         </div>
-        
+
         {formError && (
           <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}
