@@ -47,6 +47,32 @@ const CURRENCY_CODES = [
 
 // Validasi format kode tiket resmi (contoh: APP-67537133-cY8Y21 atau APP-1795250192)
 const VALID_TICKET_REGEX = /^APP-[A-Za-z0-9]{6,15}(-[A-Za-z0-9]{4,8})?$/;
+const EXPIRED_REJECTED_KEY = 'wgen_expired_rejected_tickets';
+
+function getExpiredRejectedTickets() {
+  try {
+    return JSON.parse(localStorage.getItem(EXPIRED_REJECTED_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function markTicketAsExpired(ticketId) {
+  if (!ticketId) return;
+  try {
+    const map = getExpiredRejectedTickets();
+    map[ticketId] = Date.now();
+    localStorage.setItem(EXPIRED_REJECTED_KEY, JSON.stringify(map));
+  } catch {
+    // abaikan jika storage penuh / diblokir
+  }
+}
+
+function isTicketMarkedExpired(ticketId) {
+  if (!ticketId) return false;
+  const map = getExpiredRejectedTickets();
+  return Boolean(map[ticketId]);
+}
 
 // Format tampilan angka dengan pemisah ribuan titik (.) dan desimal koma (,) saat mengetik
 function formatNumberInputDisplay(rawNumericStr, currencyCode) {
@@ -654,6 +680,15 @@ export default function LoanApplyPage() {
       setLoadingTicket(false);
       return;
     }
+    // Jika tiket ini sudah pernah hangus (> 10 detik), langsung tolak tanpa memunculkan kartu lagi
+    if (isTicketMarkedExpired(cleanId)) {
+      setTicketData(null);
+      setTicketError(
+        'Tiket pengajuan telah hangus dan tidak ditemukan karena data tidak disimpan.'
+      );
+      setLoadingTicket(false);
+      return;
+    }
 
     try {
       const app = await getLoanApplicationById(cleanId);
@@ -748,6 +783,7 @@ export default function LoanApplyPage() {
     if (ticketData?.status !== 'rejected') return;
 
     const timer = setTimeout(() => {
+      markTicketAsExpired(ticketData.id);
       setTicketData(null);
       setTicketInput('');
       setTicketError(
@@ -757,7 +793,7 @@ export default function LoanApplyPage() {
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
-
+  
   useEffect(() => {
     if (!tokenParam) {
       setLoadingToken(false);
