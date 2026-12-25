@@ -181,7 +181,8 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
           category: row.category,
           amount: row.amount,
           currency: row.currency || mainCurrency,
-          month: row.month
+          month: row.month,
+          expense_nature: row.expense_nature || null
         }));
 
       setBudgets(budgetData);
@@ -254,13 +255,13 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
         try {
           if (editingBudget) {
             await turso.execute({
-              sql: `UPDATE budgets SET category = ?, amount = ?, currency = ?, updated_at = ? WHERE id = ?`,
-              args: [stdCategory, parseFloat(limitAmount), mainCurrency, nowIso, targetId]
+              sql: `UPDATE budgets SET category = ?, amount = ?, currency = ?, expense_nature = ?, updated_at = ? WHERE id = ?`,
+              args: [stdCategory, parseFloat(limitAmount), mainCurrency, expenseNature, nowIso, targetId]
             });
           } else {
             await turso.execute({
-              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [targetId, userId, stdCategory, parseFloat(limitAmount), mainCurrency, formattedMonthKey, nowIso, nowIso]
+              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, expense_nature, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              args: [targetId, userId, stdCategory, parseFloat(limitAmount), mainCurrency, formattedMonthKey, expenseNature, nowIso, nowIso]
             });
           }
           isSyncedToTurso = true;
@@ -268,7 +269,7 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
           console.warn('📱 Turso Cloud Gagal/Offline. Menyiapkan simpan lokal...', err.message);
         }
       }
-
+      
       // 2. Simpan ke Store IndexedDB & Antrean Sync
       const budgetObj = {
         id: targetId,
@@ -277,6 +278,7 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
         amount: parseFloat(limitAmount),
         currency: mainCurrency,
         month: formattedMonthKey,
+        expense_nature: expenseNature,
         created_at: editingBudget ? (editingBudget.created_at || nowIso) : nowIso,
         updated_at: nowIso
       };
@@ -296,7 +298,9 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
     setEditingBudget(b);
     const stdCat = getStandardCategoryValue(b.category, 'expense');
     
-    if (isAssetCategory(stdCat)) {
+    if (b.expense_nature) {
+      setExpenseNature(b.expense_nature);
+    } else if (isAssetCategory(stdCat)) {
       setExpenseNature('asset');
     } else {
       setExpenseNature('operational');
@@ -374,9 +378,13 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
     const isOnline = navigator.onLine;
 
     try {
-      // Ambil data bulan lalu dari IndexedDB/Cloud
-      const allLocalBudgets = await getLocalData('budgets', userId);
-      const prevRows = allLocalBudgets.filter(b => b.month === prevKey);
+      // Ambil dari Turso Cloud dengan fallback ke IndexedDB lokal
+      const budgetRows = await fetchWithOfflineFallback('budgets', {
+        sql: `SELECT * FROM budgets WHERE user_id = ? AND month = ?`,
+        args: [userId, prevKey]
+      }, userId);
+
+      const prevRows = (budgetRows || []).filter(b => b.month === prevKey);
 
       if (prevRows.length === 0) return alert(t.alertNoPrev);
 
@@ -389,8 +397,8 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
         if (isOnline) {
           try {
             await turso.execute({
-              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [newId, userId, b.category, b.amount, b.currency, formattedMonthKey, nowIso, nowIso]
+              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, expense_nature, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              args: [newId, userId, b.category, b.amount, b.currency || mainCurrency, formattedMonthKey, b.expense_nature || null, nowIso, nowIso]
             });
             isSynced = true;
           } catch (e) {
@@ -403,12 +411,13 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
           user_id: userId,
           category: b.category,
           amount: b.amount,
-          currency: b.currency,
+          currency: b.currency || mainCurrency,
           month: formattedMonthKey,
+          expense_nature: b.expense_nature || null,
           created_at: nowIso,
           updated_at: nowIso
         };
-
+        
         await saveLocalItem('budgets', newObj, 'INSERT', isSynced);
       }
 
@@ -445,10 +454,12 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   const selectedLabelTranslation = translateCategory(selectedCategoryKey);
 
   const filteredBudgets = budgets.filter(b => {
-    const isAsset = isAssetCategory(b.category);
+    const isAsset = b.expense_nature
+      ? b.expense_nature === 'asset'
+      : isAssetCategory(b.category);
     return expenseNature === 'asset' ? isAsset : !isAsset;
   });
-
+  
   return (
     <div className="flex flex-col gap-5 max-w-md mx-auto w-full pb-10 text-gray-800 dark:text-gray-200">
       

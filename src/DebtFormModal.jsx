@@ -9,6 +9,44 @@ import PatentContractEditor from './PatentContractEditor';
 import { getCustomContractLimits } from './utils/customContractLimits';
 import { getManualDateText } from './utils/manualTenorHelper';
 
+const LIMIT_TEXT_I18N = {
+  id: {
+    min: 'Min',
+    max: 'Maks',
+    c1: 'Kontrak 1 (Mikro • Tanpa Jaminan)',
+    c2: 'Kontrak 2 (Tanpa Jaminan)',
+    c3: 'Kontrak 3 (Dengan Jaminan)'
+  },
+  en: {
+    min: 'Min',
+    max: 'Max',
+    c1: 'Contract 1 (Micro • Unsecured)',
+    c2: 'Contract 2 (Unsecured)',
+    c3: 'Contract 3 (Secured)'
+  },
+  jp: {
+    min: '最小',
+    max: '最大',
+    c1: '契約 1（少額・無担保）',
+    c2: '契約 2（無担保）',
+    c3: '契約 3（担保あり）'
+  },
+  ar: {
+    min: 'الحد الأدنى',
+    max: 'الحد الأقصى',
+    c1: 'العقد 1 (ميكرو • بدون ضمان)',
+    c2: 'العقد 2 (بدون ضمان)',
+    c3: 'العقد 3 (بضمان)'
+  },
+  cn: {
+    min: '最低',
+    max: '最高',
+    c1: '合同 1（小额・无抵押）',
+    c2: '合同 2（无抵押）',
+    c3: '合同 3（有抵押）'
+  }
+};
+
 export default function DebtFormModal({
   language = 'id',
   isOpen,
@@ -257,6 +295,7 @@ export default function DebtFormModal({
     }
   }, [isOpen, amount, customClauses, debtCurrency, lateFeeMode, liveRates]);
   if (!isOpen) return null;
+  const ltText = LIMIT_TEXT_I18N[language] || LIMIT_TEXT_I18N.id;
 
   const isEditing = Boolean(initialData?.id);
 
@@ -282,11 +321,10 @@ export default function DebtFormModal({
         : Math.max(minVal, Math.round(convertCurrencyDynamic(maxIdr, 'IDR', cleanCurr, liveRates)));
 
     const contractLabel = isMicro
-      ? 'Kontrak 1 (Mikro • Tanpa Jaminan)'
+      ? ltText.c1
       : hasCollateral
-      ? 'Kontrak 3 (Dengan Jaminan)'
-      : 'Kontrak 2 (Tanpa Jaminan)';
-
+      ? ltText.c3
+      : ltText.c2;
     return { minVal, maxVal, contractLabel, cleanCurr };
   };
 
@@ -564,7 +602,7 @@ export default function DebtFormModal({
               <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                 <label className="text-xs font-semibold text-slate-400">{t.loanAmount} *</label>
                 <span className="text-[11px] font-bold text-emerald-400">
-                  Maks: {activeLimits.cleanCurr} {formatNumberWithSeparator(activeLimits.maxVal)}
+                  {ltText.max}: {activeLimits.cleanCurr} {formatNumberWithSeparator(activeLimits.maxVal)}
                 </span>
               </div>
               <input
@@ -580,8 +618,8 @@ export default function DebtFormModal({
                 className={`w-full rounded-xl p-2.5 text-sm border ${inputBg}`}
               />
               <p className="text-[10px] text-slate-400 mt-1">
-                {activeLimits.contractLabel}: Min {activeLimits.cleanCurr}{' '}
-                {formatNumberWithSeparator(activeLimits.minVal)} – Maks {activeLimits.cleanCurr}{' '}
+                {activeLimits.contractLabel}: {ltText.min} {activeLimits.cleanCurr}{' '}
+                {formatNumberWithSeparator(activeLimits.minVal)} – {ltText.max} {activeLimits.cleanCurr}{' '}
                 {formatNumberWithSeparator(activeLimits.maxVal)}
               </p>
             </div>

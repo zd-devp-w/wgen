@@ -3,6 +3,7 @@ import {
   HeartPulse, GraduationCap, TrendingUp, Plane, Gamepad2, HandHeart, Sparkles,
   ShoppingBag, Shield, Receipt, Briefcase, Gift, DollarSign, HelpCircle,
   Laptop, Building2, Coins, Car, Award, CreditCard,
+  BanknoteArrowDown, BanknoteArrowUp
 } from 'lucide-react';
 
 // 1. DICTIONARY UTAMA: Pemetaan Key Standar Netral (English Canonical Key)
@@ -64,6 +65,7 @@ export const CATEGORIES_BY_LANG = {
       "Kesehatan",
       "Edukasi",
       "Investasi",
+      "Emas",
       "Hiburan",
       "Belanja",
       "Elektronik",
@@ -100,6 +102,7 @@ export const CATEGORIES_BY_LANG = {
       "医療",
       "教育",
       "投資",
+      "金",
       "エンタメ",
       "ショッピング",
       "家電・電子機器",
@@ -136,6 +139,7 @@ export const CATEGORIES_BY_LANG = {
       "Health",
       "Education",
       "Investment",
+      "Gold",
       "Entertainment",
       "Shopping",
       "Electronics",
@@ -172,6 +176,7 @@ export const CATEGORIES_BY_LANG = {
       "صحة",
       "تعليم",
       "استثمار",
+      " الذهب",
       "ترفيه",
       "تسوق",
       "إلكترونيات",
@@ -208,6 +213,7 @@ export const CATEGORIES_BY_LANG = {
       "医疗",
       "教育",
       "投资",
+      "黄金",
       "娱乐",
       "购物",
       "电子产品",
@@ -256,6 +262,7 @@ const CATEGORY_ICONS = {
   "kesehatan": HeartPulse, "health": HeartPulse, "医療": HeartPulse, "صحة": HeartPulse, "医疗": HeartPulse,
   "edukasi": GraduationCap, "education": GraduationCap, "教育": GraduationCap, "تعليم": GraduationCap,
   "investasi": TrendingUp, "investment": TrendingUp, "投資": TrendingUp, "استثمار": TrendingUp, "投资": TrendingUp,
+  "Emas": Coins, "金": Coins, "gold": Coins,  "ذهب": Coins, "黄金": Coins,
   "hiburan": Gamepad2, "entertainment": Gamepad2, "エンタメ": Gamepad2, "ترفيه": Gamepad2, "娱乐": Gamepad2,
   "belanja": ShoppingBag, "shopping": ShoppingBag, "ショッピング": ShoppingBag, "تسوق": ShoppingBag, "购物": ShoppingBag,
   "asuransi": Shield, "insurance": Shield, "保険": Shield, "تأمين": Shield, "保险": Shield,
@@ -266,7 +273,7 @@ const CATEGORY_ICONS = {
 
   // Non-Operational / Asset Expenses
   "properti": Building2, "property": Building2, "不動産": Building2, "عقارات": Building2, "房产": Building2,
-  "gold": Coins, "金": Coins, "ذهب": Coins, "黄金": Coins,
+  "Emas": Coins, "金": Coins, "gold": Coins,  "ذهب": Coins, "黄金": Coins,
   "bisnis": Briefcase, "business": Briefcase, "事業": Briefcase, "أعمال": Briefcase, "商业": Briefcase,
   "kendaraan": Car, "vehicle": Car, "乗り物": Car, "مركبات": Car, "车辆": Car,
   "traveling": Plane, "旅行": Plane, "سفر": Plane, "旅游": Plane,
@@ -331,7 +338,7 @@ export const getStandardCategoryValue = (catVal, typeTrx = 'expense', isCustom =
 };
 
 export const getCategoryIcon = (catVal, typeTrx = 'expense') => {
-  const cleanStr = String(catVal).trim().toLowerCase(); // Cek string exact terlebih dulu (misal "electricity-bill")
+  const cleanStr = String(catVal || '').trim().toLowerCase(); // Cek string exact terlebih dulu
   if (CATEGORY_ICONS[cleanStr]) {
     return CATEGORY_ICONS[cleanStr];
   }
@@ -345,7 +352,13 @@ export const getCategoryIcon = (catVal, typeTrx = 'expense') => {
   const stdKey = getStandardCategoryValue(catVal, typeTrx);
   const cleanStd = normalizeCategoryString(stdKey);
   
-  return CATEGORY_ICONS[cleanStd] || HelpCircle;
+  if (CATEGORY_ICONS[cleanStd]) {
+    return CATEGORY_ICONS[cleanStd];
+  }
+
+  // Fallback khusus custom category: uang masuk / keluar
+  const isIncome = String(typeTrx || '').toLowerCase() === 'income' || String(typeTrx || '').toLowerCase() === 'pemasukan';
+  return isIncome ? BanknoteArrowDown : BanknoteArrowUp;
 };
 
 export const isAssetCategory = (catKey) => {
@@ -356,18 +369,15 @@ export const isAssetCategory = (catKey) => {
 
   // Kategori yang MURNI Asset / Non-Routine (bukan overlap)
   const pureAssetKeys = [
-    'investment', 'property', 'gold', 'vehicles',
+    'property', 'vehicles',
     'bonus', 'loan', 'gift'
   ];
 
   return (
     pureAssetKeys.includes(cleanStd) ||
     pureAssetKeys.includes(clean) ||
-    clean.includes('investasi') ||
-    clean.includes('investment') ||
     clean.includes('properti') ||
     clean.includes('property') ||
-    clean.includes('gold') ||
     clean.includes('saham') ||
     clean.includes('stocks') ||
     clean.includes('hutang') ||
