@@ -195,29 +195,34 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
 
   const getEffectiveNature = (trx) => {
     const isIncome = normalizeType(trx.type) === 'income';
+    const stdCatKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
 
+    // 1. Jika murni kategori Asset / Non-Routine (termasuk Loan)
+    if (isAssetCategory(stdCatKey) || isAssetCategory(trx.category)) {
+      return isIncome ? 'non_routine' : 'asset';
+    }
+
+    // 2. Cek flag langsung dari database (untuk kategori overlap seperti Education)
     if (isIncome && trx.income_nature) {
       if (trx.income_nature === 'asset' || trx.income_nature === 'non_routine') return 'non_routine';
       if (trx.income_nature === 'routine' || trx.income_nature === 'salary') return 'routine';
       return trx.income_nature;
     }
-      
+
     if (!isIncome && trx.expense_nature) {
       if (trx.expense_nature === 'non_routine' || trx.expense_nature === 'asset') return 'asset';
       if (trx.expense_nature === 'operational' || trx.expense_nature === 'routine') return 'operational';
       return trx.expense_nature;
     }
 
-    const stdCatKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
-    const isAsset = isAssetCategory(stdCatKey) || isAssetCategory(trx.category);
-
-    if (isIncome) {
-      return isAsset ? 'non_routine' : 'routine';
-    } else {
-      return isAsset ? 'asset' : 'operational';
+    if (trx.is_asset === 1) {
+      return isIncome ? 'non_routine' : 'asset';
     }
-  };
 
+    // 3. Fallback default
+    return isIncome ? 'routine' : 'operational';
+  };
+  
   const translateCategoryForList = (catVal) => {
     if (!catVal) return '';
     return getTranslatedCategory(catVal, language);

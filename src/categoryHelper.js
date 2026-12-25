@@ -349,10 +349,27 @@ export const getCategoryIcon = (catVal, typeTrx = 'expense') => {
 export const isAssetCategory = (catKey) => {
   if (!catKey) return false;
   const clean = normalizeCategoryString(catKey);
-  
-  // Mengambil definisi list dari file Dashboard atau pendukung terkait jika ada,
-  // atau menggunakan pengecekan string yang konsisten
-  return clean.includes('investasi') || clean.includes('investment') || 
-         clean.includes('properti') || clean.includes('property') || 
-         clean.includes('gold') || clean.includes('saham') || clean.includes('stocks');
+  const stdKey = getStandardCategoryValue(catKey);
+  const cleanStd = normalizeCategoryString(stdKey);
+
+  // Kategori yang MURNI Asset / Non-Routine (bukan overlap)
+  const pureAssetKeys = [
+    'investment', 'property', 'gold', 'vehicles',
+    'bonus', 'loan', 'gift'
+  ];
+
+  return (
+    pureAssetKeys.includes(cleanStd) ||
+    pureAssetKeys.includes(clean) ||
+    clean.includes('investasi') ||
+    clean.includes('investment') ||
+    clean.includes('properti') ||
+    clean.includes('property') ||
+    clean.includes('gold') ||
+    clean.includes('saham') ||
+    clean.includes('stocks') ||
+    clean.includes('hutang') ||
+    clean.includes('pinjaman') ||
+    clean.includes('loan')
+  );
 };

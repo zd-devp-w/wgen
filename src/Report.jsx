@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 
 // Turso Client & Firebase Auth
-import { turso } from './lib/turso';
 import { auth } from './lib/firebase';
 
 // Helper Fetch Offline Fallback
@@ -18,7 +17,8 @@ import { getThemeStyles } from './Settings';
 import { 
   getStandardCategoryValue, 
   getTranslatedCategory,
-  normalizeCategoryString
+  normalizeCategoryString,
+  isAssetCategory
 } from './categoryHelper';
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
@@ -407,7 +407,7 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
   const isTransactionAsset = (trx) => {
     const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
-    
+
     if (isIncome && trx.income_nature) {
       return trx.income_nature === 'asset' || trx.income_nature === 'non_routine';
     }
@@ -416,14 +416,8 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     }
     if (trx.is_asset === 1) return true;
 
-    const stdKey = normalizeCategoryString(getStandardCategoryValue(trx.category, trx.type));
-    if (isIncome) {
-      const allNonRoutine = Object.values(NON_ROUTINE_INCOME_CATEGORIES).flat().map(normalizeCategoryString);
-      return allNonRoutine.includes(stdKey) || stdKey.includes('investasi') || stdKey.includes('investment');
-    } else {
-      const allNonOp = Object.values(NON_OPERATIONAL_CATEGORIES).flat().map(normalizeCategoryString);
-      return allNonOp.includes(stdKey) || stdKey.includes('investasi') || stdKey.includes('investment');
-    }
+    const stdKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
+    return isAssetCategory(stdKey) || isAssetCategory(trx.category);
   };
 
   const handleTouchStart = (e) => {

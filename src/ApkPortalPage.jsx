@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Download, ShieldCheck, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { Download, ShieldCheck, RefreshCw, CheckCircle2, Calculator } from 'lucide-react';
 import logoWGen from './assets/logo-w.png';
 
 const GITHUB_API_URL = 'https://api.github.com/repos/zd-devp-w/wgen/releases/latest';
@@ -15,6 +15,7 @@ const TRANSLATIONS = {
     feat1: 'Akses Offline & Auto-Sync: Catat tanpa sinyal, otomatis sinkron saat online',
     feat2: 'Kunci aplikasi aman dengan Fingerprint / Biometrik',
     feat3: 'Bebas iklan & ringan di perangkat Android',
+    feat4: 'Widget & Kalkulator Mata Uang: 7+ mata uang dunia, emas, & crypto',
   },
   jp: {
     badge: 'Android 公式リリース',
@@ -25,6 +26,7 @@ const TRANSLATIONS = {
     feat1: 'オフライン対応＆自動同期：圏外でも記録でき、オンライン時に自動バックアップ',
     feat2: '指紋・生体認証による安全なアプリロック',
     feat3: '広告なし＆Android端末で軽快に動作',
+    feat4: 'ウィジェット＆通貨計算機：7以上の世界通貨・金・暗号資産に対応',
   },
   en: {
     badge: 'Official Android Release',
@@ -35,6 +37,7 @@ const TRANSLATIONS = {
     feat1: 'Offline Access & Auto-Sync: Track expenses offline, syncs automatically online',
     feat2: 'Secure app lock with Fingerprint / Biometrics',
     feat3: 'Ad-free & lightweight on Android devices',
+    feat4: 'Widget & Currency Calculator: 7+ world currencies, gold, & crypto',
   },
   ar: {
     badge: 'إصدار أندرويد الرسمي',
@@ -45,6 +48,7 @@ const TRANSLATIONS = {
     feat1: 'عمل بدون إنترنت ومزامنة تلقائية: سجل مصاريفك في أي وقت وتُحفظ تلقائياً عند الاتصال',
     feat2: 'قفل آمن للتطبيق ببصمة الإصبع / القياسات الحيوية',
     feat3: 'بدون إعلانات وخفيف على أجهزة أندرويد',
+    feat4: 'ويدجت وحاسبة العملات: أكثر من 7 عملات عالمية، الذهب، والعملات الرقمية',
   },
   cn: {
     badge: 'Android 官方发布',
@@ -55,6 +59,7 @@ const TRANSLATIONS = {
     feat1: '离线记账与自动同步：无网络也能随时记账，联网后自动同步云端',
     feat2: '支持指纹 / 生物识别安全应用锁',
     feat3: '无广告，在 Android 设备上流畅运行',
+    feat4: '小组件与货币计算器：支持7+多种世界货币、黄金及加密货币',
   },
 };
 
@@ -157,6 +162,10 @@ export default function ApkPortalPage() {
           <div className="flex items-center gap-2.5">
             <RefreshCw className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{t.feat1}</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Calculator className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{t.feat4}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
