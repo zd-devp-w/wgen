@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { 
   Trash2, Edit3, ChevronLeft, ChevronRight, Copy, ChevronDown, X,
-  Zap, Landmark, Building2, Laptop, TrendingUp as TrendingUpIcon,
-  Coins, Briefcase, Plane, Car, Gift, Award, CreditCard
+  Zap, Landmark
 } from 'lucide-react';
 
 // Turso Client & Firebase Auth
@@ -21,36 +20,13 @@ import {
   getStandardCategoryValue, 
   getTranslatedCategory,
   CATEGORIES_BY_LANG,
-  normalizeCategoryString
+  normalizeCategoryString,
+  isAssetCategory
 } from './categoryHelper';
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
 
-// Preset Kategori Non-Operasional (Aset / Non-Operasional)
-const NON_OPERATIONAL_CATEGORIES = {
-  id: ['Properti', 'Elektronik', 'Saham', 'Gold', 'Bisnis', 'Traveling', 'Kendaraan', 'Bonus', 'Freelance', 'Investasi', 'Hutang', 'Hadiah'],
-  jp: ['不動産', '電子機器', '株式', '金', 'ビジネス', '旅行', '乗り物', 'ボーナス', 'フリーランス', '投資', '借入', 'ギフト'],
-  en: ['Property', 'Electronics', 'Stocks', 'Gold', 'Business', 'Traveling', 'Vehicle', 'Bonus', 'Freelance', 'Investment', 'Loan', 'Gift'],
-  ar: ['عقارات', 'إلكترونيات', 'أسهم', 'ذهب', 'أعمال', 'سفر', 'مركبات', 'مكافأة', 'عمل حر', 'استثمار', 'قرض', 'هدية'],
-  cn: ['房产', '电子产品', '股票', '黄金', '商业', '旅游', '车辆', '奖金', '自由职业', '投资', '借款', '礼物']
-};
-
-// Map Icon khusus kategori Non-Operasional
-const NON_OPERATIONAL_ICONS = {
-  'properti': Building2, 'property': Building2, '不動産': Building2, 'عقارات': Building2, '房产': Building2,
-  'elektronik': Laptop, 'electronics': Laptop, '電子機器': Laptop, 'إلكترونيات': Laptop, '电子产品': Laptop,
-  'saham': TrendingUpIcon, 'stocks': TrendingUpIcon, '株式': TrendingUpIcon, 'أسهم': TrendingUpIcon, '股票': TrendingUpIcon,
-  'gold': Coins, '金': Coins, '金・ゴールド': Coins, 'ذهب': Coins, '黄金': Coins,
-  'bisnis': Briefcase, 'business': Briefcase, '事業': Briefcase, 'ビジネス': Briefcase, 'أعمال': Briefcase, '商业': Briefcase,
-  'traveling': Plane, '旅行': Plane, 'سفر': Plane, '旅游': Plane,
-  'kendaraan': Car, 'vehicle': Car, 'vehicles': Car, '乗り物': Car, 'مركبات': Car, '车辆': Car,
-  'bonus': Award, 'ボーナス': Award, 'مكافأة': Award, '奖金': Award,
-  'freelance': Briefcase, 'フリーランス': Briefcase, 'عمل حر': Briefcase, '自由职业': Briefcase,
-  'investasi': TrendingUpIcon, 'investment': TrendingUpIcon, '投資': TrendingUpIcon, 'استثمار': TrendingUpIcon, '投资': TrendingUpIcon,
-  'hutang': CreditCard, 'loan': CreditCard, '借入': CreditCard, 'قرض': CreditCard, '借款': CreditCard,
-  'hadiah': Gift, 'gift': Gift, 'ギフト': Gift, 'هدية': Gift, '礼物': Gift
-};
 
 export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   const [budgets, setBudgets] = useState([]);
@@ -68,8 +44,9 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   const [expenseNature, setExpenseNature] = useState('operational'); // 'operational' | 'asset'
   
   // Daftar kategori rutin & aset sesuai bahasa aktif
-  const standardExpenseList = (CATEGORIES_BY_LANG[language] || CATEGORIES_BY_LANG['id'])?.expenseRoutine || [];
-  const activeNonOpCategories = NON_OPERATIONAL_CATEGORIES[language] || NON_OPERATIONAL_CATEGORIES['id'];
+  const langCategories = CATEGORIES_BY_LANG[language] || CATEGORIES_BY_LANG['id'];
+  const standardExpenseList = langCategories.expenseRoutine || [];
+  const activeNonOpCategories = langCategories.expenseAsset || [];
 
   // Kategori aktif berdasarkan toggle
   const activeDropdownList = expenseNature === 'operational' ? standardExpenseList : activeNonOpCategories;
@@ -154,32 +131,13 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
 
   const billKeys = ['listrik', 'air', 'gas', 'internet', 'electricity', 'water', 'tagihan listrik', 'tagihan air', 'tagihan gas', 'tagihan internet'];
 
-  const isAssetCategory = (catKey) => {
-    if (!catKey) return false;
-    const clean = normalizeCategoryString(catKey);
-    return Object.values(NON_OPERATIONAL_CATEGORIES)
-      .flat()
-      .some(cat => normalizeCategoryString(cat) === clean);
-  };
-
+  
   const renderCategoryIcon = (catKey) => {
     if (!catKey) return <Zap className="w-4 h-4 shrink-0 text-emerald-500" />;
-
-    const normKey = normalizeCategoryString(catKey);
-
-    if (NON_OPERATIONAL_ICONS[normKey]) {
-      const SpecificIcon = NON_OPERATIONAL_ICONS[normKey];
-      return <SpecificIcon className="w-4 h-4 shrink-0 text-sky-400" />;
-    }
-
-    if (isAssetCategory(normKey)) {
-      return <Landmark className="w-4 h-4 shrink-0 text-sky-400" />;
-    }
-
     const IconComp = getCategoryIcon(catKey, 'expense');
-    return <IconComp className="w-4 h-4 shrink-0 text-emerald-500" />;
+    const colorClass = isAssetCategory(catKey) ? 'text-sky-400' : 'text-emerald-500';
+    return <IconComp className={`w-4 h-4 shrink-0 ${colorClass}`} />;
   };
-
   const formatCategoryWithBill = (catName) => {
     if (!catName) return '';
     const stdKey = getStandardCategoryValue(catName, 'expense');
@@ -192,10 +150,10 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
     return catName;
   };
 
-  const translateCategory = (rawCat) => {
+ const translateCategory = (rawCat) => {
     if (!rawCat) return '';
-    const translatedName = getTranslatedCategory(rawCat, language);
-    return formatCategoryWithBill(translatedName);
+    const translated = getTranslatedCategory(rawCat, language);
+    return language === 'en' ? translated.replace(/-/g, ' ') : translated;
   };
 
   // fungsi convertCurrency:

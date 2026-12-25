@@ -23,21 +23,15 @@
     normalizeCategoryString
   } from './categoryHelper';
 
-  // Map Icon khusus kategori Non-Operasional / Non-Rutin
-  const NON_OPERATIONAL_ICONS = {
-    'properti': Building2, 'property': Building2, '不動産': Building2, 'عقارات': Building2, '房产': Building2,
-    'elektronik': Laptop, 'electronics': Laptop, '電子機器': Laptop, 'إلكترونيات': Laptop, '电子产品': Laptop,
-    'saham': TrendingUpIcon, 'stocks': TrendingUpIcon, '株式': TrendingUpIcon, 'أسهم': TrendingUpIcon, '股票': TrendingUpIcon,
-    'gold': Coins, '金': Coins, 'ذهب': Coins, '黄金': Coins,
-    'bisnis': Briefcase, 'business': Briefcase, '事業': Briefcase, 'أعمال': Briefcase, '商业': Briefcase,
-    'traveling': Plane, '旅行': Plane, 'سفر': Plane, '旅游': Plane,
-    'kendaraan': Car, 'vehicle': Car, 'vehicles': Car, '乗り物': Car, 'مركبات': Car, '车辆': Car, // <-- Tambahkan 'vehicle' di sini!
-    'bonus': Award, 'ボーナス': Award, 'مكافأة': Award, '奖金': Award,
-    'freelance': Briefcase, 'フリーランス': Briefcase, 'عمل حر': Briefcase, '自由职业': Briefcase,
-    'investasi': TrendingUpIcon, "investement" : TrendingUpIcon ,'投資': TrendingUpIcon, 'استثمار': TrendingUpIcon, '投资': TrendingUpIcon,
-    'hutang': CreditCard, '借入': CreditCard, 'قرض': CreditCard, '借款': CreditCard,
-    'hadiah': Gift, 'ギフト': Gift, 'هدية': Gift, '礼物': Gift
-  };
+
+// Helper Icon dengan dukungan kamus Non-Operasional / Non-Rutin
+const getDynamicCategoryIcon = (catName, trxType) => {
+  const normKey = normalizeCategoryString(catName);
+  if (NON_OPERATIONAL_ICONS[normKey]) {
+    return NON_OPERATIONAL_ICONS[normKey];
+  }
+  return getCategoryIcon(catName, trxType);
+};
 
   export default function TransactionForm({ onSuccess, mainCurrency, language, twoToneTheme }) {
     // Helper Waktu Saat Ini (HH:mm)

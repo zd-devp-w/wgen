@@ -34,30 +34,6 @@ import {
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
 
-// Map Icon khusus kategori Non-Operasional / Non-Rutin
-const NON_OPERATIONAL_ICONS = {
-  'properti': Building2, 'property': Building2, '不動産': Building2, 'عقارات': Building2, '房产': Building2,
-  'elektronik': Laptop, 'electronics': Laptop, '電子機器': Laptop, 'إلكترونيات': Laptop, '电子产品': Laptop,
-  'saham': TrendingUpIcon, 'stocks': TrendingUpIcon, '株式': TrendingUpIcon, 'أسهم': TrendingUpIcon, '股票': TrendingUpIcon,
-  'gold': Coins, '金': Coins, 'ذهب': Coins, '黄金': Coins,
-  'bisnis': Briefcase, 'business': Briefcase, '事業': Briefcase, 'أعمال': Briefcase, '商业': Briefcase,
-  'traveling': Plane, '旅行': Plane, 'سفر': Plane, '旅游': Plane,
-  'kendaraan': Car, 'vehicle': Car, 'vehicles': Car, '乗り物': Car, 'مركبات': Car, '车辆': Car,
-  'bonus': Award, 'ボーナス': Award, 'مكافأة': Award, '奖金': Award,
-  'freelance': Briefcase, 'フリーランス': Briefcase, 'عمل حر': Briefcase, '自由职业': Briefcase,
-  'investasi': TrendingUpIcon,"investment": TrendingUpIcon ,'投資': TrendingUpIcon, 'استثمار': TrendingUpIcon, '投资': TrendingUpIcon,
-  'hutang': CreditCard, '借入': CreditCard, 'قرض': CreditCard, '借款': CreditCard,
-  'hadiah': Gift, 'ギフト': Gift, 'هدية': Gift, '礼物': Gift
-};
-
-// Helper Icon dengan dukungan kamus Non-Operasional / Non-Rutin
-const getDynamicCategoryIcon = (catName, trxType) => {
-  const normKey = normalizeCategoryString(catName);
-  if (NON_OPERATIONAL_ICONS[normKey]) {
-    return NON_OPERATIONAL_ICONS[normKey];
-  }
-  return getCategoryIcon(catName, trxType);
-};
 
 export default function TransactionList({ allowEdit, mainCurrency, language, twoToneTheme }) {
   const [transactions, setTransactions] = useState([]);
@@ -1491,7 +1467,7 @@ const renderTransactionCard = (trx, index) => {
   const baseCurr = trx.currency || mainCurrency;
   const convertedAmount = convertCurrency(baseAmount, baseCurr, mainCurrency);
     
-  const CategoryIcon = getDynamicCategoryIcon(trx.category, trx.type);
+  const CategoryIcon = getCategoryIcon(trx.category, trx.type);
   const translatedCategoryLabel = getTranslatedCategory(trx.category, language);
   const timeFormatted = formatTimeByLang(trx.date);
 
@@ -1773,7 +1749,7 @@ const renderTransactionCard = (trx, index) => {
                     <div className="space-y-1">
                       {filterCategoriesList.map((cat) => {
                         const isSelected = filterCategory.includes(cat);
-                        const CatIconComp = getDynamicCategoryIcon(cat, filterType);
+                        const CatIconComp = getCategoryIcon(cat, filterType);
                         const formattedCatLabel = formatCategoryWithBill(cat, filterType);
                         return (
                           <div
@@ -2302,7 +2278,7 @@ const renderTransactionCard = (trx, index) => {
                   // <-- DIUBAH: max-h-28 dihapus agar daftar kategori tampil penuh tanpa terpotong di layar penuh
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {activeEditCategories.map((catItem) => {
-                      const CatIconComp = getDynamicCategoryIcon(catItem, editingTrx.type);
+                      const CatIconComp = getCategoryIcon(catItem, editingTrx.type);
                       const formattedDisplayLabel = formatCategoryWithBill(catItem, editingTrx.type);
                       const isSelected = normalizeCategoryString(editingTrx.category) === normalizeCategoryString(catItem);
                       return (
@@ -2674,7 +2650,7 @@ const renderTransactionCard = (trx, index) => {
                       <div className="space-y-1">
                         {filterCategoriesList.map((cat) => {
                           const isSelected = filterCategory.includes(cat);
-                          const CatIconComp = getDynamicCategoryIcon(cat, filterType);
+                          const CatIconComp = getCategoryIcon(cat, filterType);
                           const formattedCatLabel = formatCategoryWithBill(cat, filterType);
                           return (
                             <div
