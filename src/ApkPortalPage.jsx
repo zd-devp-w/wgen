@@ -77,6 +77,19 @@ export default function ApkPortalPage() {
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
   const isRTL = lang === 'ar';
 
+  const [isDark, setIsDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e) => setIsDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const [releaseInfo, setReleaseInfo] = useState({
     version: 'v1.0.0',
     size: '23 MB',
@@ -112,10 +125,17 @@ export default function ApkPortalPage() {
   return (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-white flex flex-col items-center justify-center p-6 font-sans transition-colors duration-200"
+      className={`min-h-screen flex flex-col items-center justify-center p-6 font-sans transition-colors duration-200 ${
+        isDark ? 'bg-gray-950 text-white' : 'bg-gray-50 text-gray-900'
+      }`}
     >
-      <div className="w-full max-w-md bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-8 shadow-xl dark:shadow-2xl text-center flex flex-col items-center gap-6 transition-colors duration-200">
-        
+      <div
+        className={`w-full max-w-md border rounded-3xl p-8 text-center flex flex-col items-center gap-6 transition-colors duration-200 ${
+          isDark
+            ? 'bg-gray-900 border-gray-800 shadow-2xl'
+            : 'bg-white border-gray-200 shadow-xl'
+        }`}
+      >
         <img
           src={logoWGen}
           alt="WGen Note"
@@ -123,25 +143,39 @@ export default function ApkPortalPage() {
         />
 
         <div>
-          <span className="text-[10px] uppercase tracking-widest bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-3 py-1 rounded-full font-bold">
+          <span
+            className={`text-[10px] uppercase tracking-widest border px-3 py-1 rounded-full font-bold ${
+              isDark
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
             {t.badge}
           </span>
-          <h1 className="text-2xl font-black mt-3 text-gray-900 dark:text-white">WGen Note</h1>
-          <p className="text-xs text-gray-600 dark:text-gray-400 mt-1.5 leading-relaxed">
+          <h1 className="text-2xl font-black mt-3">WGen Note</h1>
+          <p className={`text-xs mt-1.5 leading-relaxed ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
             {t.desc}
           </p>
         </div>
 
         {/* Info Versi & Ukuran Otomatis */}
-        <div className="w-full bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 flex justify-around text-xs transition-colors duration-200">
+        <div
+          className={`w-full border rounded-2xl p-4 flex justify-around text-xs transition-colors duration-200 ${
+            isDark ? 'bg-gray-950/60 border-gray-800' : 'bg-gray-50 border-gray-200'
+          }`}
+        >
           <div>
             <p className="text-gray-500">{t.versionLabel}</p>
-            <p className="font-bold text-gray-900 dark:text-gray-200 mt-0.5">{releaseInfo.version}</p>
+            <p className={`font-bold mt-0.5 ${isDark ? 'text-gray-200' : 'text-gray-900'}`}>
+              {releaseInfo.version}
+            </p>
           </div>
-          <div className="border-l border-gray-200 dark:border-gray-800" />
+          <div className={`border-l ${isDark ? 'border-gray-800' : 'border-gray-200'}`} />
           <div>
             <p className="text-gray-500">{t.sizeLabel}</p>
-            <p className="font-bold text-gray-900 dark:text-gray-200 mt-0.5">{releaseInfo.size}</p>
+            <p className={`font-bold mt-0.5 ${isDark ? 'text-gray-200' : 'text-gray-900'}`}>
+              {releaseInfo.size}
+            </p>
           </div>
         </div>
 
@@ -155,27 +189,33 @@ export default function ApkPortalPage() {
         </a>
 
         {/* Fitur Keunggulan */}
-        <div className={`w-full ${isRTL ? 'text-right' : 'text-left'} space-y-2.5 pt-2 border-t border-gray-200 dark:border-gray-800/80 text-xs text-gray-600 dark:text-gray-400`}>
+        <div
+          className={`w-full ${isRTL ? 'text-right' : 'text-left'} space-y-2.5 pt-2 border-t text-xs ${
+            isDark ? 'border-gray-800/80 text-gray-400' : 'border-gray-200 text-gray-600'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
-            <RefreshCw className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <RefreshCw className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat1}</span>
           </div>
           <div className="flex items-center gap-2.5">
-            <Calculator className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Calculator className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat4}</span>
           </div>
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <ShieldCheck className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat2}</span>
           </div>
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat3}</span>
           </div>
         </div>
       </div>
 
-      <p dir="ltr" className="text-[10px] text-gray-400 dark:text-gray-600 mt-6">© 2026 WGen Note — Z.D Dev</p>
+      <p dir="ltr" className={`text-[10px] mt-6 ${isDark ? 'text-gray-600' : 'text-gray-400'}`}>
+        © 2026 WGen Note — Z.D Dev
+      </p>
     </div>
   );
 }
