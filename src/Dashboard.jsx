@@ -582,12 +582,21 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       const effectiveNature = getEffectiveNature(trx);
       const isIncome = normalizeType(trx.type) === 'income';
 
-      // Hitung Rasio Bulanan
+      // Hitung Rasio Bulanan (ikut mode switcher aktif)
       if (trxMonth === formattedRatioMonthKey) {
-        if (isIncome && effectiveNature !== 'asset' && effectiveNature !== 'non_routine') {
-          incMonth += convertedAmt;
-        } else if (!isIncome && effectiveNature === 'operational') {
-          expMonth += convertedAmt;
+        const isCorrectRatioNature =
+          dashboardExpenseMode === 'asset'
+            ? effectiveNature === 'asset' || effectiveNature === 'non_routine'
+            : effectiveNature === 'operational' ||
+              effectiveNature === 'routine' ||
+              effectiveNature === 'salary';
+
+        if (isCorrectRatioNature) {
+          if (isIncome) {
+            incMonth += convertedAmt;
+          } else {
+            expMonth += convertedAmt;
+          }
         }
       }
 
@@ -608,7 +617,10 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
   }, [allDbTransactions, formattedRatioMonthKey, formattedBudgetMonthKey, mainCurrency, dashboardExpenseMode, convertCurrency]);
 
   const ratioSavingsMonth = ratioIncomeMonth - ratioExpenseMonth;
-  const ratioSavingsPercentage = ratioIncomeMonth > 0 ? Math.round((ratioSavingsMonth / ratioIncomeMonth) * 100) : (ratioSavingsMonth > 0 ? 100 : 0);
+  const hasRatioData = ratioIncomeMonth > 0 || ratioExpenseMonth > 0;
+  const ratioSavingsPercentage = ratioIncomeMonth > 0
+    ? Math.round((ratioSavingsMonth / ratioIncomeMonth) * 100)
+    : (ratioSavingsMonth > 0 ? 100 : 0);
 
   let ratioStatusKey = 'defisit';
   let ratioColor = 'bg-rose-500';
@@ -776,13 +788,20 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
         </div>
         <div className="flex flex-col gap-2.5 mt-1">
           <div className="flex flex-col gap-2 p-3.5 rounded-2xl bg-gray-100/50 dark:bg-gray-900/50 border border-gray-300 dark:border-gray-800 transition-all">
-            <div className="flex justify-between items-center text-xs font-bold">
-              <span className="text-gray-900 dark:text-gray-100">{ratioStatusText}</span>
-              <span className={`font-extrabold ${ratioStatusKey === 'defisit' ? 'text-rose-500' : 'bg-gradient-to-r ' + currentTheme.gradText + ' bg-clip-text text-transparent'}`}>{ratioSavingsPercentage}%</span>
-            </div>
+            {hasRatioData && (
+              <div className="flex justify-between items-center text-xs font-bold">
+                <span className="text-gray-900 dark:text-gray-100">{ratioStatusText}</span>
+                <span className={`font-extrabold ${ratioStatusKey === 'defisit' ? 'text-rose-500' : 'bg-gradient-to-r ' + currentTheme.gradText + ' bg-clip-text text-transparent'}`}>
+                  {ratioSavingsPercentage}%
+                </span>
+              </div>
+              )}
             <div className="w-full bg-gray-300 dark:bg-gray-800 h-2.5 rounded-full overflow-hidden">
-              <div className={`h-full ${ratioColor} transition-all duration-500`} style={{ width: `${Math.min(Math.max(ratioSavingsPercentage, 0), 100)}%` }}></div>
-            </div>
+                <div
+                  className={`h-full ${ratioColor} transition-all duration-500`}
+                  style={{ width: `${Math.min(Math.abs(ratioSavingsPercentage), 100)}%` }}
+                ></div>
+              </div>
               
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center text-[10px] sm:text-[11px] pt-1 font-medium gap-1">
               <span className="text-emerald-500 font-bold truncate">

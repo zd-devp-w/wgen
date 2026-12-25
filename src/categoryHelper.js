@@ -33,7 +33,7 @@ export const CATEGORY_MAP = {
 
   // --- EXPENSE ASSET / NON-OPERATIONAL ---
   'property': { id: "Properti", jp: "不動産", en: "Property", ar: "عقارات", cn: "房产" },
-  'gold': { id: "Gold", jp: "金", en: "Gold", ar: "ذهب", cn: "黄金" },
+  'gold': { id: "Emas", jp: "金", en: "Gold", ar: "ذهب", cn: "黄金" },
   'vehicles': { id: "Kendaraan", jp: "乗り物", en: "Vehicle", ar: "مركبات", cn: "车辆" },
 
   // --- INCOME / PEMASUKAN ROUTINE ---
@@ -45,7 +45,8 @@ export const CATEGORY_MAP = {
   // --- INCOME NON-ROUTINE / ASSET ---
   'bonus': { id: "Bonus", jp: "ボーナス", en: "Bonus", ar: "مكافأة", cn: "奖金" },
   'loan': { id: "Hutang", jp: "借入", en: "Loan", ar: "قرض", cn: "借款" },
-  'gift': { id: "Hadiah", jp: "ギフト", en: "Gift", ar: "هدية", cn: "礼物" }
+  'gift': { id: "Hadiah", jp: "ギフト", en: "Gift", ar: "هدية", cn: "礼物" },
+  'Property': { id: "Properti", jp: "不動産", en: "Property", ar: "عقارات", cn: "房产" }
 };
 
 // Daftar Opsi Kategori Berdasarkan 4 Klasifikasi Baru
@@ -84,7 +85,7 @@ export const CATEGORIES_BY_LANG = {
       "Perawatan diri",
     ],
     incomeRoutine: ["Gaji", "Bisnis", "Investasi", "Freelance"],
-    incomeAsset: ["Bonus", "Freelance", "Investasi", "Emas", "Hutang", "Hadiah"],
+   incomeAsset: ["Bonus", "Freelance", "Investasi", "Emas", "Properti", "Hutang", "Hadiah"],
   },
   jp: {
     expenseRoutine: [
@@ -120,7 +121,7 @@ export const CATEGORIES_BY_LANG = {
       "セルフケア",
     ],
     incomeRoutine: ["給与", "事業", "投資", "フリーランス"],
-    incomeAsset: ["ボーナス", "フリーランス", "投資", "金", "借入", "ギフト"],
+    incomeAsset: ["ボーナス", "フリーランス", "投資", "金", "不動産", "借入", "ギフト"],
   },
   en: {
     expenseRoutine: [
@@ -156,7 +157,7 @@ export const CATEGORIES_BY_LANG = {
       "Self Care",
     ],
     incomeRoutine: ["Salary", "Business", "Investment", "Freelance"],
-    incomeAsset: ["Bonus", "Freelance", "Investment", "Gold", "Loan", "Gift"],
+    incomeAsset: ["Bonus", "Freelance", "Investment", "Gold", "Property", "Loan", "Gift"],
   },
   ar: {
     expenseRoutine: [
@@ -192,7 +193,7 @@ export const CATEGORIES_BY_LANG = {
       "العناية الذاتية",
     ],
     incomeRoutine: ["راتب", "أعمال", "استثمار", "عمل حُر"],
-    incomeAsset: ["مكافأة", "عمل حُر", "استثمار", "ذهب", "قرض", "هدية"],
+    incomeAsset: ["مكافأة", "عمل حُر", "استثمار", "ذهب", "عقارات", "قرض", "هدية"],
   },
   cn: {
     expenseRoutine: [
@@ -228,7 +229,7 @@ export const CATEGORIES_BY_LANG = {
       "自我护理",
     ],
     incomeRoutine: ["薪水", "商业", "投资", "兼职"],
-    incomeAsset: ["奖金", "兼职", "投资", "黄金", "借款", "礼物"],
+    incomeAsset: ["奖金", "兼职", "投资", "黄金", "房产","借款", "礼物"],
   },
 };
 // Mapping Ikon Lengkap (Termasuk variasi "Bill" dan terjemahannya untuk fallback yang aman)
@@ -275,7 +276,8 @@ const CATEGORY_ICONS = {
   "freelance": Briefcase, "フリーランス": Briefcase, "عمل حُر": Briefcase, "兼职": Briefcase,
   "bonus": Award, "ボーナス": Award, "مكافأة": Award, "奖金": Award,
   "hutang": CreditCard, "loan": CreditCard, "借入": CreditCard, "قرض": CreditCard, "借款": CreditCard,
-  "hadiah": Gift, "gift": Gift, "ギフト": Gift, "هدية": Gift, "礼物": Gift
+  "hadiah": Gift, "gift": Gift, "ギフト": Gift, "هدية": Gift, "礼物": Gift,
+  "properti": Building2, "property": Building2, "不動産": Building2, "عقارات": Building2, "房产": Building2,
 };
 export const normalizeCategoryString = (str) => {
   if (!str) return '';
