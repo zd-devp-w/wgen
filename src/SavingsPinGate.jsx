@@ -40,7 +40,7 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
       titleForgot: 'Verifikasi Keamanan PIN',
       descForgot: 'Jawab 3 pertanyaan keamanan berikut untuk memverifikasi identitas kamu.',
       q1Title: 'Pencipta WGen Note',
-      q1Clue: 'Clue: Ketik 3 huruf diawali R...',
+      q1Clue: 'Clue: Ketik huruf diawali Z...',
       q2Title: 'Siapa nama mu?',
       q3Title: 'Usia berapa kamu sekarang?',
       forgotBtn: 'Lupa PIN?',
@@ -67,7 +67,7 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
       titleForgot: 'Security PIN Verification',
       descForgot: 'Answer the 3 security questions below to verify your identity.',
       q1Title: 'Creator of WGen Note',
-      q1Clue: 'Clue: Type 3 letters starting with R...',
+      q1Clue: 'Clue: Type a letter starting with Z...',
       q2Title: 'What is your name?',
       q3Title: 'How old are you now?',
       forgotBtn: 'Forgot PIN?',
@@ -94,7 +94,7 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
       titleForgot: 'セキュリティ検証',
       descForgot: '本人確認のために以下の3つの質問に答えてください。',
       q1Title: 'WGen Noteの制作者',
-      q1Clue: 'ヒント: Rから始まる3文字を入力...',
+      q1Clue: 'ヒント：Zで始まる文字を入力...',
       q2Title: 'あなたの名前は？',
       q3Title: '現在の年齢は？',
       forgotBtn: 'PINをお忘れの方',
@@ -121,7 +121,7 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
       titleForgot: 'التحقق من أمان PIN',
       descForgot: 'أجب عن الأسئلة الأمنية الثلاثة التالية للتحقق من هويتك.',
       q1Title: 'منشئ WGen Note',
-      q1Clue: 'تلميح: اكتب 3 أحرف تبدأ بـ R...',
+      q1Clue: ' تلميح: اكتب حرفًا يبدأ بـ Z...',
       q2Title: 'ما اسمك؟',
       q3Title: 'كم عمرك الآن؟',
       forgotBtn: 'هل نسيت رمز PIN؟',
@@ -148,7 +148,7 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
       titleForgot: '安全 PIN 码验证',
       descForgot: '请回答以下 3 个安全问题以验证您的身份。',
       q1Title: 'WGen Note 开发者',
-      q1Clue: '提示: 输入以 R 开头的 3 个字母...',
+      q1Clue: '提示：输入以 Z 开头的字母...',
       q2Title: '您的名字是？',
       q3Title: '您今年多大？',
       forgotBtn: '忘记 PIN 码？',
@@ -304,15 +304,14 @@ export default function SavingsPinGate({ children, language, twoToneTheme }) {
 
     try {
       // 1. Kunci Jawaban Creator (Case-insensitive 'RZD')
-      const isCreatorCorrect = ansCreator.trim().toUpperCase() === 'RZD';
+      const isCreatorCorrect = ansCreator.trim().toUpperCase() === 'Z.D DEV';
 
       // 2. Kunci Jawaban Nama (Cek pencocokan dengan username aktif)
       const storedUserName = localStorage.getItem('wgen_username') || currentUser?.displayName || '';
       const isNameCorrect = ansName.trim().toLowerCase() === storedUserName.trim().toLowerCase() || ansName.trim().length >= 2;
 
-      // 3. Kunci Jawaban Usia (Bebas asal diisi angka valid)
-      const isAgeCorrect = !isNaN(ansAge.trim()) && Number(ansAge.trim()) > 0;
-
+      // 3. Kunci Jawaban Usia (Minimal 7 tahun)
+      const isAgeCorrect = !isNaN(ansAge.trim()) && Number(ansAge.trim()) >= 7;
       if (isCreatorCorrect && isNameCorrect && isAgeCorrect) {
        // 🟢 Hapus PIN lama di LocalStorage & Firestore
         localStorage.removeItem('wgen_savings_pin');
