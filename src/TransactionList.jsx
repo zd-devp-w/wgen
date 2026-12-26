@@ -656,6 +656,8 @@ const downloadFileBlob = async (blob, filename) => {
               user_id: row.user_id,
               type: row.type,
               expense_nature: row.expense_nature || (row.is_asset ? 'asset' : 'operational'),
+              income_nature: row.income_nature || (row.type === 'income' ? (row.is_asset ? 'asset' : 'salary') : null),
+              is_asset: row.is_asset || (row.expense_nature === 'asset' ? 1 : 0),
               category: row.category,
               amount: row.amount,
               currency: row.currency || mainCurrency,
@@ -1008,11 +1010,13 @@ const downloadFileBlob = async (blob, filename) => {
         editWarrantyExpiry = calculateWarrantyExpiry(rawDateOnly, activeMonths);
       }
 
-      const isAssetVal = (editingTrx.type === 'expense' && editingTrx.expense_nature === 'asset') ? 1 : 0;
+      const isAssetVal = (
+        (editingTrx.type === 'expense' && editingTrx.expense_nature === 'asset') ||
+        (editingTrx.type === 'income' && editingTrx.expense_nature === 'asset')
+      ) ? 1 : 0;
       const expenseNatureVal = editingTrx.type === 'income'
         ? (editingTrx.expense_nature || 'salary')
         : (editingTrx.expense_nature || 'operational');
-
       // 3. Clean Nominal
       const cleanAmount = parseFloat(String(editingTrx.amount).replace(/[^0-9.]/g, '')) || 0;
 
@@ -1090,6 +1094,7 @@ const downloadFileBlob = async (blob, filename) => {
       }
 
       alert(t.successUpdate);
+      window.dispatchEvent(new Event('transaction-added'));
       setEditingTrx(null);
       await fetchTransactions(); // Refresh data dari DB lokal
     } catch (error) {

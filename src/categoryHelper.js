@@ -28,13 +28,15 @@ export const CATEGORY_MAP = {
 
   // --- OVERLAP (Bisa Rutin & Asset) ---
   'investment': { id: "Investasi", jp: "投資", en: "Investment", ar: "استثمار", cn: "投资" },
+  'gold': { id: "Emas", jp: "金", en: "Gold", ar: "ذهب", cn: "黄金" },
   'traveling': { id: "Traveling", jp: "旅行", en: "Traveling", ar: "سفر", cn: "旅游" },
   'electronics': { id: "Elektronik", jp: "家電・電子機器", en: "Electronics", ar: "إلكترونيات", cn: "电子产品" },
   'business': { id: "Bisnis", jp: "事業", en: "Business", ar: "أعمال", cn: "商业" },
+  'loan': { id: "Hutang", jp: "借入", en: "Loan", ar: "قرض", cn: "借款" },
+  'gift': { id: "Hadiah", jp: "ギフト", en: "Gift", ar: "هدية", cn: "礼物" },
 
   // --- EXPENSE ASSET / NON-OPERATIONAL ---
   'property': { id: "Properti", jp: "不動産", en: "Property", ar: "عقارات", cn: "房产" },
-  'gold': { id: "Emas", jp: "金", en: "Gold", ar: "ذهب", cn: "黄金" },
   'vehicles': { id: "Kendaraan", jp: "乗り物", en: "Vehicle", ar: "مركبات", cn: "车辆" },
 
   // --- INCOME / PEMASUKAN ROUTINE ---
@@ -42,6 +44,9 @@ export const CATEGORY_MAP = {
   
   // --- OVERLAP (Income Rutin & Non-Rutin) ---
   'freelance': { id: "Freelance", jp: "フリーランス", en: "Freelance", ar: "عمل حُر", cn: "兼职" },
+  'Property': { id: "Properti", jp: "不動産", en: "Property", ar: "عقارات", cn: "房产" },
+  'loan': { id: "Hutang", jp: "借入", en: "Loan", ar: "قرض", cn: "借款" },
+
 
   // --- INCOME NON-ROUTINE / ASSET ---
   'bonus': { id: "Bonus", jp: "ボーナス", en: "Bonus", ar: "مكافأة", cn: "奖金" },
@@ -73,6 +78,7 @@ export const CATEGORIES_BY_LANG = {
       "Pajak",
       "Sosial",
       "Perawatan diri",
+      "Hutang"
     ],
     expenseAsset: [
       "Properti",
@@ -85,8 +91,10 @@ export const CATEGORIES_BY_LANG = {
       "Traveling",
       "Kendaraan",
       "Perawatan diri",
+      "Hutang",
+      "Hadiah"
     ],
-    incomeRoutine: ["Gaji", "Bisnis", "Investasi", "Freelance"],
+    incomeRoutine: ["Gaji", "Bisnis", "Investasi", "Freelance", "Properti", "Hutang"],
    incomeAsset: ["Bonus", "Freelance", "Investasi", "Emas", "Properti", "Hutang", "Hadiah"],
   },
   jp: {
@@ -110,6 +118,7 @@ export const CATEGORIES_BY_LANG = {
       "税金",
       "社会",
       "セルフケア",
+      "借入"
     ],
     expenseAsset: [
       "不動産",
@@ -122,8 +131,10 @@ export const CATEGORIES_BY_LANG = {
       "旅行",
       "乗り物",
       "セルフケア",
+      "借入",
+      "ギフト"
     ],
-    incomeRoutine: ["給与", "事業", "投資", "フリーランス"],
+    incomeRoutine: ["給与", "事業", "投資", "フリーランス", "不動産", "借入"],
     incomeAsset: ["ボーナス", "フリーランス", "投資", "金", "不動産", "借入", "ギフト"],
   },
   en: {
@@ -147,6 +158,7 @@ export const CATEGORIES_BY_LANG = {
       "Tax",
       "Social",
       "Self Care",
+      "Loan"
     ],
     expenseAsset: [
       "Property",
@@ -159,8 +171,10 @@ export const CATEGORIES_BY_LANG = {
       "Traveling",
       "Vehicle",
       "Self Care",
+      "Loan",
+      "Gift"
     ],
-    incomeRoutine: ["Salary", "Business", "Investment", "Freelance"],
+    incomeRoutine: ["Salary", "Business", "Investment", "Freelance", "Property", "Loan",],
     incomeAsset: ["Bonus", "Freelance", "Investment", "Gold", "Property", "Loan", "Gift"],
   },
   ar: {
@@ -184,6 +198,7 @@ export const CATEGORIES_BY_LANG = {
       "ضرائب",
       "اجتماعي",
       "العناية الذاتية",
+      "قرض"
     ],
     expenseAsset: [
       "عقارات",
@@ -196,8 +211,10 @@ export const CATEGORIES_BY_LANG = {
       "سفر",
       "مركبات",
       "العناية الذاتية",
+      "قرض",
+      "هدية"
     ],
-    incomeRoutine: ["راتب", "أعمال", "استثمار", "عمل حُر"],
+    incomeRoutine: ["راتب", "أعمال", "استثمار", "عمل حُر", "عقارات", "قرض"],
     incomeAsset: ["مكافأة", "عمل حُر", "استثمار", "ذهب", "عقارات", "قرض", "هدية"],
   },
   cn: {
@@ -221,6 +238,7 @@ export const CATEGORIES_BY_LANG = {
       "税",
       "社交",
       "自我护理",
+      "借款"
     ],
     expenseAsset: [
       "房产",
@@ -233,8 +251,10 @@ export const CATEGORIES_BY_LANG = {
       "旅游",
       "车辆",
       "自我护理",
+      "借款", 
+      "礼物"
     ],
-    incomeRoutine: ["薪水", "商业", "投资", "兼职"],
+    incomeRoutine: ["薪水", "商业", "投资", "兼职", "房产", "借款"],
     incomeAsset: ["奖金", "兼职", "投资", "黄金", "房产","借款", "礼物"],
   },
 };
@@ -270,6 +290,8 @@ const CATEGORY_ICONS = {
   "elektronik": Laptop, "electronics": Laptop, "家電・電子機器": Laptop, "إلكترونيات": Laptop, "电子产品": Laptop,
   "sosial": HandHeart, "social": HandHeart, "社会": HandHeart, "اجتماعي": HandHeart, "社交": HandHeart,
   "perawatan diri": Sparkles, "self care": Sparkles, "セルフケア": Sparkles, "العناية الذاتية": Sparkles, "自我护理": Sparkles,
+  "hutang": CreditCard, "loan": CreditCard, "借入": CreditCard, "قرض": CreditCard, "借款": CreditCard,
+  
 
   // Non-Operational / Asset Expenses
   "properti": Building2, "property": Building2, "不動産": Building2, "عقارات": Building2, "房产": Building2,
@@ -277,7 +299,9 @@ const CATEGORY_ICONS = {
   "bisnis": Briefcase, "business": Briefcase, "事業": Briefcase, "أعمال": Briefcase, "商业": Briefcase,
   "kendaraan": Car, "vehicle": Car, "乗り物": Car, "مركبات": Car, "车辆": Car,
   "traveling": Plane, "旅行": Plane, "سفر": Plane, "旅游": Plane,
-  
+  "hutang": CreditCard, "loan": CreditCard, "借入": CreditCard, "قرض": CreditCard, "借款": CreditCard,
+  "hadiah": Gift, "gift": Gift, "ギフト": Gift, "هدية": Gift, "礼物": Gift,
+
   // Income
   "gaji": DollarSign, "salary": DollarSign, "給与": DollarSign, "راتب": DollarSign, "薪水": DollarSign,
   "freelance": Briefcase, "フリーランス": Briefcase, "عمل حُر": Briefcase, "兼职": Briefcase,
@@ -369,19 +393,14 @@ export const isAssetCategory = (catKey) => {
 
   // Kategori yang MURNI Asset / Non-Routine (bukan overlap)
   const pureAssetKeys = [
-    'property', 'vehicles',
-    'bonus', 'loan', 'gift'
+    'vehicles',
+    'bonus', 'gift',
   ];
 
   return (
     pureAssetKeys.includes(cleanStd) ||
     pureAssetKeys.includes(clean) ||
-    clean.includes('properti') ||
-    clean.includes('property') ||
     clean.includes('saham') ||
-    clean.includes('stocks') ||
-    clean.includes('hutang') ||
-    clean.includes('pinjaman') ||
-    clean.includes('loan')
-  );
+    clean.includes('stocks') 
+   );
 };

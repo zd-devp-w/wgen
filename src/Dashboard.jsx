@@ -195,34 +195,33 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
 
   const getEffectiveNature = (trx) => {
     const isIncome = normalizeType(trx.type) === 'income';
-    const stdCatKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
 
-    // 1. Jika murni kategori Asset / Non-Routine (termasuk Loan)
+    // 1. PRIORITAS UTAMA: Cek flag langsung dari database (pilihan user saat input / edit)
+    if (isIncome) {
+      if (trx.income_nature === 'asset' || trx.income_nature === 'non_routine') return 'non_routine';
+      if (trx.income_nature === 'routine' || trx.income_nature === 'salary') return 'routine';
+      // Fallback jika hasil edit dari TransactionList.jsx (yang menyimpan ke expense_nature)
+      if (trx.expense_nature === 'asset' || trx.expense_nature === 'non_routine') return 'non_routine';
+      if (trx.expense_nature === 'routine' || trx.expense_nature === 'salary') return 'routine';
+    } else {
+      if (trx.expense_nature === 'non_routine' || trx.expense_nature === 'asset') return 'asset';
+      if (trx.expense_nature === 'operational' || trx.expense_nature === 'routine') return 'operational';
+    }
+
+    if (Number(trx.is_asset) === 1 || trx.is_asset === true) {
+      return isIncome ? 'non_routine' : 'asset';
+    }
+
+    // 2. FALLBACK: Jika data lama tidak punya flag di database, cek kategori murni asset
+    const stdCatKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
     if (isAssetCategory(stdCatKey) || isAssetCategory(trx.category)) {
       return isIncome ? 'non_routine' : 'asset';
     }
 
-    // 2. Cek flag langsung dari database (untuk kategori overlap seperti Education)
-    if (isIncome && trx.income_nature) {
-      if (trx.income_nature === 'asset' || trx.income_nature === 'non_routine') return 'non_routine';
-      if (trx.income_nature === 'routine' || trx.income_nature === 'salary') return 'routine';
-      return trx.income_nature;
-    }
-
-    if (!isIncome && trx.expense_nature) {
-      if (trx.expense_nature === 'non_routine' || trx.expense_nature === 'asset') return 'asset';
-      if (trx.expense_nature === 'operational' || trx.expense_nature === 'routine') return 'operational';
-      return trx.expense_nature;
-    }
-
-    if (trx.is_asset === 1) {
-      return isIncome ? 'non_routine' : 'asset';
-    }
-
-    // 3. Fallback default
+    // 3. Default terakhir
     return isIncome ? 'routine' : 'operational';
   };
-  
+    
   const translateCategoryForList = (catVal) => {
     if (!catVal) return '';
     return getTranslatedCategory(catVal, language);
@@ -326,7 +325,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       daysLeftUnit: 'Hari Lagi', editWarrantyBtn: 'Ubah di Tab Transaksi', warrantyMonthUnit: 'Bulan', catLabel: 'Kategori',
       over: 'Over Budget!', near: 'Mendekati Batas Limit!', warningActive: 'Pengeluaran Cukup Tinggi!', spent: 'Spent', remaining: 'Sisa',
       ratioTitle: 'Rasio Arus Kas Bulan Ini', calendarTitle: 'Kalender Harian', quickAdd: 'Baru', addTitle: 'Transaksi Baru',
-      operationalMode: 'Operasional Bulanan', assetMode: 'Aset / Non-Operasional',
+      operationalMode: 'Operasional Bulanan', assetMode: 'Aset / Non-Rutin',
       days: ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'],
       status: { luarBiasa: 'Luar Biasa 🚀', sangatBaik: 'Sangat Baik ✨', hemat: 'Hemat 💡', cukupHemat: 'Cukup Hemat 👍', boros: 'Boros ⚠️', sangatBoros: 'Sangat Boros 🚨', defisit: 'Defisit ❌' },
       editGreetingsTitle: 'Edit Secret Greetings', editGreetingsDesc: 'Pilih salam favorit untuk di-pin atau buat salam custom baru.',
@@ -342,7 +341,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       daysLeftUnit: '日', editWarrantyBtn: '取引タブで編集', warrantyMonthUnit: 'ヶ月', catLabel: 'カテゴリー',
       defaultBudget: '予算', defaultTx: '取引', over: '予算オーバー!', near: '上限間近！', warningActive: '支出がやや高めです！', spent: '支出済', remaining: '残高',
       ratioTitle: '今月のキャッシュフロー比率', calendarTitle: 'デイリーカレンダー', quickAdd: '新規', addTitle: '新規取引',
-      operationalMode: '日常の定期支出', assetMode: '貯金・資産の使用',
+      operationalMode: '日常の定期支出', assetMode: '資産 / 不定期',
       days: ['日', '月', '火', '水', '木', '金', '土'],
       status: { luarBiasa: '素晴らしい 🚀', sangatBaik: 'とても良い ✨', hemat: '節約 💡', cukupHemat: 'まあまあ節約 👍', boros: 'やや浪費 ⚠️', sangatBoros: 'かなりの浪費 🚨', defisit: '赤字 ❌' },
       editGreetingsTitle: '挨拶の編集', editGreetingsDesc: '挨拶を選択するか、新しいカスタム挨拶を追加します。',
@@ -359,7 +358,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       daysLeftUnit: 'Days Left', editWarrantyBtn: 'Edit in Transactions Tab', warrantyMonthUnit: 'Mos', catLabel: 'Category',
       over: 'Over Budget!', near: 'Near Limit!', warningActive: 'Spending is Getting High!', spent: 'Spent', remaining: 'Remaining',
       ratioTitle: 'Monthly Cash Flow Ratio', calendarTitle: 'Daily Calendar', quickAdd: 'New', addTitle: 'New Transaction',
-      operationalMode: 'Routine Operational', assetMode: 'Asset / Savings',
+      operationalMode: 'Routine Operational', assetMode: 'Asset / Non-Routine',
       days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       status: { luarBiasa: 'Excellent 🚀', sangatBaik: 'Very Good ✨', hemat: 'Thrifty 💡', cukupHemat: 'Moderate 👍', boros: 'High Spending ⚠️', sangatBoros: 'Critical 🚨', defisit: 'Deficit ❌' },
       editGreetingsTitle: 'Edit Secret Greetings', editGreetingsDesc: 'Pin favorite greeting or add a custom greeting.',
@@ -376,7 +375,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       daysLeftUnit: 'أيام متبقية', editWarrantyBtn: 'تعديل في تبويب المعاملات', warrantyMonthUnit: 'أشهر', catLabel: 'الفئة',
       over: 'تجاوز الميزانية!', near: 'اقترب الحد!', warningActive: 'الإنفاق في ارتفاع!', spent: 'المصروف', remaining: 'المتبقي',
       ratioTitle: 'نسبة التدفق النقدي الشهري', calendarTitle: 'التقويم اليومي', quickAdd: 'جديد', addTitle: 'معاملة جديدة',
-      operationalMode: 'تشغيلي روتيني', assetMode: 'أصول / مدخرات',
+      operationalMode: 'التشغيل الروتيني', assetMode: 'الأصول / غير روتيني',
       days: ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'],
       status: { luarBiasa: 'ممتاز جداً 🚀', sangatBaik: 'جيد جداً ✨', hemat: 'مقتصد 💡', cukupHemat: 'معتدل 👍', boros: 'إنفاق مرتفع ⚠️', sangatBoros: 'إنفاق حرج 🚨', defisit: 'عجز ❌' },
       editGreetingsTitle: 'تعديل عبارات الترحيب', editGreetingsDesc: 'اختر الترحيب المفضل أو أضف عبارة جديدة.',
@@ -392,7 +391,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
       daysLeftUnit: '天', editWarrantyBtn: '在交易标签中编辑', warrantyMonthUnit: '个月', catLabel: '类别',
       defaultBudget: '预算', defaultTx: '交易', over: '超出预算！', near: '接近上限！', warningActive: '支出较高！', spent: '已支出', remaining: '剩余',
       ratioTitle: '本月现金流比例', calendarTitle: '每日日历', quickAdd: '新增', addTitle: '新增交易',
-      operationalMode: '日常运营支出', assetMode: '资产 / 储蓄支出',
+      operationalMode: '日常运营支出', assetMode: ' 资产 /  非经常性',
       days: ['日', '一', '二', '三', '四', '五', '六'],
       status: { luarBiasa: '极佳 🚀', sangatBaik: '很好 ✨', hemat: '节约 💡', cukupHemat: '适度 👍', boros: '开支偏高 ⚠️', sangatBoros: '严重超支 🚨', defisit: '赤字 ❌' },
       editGreetingsTitle: '编辑问候语', editGreetingsDesc: '选择问候语或添加新的自定义问候语。',
@@ -707,7 +706,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
           <span className="truncate">{t.operationalMode}</span>
         </button>
         <button type="button" onClick={() => setDashboardExpenseMode('asset')} className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${dashboardExpenseMode === 'asset' ? `bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm` : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900'}`}>
-          <Landmark className="w-3.5 h-3.5 shrink-0"/>
+          <Landmark className="w-3 h-3 shrink-0"/>
           <span className="truncate">{t.assetMode}</span>
         </button>
       </div>

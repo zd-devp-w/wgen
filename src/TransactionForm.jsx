@@ -86,7 +86,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         expenseNatureLabel: 'Tipe Pengeluaran',
         operationalExpense: 'Pengeluaran Rutin (Operasional)',
         operationalSub: '',
-        assetExpense: 'Pengeluaran Tabungan / Aset (Non-Operasional)',
+        assetExpense: 'Pengeluaran Tabungan / Aset (Non-rutin)',
         assetSub: '',
         incomeNatureLabel: 'Tipe Pemasukan',
         salaryIncome: 'Pendapatan Rutin',
@@ -110,7 +110,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         expenseNatureLabel: '支出の性質',
         operationalExpense: '定期支出（運用コスト）',
         operationalSub: '',
-        assetExpense: '貯蓄 / 資産支出（非運用コスト）',
+        assetExpense: '貯蓄 / 資産支出（不定期）',
         assetSub: '',
         incomeNatureLabel: '収入の性質',  
         salaryIncome: '定期収入',
@@ -134,7 +134,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         expenseNatureLabel: 'Expense Type',
         operationalExpense: 'Routine Expense (Operational)',
         operationalSub: '',
-        assetExpense: 'Savings / Asset Expenses (Non-Operational)',
+        assetExpense: 'Savings / Asset Expenses (Non-Routine)',
         assetSub: '',
         incomeNatureLabel: 'Income Type',
         salaryIncome: 'Routine Income',
@@ -158,7 +158,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         expenseNatureLabel: 'نوع المصروف',
         operationalExpense: 'النفقات الروتينية (التشغيلية)',
         operationalSub: '',
-        assetExpense: 'نفقات الادخار / الأصول (غير التشغيلية)',
+        assetExpense: 'نفقات الادخار / الأصول (غير روتيني)',
         assetSub:'',
         incomeNatureLabel: 'نوع الدخل',
         salaryIncome: 'الدخل الروتيني',
@@ -182,7 +182,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         expenseNatureLabel: '支出性质',
         operationalExpense: '日常支出 (运营)',
         operationalSub: '',
-        assetExpense: '储蓄 / 资产支出 (非运营)',
+        assetExpense: '储蓄 / 资产支出 (非经常性)',
         assetSub: '',
         incomeNatureLabel: '收入性质',
         salaryIncome: '日常收入',
@@ -328,7 +328,10 @@ const getDynamicCategoryIcon = (catName, trxType) => {
     const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
     const id = crypto.randomUUID();
-    const isAssetVal = (type === 'expense' && expenseNature === 'asset') ? 1 : 0;
+    const isAssetVal = (
+    (type === 'expense' && expenseNature === 'asset') ||
+    (type === 'income' && incomeNature === 'asset')
+    ) ? 1 : 0;
     const finalExpenseNature = type === 'expense' ? expenseNature : null;
     const finalIncomeNature = type === 'income' ? incomeNature : null;
 
