@@ -15,37 +15,48 @@ const LIMIT_TEXT_I18N = {
     max: 'Maks',
     c1: 'Kontrak 1 (Mikro • Tanpa Jaminan)',
     c2: 'Kontrak 2 (Tanpa Jaminan)',
-    c3: 'Kontrak 3 (Dengan Jaminan)'
+    c3: 'Kontrak 3 (Dengan Jaminan)',
+    lateFeeMaxNote: 'Maks {max}% / 28 hari ≈ 100% / 12 bulan',
+    lateFeeEst12m: 'Est. 12 bulan'
   },
   en: {
     min: 'Min',
     max: 'Max',
     c1: 'Contract 1 (Micro • Unsecured)',
     c2: 'Contract 2 (Unsecured)',
-    c3: 'Contract 3 (Secured)'
+    c3: 'Contract 3 (Secured)',
+    lateFeeMaxNote: 'Max {max}% / 28 days ≈ 100% / 12 months',
+    lateFeeEst12m: 'Est. 12 months'
   },
   jp: {
     min: '最小',
     max: '最大',
     c1: '契約 1（少額・無担保）',
     c2: '契約 2（無担保）',
-    c3: '契約 3（担保あり）'
+    c3: '契約 3（担保あり）',
+    lateFeeMaxNote: '最大 {max}% / 28日 ≈ 100% / 12か月',
+    lateFeeEst12m: '12か月目安'
   },
   ar: {
     min: 'الحد الأدنى',
     max: 'الحد الأقصى',
     c1: 'العقد 1 (ميكرو • بدون ضمان)',
     c2: 'العقد 2 (بدون ضمان)',
-    c3: 'العقد 3 (بضمان)'
+    c3: 'العقد 3 (بضمان)',
+    lateFeeMaxNote: 'الحد الأقصى {max}% / 28 يومًا ≈ 100% / 12 شهرًا',
+    lateFeeEst12m: 'تقدير 12 شهرًا'
   },
   cn: {
     min: '最低',
     max: '最高',
     c1: '合同 1（小额・无抵押）',
     c2: '合同 2（无抵押）',
-    c3: '合同 3（有抵押）'
+    c3: '合同 3（有抵押）',
+    lateFeeMaxNote: '最高 {max}% / 28天 ≈ 100% / 12个月',
+    lateFeeEst12m: '12个月预估'
   }
 };
+const MAX_MANUAL_LATE_FEE_PERCENT = 8.3; // Maks 8.3% per 28 hari (≈ 99.6% dalam 12 bulan)
 
 export default function DebtFormModal({
   language = 'id',
@@ -727,16 +738,38 @@ export default function DebtFormModal({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    max={MAX_MANUAL_LATE_FEE_PERCENT}
+                    step="0.1"
                     value={lateFeePercent}
-                    onChange={(e) => setLateFeePercent(e.target.value)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setLateFeePercent('');
+                        return;
+                      }
+                      const val = parseFloat(raw);
+                      if (isNaN(val)) {
+                        setLateFeePercent('');
+                      } else {
+                        setLateFeePercent(
+                          String(Math.min(Math.max(val, 0), MAX_MANUAL_LATE_FEE_PERCENT))
+                        );
+                      }
+                    }}
                     className={`w-full rounded-xl p-2 text-sm border ${inputBg}`}
                     placeholder="%"
                   />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">{t.lateFeeSub}</span>
-                </>
-              ) : lateFeeMode === 'micro' ? (
-                <div
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                      {t.lateFeeSub} ({ltText.lateFeeMaxNote.replace('{max}', MAX_MANUAL_LATE_FEE_PERCENT)})
+                    </span>
+                    {parseFloat(lateFeePercent) > 0 && (
+                      <span className="text-[10px] text-amber-400 block">
+                        {ltText.lateFeeEst12m}: {(parseFloat(lateFeePercent) * 12).toFixed(1)}%
+                      </span>
+                    )}
+                 </>
+              ) : lateFeeMode === 'micro' ? (  
+              <div
                   className={`p-2 rounded-lg border text-[10px] leading-relaxed ${
                     isDarkMode
                       ? 'bg-emerald-950/30 border-emerald-800/70 text-emerald-300'
