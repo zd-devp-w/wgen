@@ -17,8 +17,8 @@ public class CalculatorSubActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         loadCalcMode();
-    }
-    Window window = getWindow();
+
+        Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
 
         SharedPreferences prefs = getSharedPreferences("CapacitorStorage", MODE_PRIVATE);
@@ -29,6 +29,7 @@ public class CalculatorSubActivity extends BridgeActivity {
             // false = ikon PUTIH (saat dark mode), true = ikon HITAM (saat light mode)
             controller.setAppearanceLightStatusBars(!isDark);
         }
+    }
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
