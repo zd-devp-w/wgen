@@ -1,6 +1,6 @@
 import { createClient } from "@libsql/client/web";
 
-// --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: URL ?srv= > LOCALSTORAGE > TIMEZONE) ---
+// --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: TIMEZONE > LOCALSTORAGE > URL ?srv=) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
   const userLocale = (navigator.language || navigator.userLanguage || "").toLowerCase();
@@ -19,20 +19,33 @@ function getLiveRegion() {
     ).toUpperCase();
   }
 
-  // Prioritas: URL ?srv= dulu, baru localStorage hasil switch mode
-  const effectiveSrv = forcedSrv || savedSrv;
+  // Deteksi region asli dari perangkat (Timezone / Locale / UTC+9)
+  const isJapanByDevice =
+    userTimezone === "Asia/Tokyo" ||
+    userLocale.includes("jp") ||
+    userLocale.includes("ja") ||
+    isUTC9;
 
+  // Prioritas: hasil switch manual (localStorage) -> deteksi perangkat (timezone) -> URL ?srv= hanya sebagai fallback
   let isJapan;
-  if (effectiveSrv === "JP1" || effectiveSrv === "JP2") {
+  let effectiveSrv = "";
+
+  if (savedSrv === "JP1" || savedSrv === "JP2") {
     isJapan = true;
-  } else if (effectiveSrv === "SG1" || effectiveSrv === "SG2") {
+    effectiveSrv = savedSrv;
+  } else if (savedSrv === "SG1" || savedSrv === "SG2") {
     isJapan = false;
+    effectiveSrv = savedSrv;
+  } else if (isJapanByDevice) {
+    isJapan = true;
+  } else if (forcedSrv === "JP1" || forcedSrv === "JP2") {
+    isJapan = true;
+    effectiveSrv = forcedSrv;
+  } else if (forcedSrv === "SG1" || forcedSrv === "SG2") {
+    isJapan = false;
+    effectiveSrv = forcedSrv;
   } else {
-    isJapan =
-      userTimezone === "Asia/Tokyo" ||
-      userLocale.includes("jp") ||
-      userLocale.includes("ja") ||
-      isUTC9;
+    isJapan = false;
   }
 
   return { userTimezone, userLocale, isUTC9, isJapan, forcedSrv: effectiveSrv };

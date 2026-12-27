@@ -822,7 +822,7 @@ const activeSrvLabel =
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
-  // Validasi token QR saat halaman pertama kali dibuka
+  // Validasi token QR saat halaman pertama kali dibuka (+ otomatis fallback pakai lender_uid)
   useEffect(() => {
     if (!tokenParam) {
       setLoadingToken(false);
@@ -833,9 +833,19 @@ const activeSrvLabel =
     setLoadingToken(true);
     setTokenError('');
 
-    getQrLinkByToken(tokenParam)
-      .then((data) => {
+    const resolveToken = async () => {
+      try {
+        // 1. Coba cari token dari URL di server yang sedang aktif
+        let data = await getQrLinkByToken(tokenParam);
+
+        // 2. Kalau token URL nggak ketemu di server baru, fallback pakai lender_uid yang tersimpan
+        const savedLenderUid = localStorage.getItem('wgen_last_lender_uid') || '';
+        if (!data && savedLenderUid) {
+          data = await getQrLinkByLenderUid(savedLenderUid);
+        }
+
         if (!active) return;
+
         if (!data) {
           setTokenError(
             `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${activeSrvLabel}.`
@@ -845,9 +855,15 @@ const activeSrvLabel =
           setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
           setQrInfo(null);
         } else {
-          // SIMPAN lender_uid agar aman saat switch server
           const lUid = data.lender_uid || data.owner_uid || data.user_id || '';
           if (lUid) localStorage.setItem('wgen_last_lender_uid', lUid);
+
+          // Jika token yang ketemu beda dengan URL, otomatis update URL browser!
+          if (data.token && data.token !== tokenParam) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('token', data.token);
+            window.history.replaceState({}, '', url.toString());
+          }
 
           setQrInfo(data);
           setTokenError('');
@@ -856,20 +872,20 @@ const activeSrvLabel =
             setPaymentReport((prev) => ({ ...prev, transferMethod: lockedDest }));
           }
         }
-      })
-      .catch(() => {
+      } catch {
         if (!active) return;
         setTokenError('Gagal memuat informasi tautan pengajuan dari server.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoadingToken(false);
-      });
+      }
+    };
+
+    resolveToken();
 
     return () => {
       active = false;
     };
   }, [tokenParam, activeSrvLabel]);
-
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
   useEffect(() => {
     const handleServerChanged = async (e) => {
