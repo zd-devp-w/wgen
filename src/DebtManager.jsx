@@ -2046,8 +2046,9 @@ const lt = getLongTenorText(language);
   };
 
   const ensureTursoDebtsSchema = async () => {
-    // 1. Cek cukup 1x per sesi biar nggak antre 28 query tiap buka halaman
-    if (sessionStorage.getItem('wgen_debts_schema_checked') === 'true') return;
+    const activeServer = localStorage.getItem('wgen_turso_server') || 'default';
+    const schemaKey = `wgen_debts_schema_${activeServer}`;
+    if (sessionStorage.getItem(schemaKey) === 'true') return;
 
     const alterStatements = [
       `ALTER TABLE debts ADD COLUMN lender_name TEXT DEFAULT ''`,
@@ -2081,14 +2082,23 @@ const lt = getLongTenorText(language);
     ];
     await ensureManualDateColumn(turso);
     await Promise.allSettled(alterStatements.map((stmt) => turso.execute(stmt)));
-    sessionStorage.setItem('wgen_debts_schema_v2', 'true');
+    sessionStorage.setItem(schemaKey, 'true');
   };
 
   useEffect(() => {
     fetchDebtsFromTurso();
     fetchLiveExchangeRates().then(rates => setLiveRates(rates)).catch(() => {});
-  }, []);
 
+    const handleServerSwitch = () => {
+      fetchDebtsFromTurso();
+    };
+
+    window.addEventListener('turso-server-changed', handleServerSwitch);
+    return () => {
+      window.removeEventListener('turso-server-changed', handleServerSwitch);
+    };
+  }, []);
+  
   const fetchDebtsFromTurso = async () => {
     try {
       await ensureTursoDebtsSchema();

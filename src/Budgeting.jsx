@@ -161,48 +161,82 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   return convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates);
   };
 
-  // 🟢 FETCH DATA DENGAN FALLBACK OFFLINE (dbService.js)
+  // 🟢 FETCH DATA INSTAN (Lokal 0ms + Live Sync Turso Background)
   const fetchData = async () => {
     try {
       const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
-      // 1. Fetch Budgets dari Turso DB / IndexedDB Fallback
-      const budgetRows = await fetchWithOfflineFallback('budgets', {
-        sql: `SELECT * FROM budgets WHERE user_id = ? AND month = ?`,
-        args: [userId, formattedMonthKey]
-      }, userId);
+      // 1. BACA LOKAL INDEXEDDB SECARA PARALEL (0ms instan)
+      const [localBudgets, localTrx] = await Promise.all([
+        getLocalData('budgets', userId).catch(() => []),
+        getLocalData('transactions', userId).catch(() => [])
+      ]);
 
-      // Filter khusus bulan aktif untuk tampilan lokal jika fallback
-      const budgetData = budgetRows
-        .filter(row => row.month === formattedMonthKey)
-        .map(row => ({
+      setBudgets(
+        (localBudgets || [])
+          .filter(row => row.month === formattedMonthKey)
+          .map(row => ({
+            id: row.id,
+            user_id: row.user_id,
+            category: row.category,
+            amount: row.amount,
+            currency: row.currency || mainCurrency,
+            month: row.month,
+            expense_nature: row.expense_nature || null
+          }))
+      );
+
+      setTransactions(
+        (localTrx || []).map(row => ({
           id: row.id,
-          user_id: row.user_id,
+          type: row.type,
           category: row.category,
           amount: row.amount,
           currency: row.currency || mainCurrency,
-          month: row.month,
-          expense_nature: row.expense_nature || null
-        }));
+          date: row.date
+        }))
+      );
 
-      setBudgets(budgetData);
+      // 2. FETCH TURSO AKTIF DI BACKGROUND (tidak memblokir UI)
+      if (navigator.onLine) {
+        Promise.all([
+          fetchWithOfflineFallback('budgets', {
+            sql: `SELECT * FROM budgets WHERE user_id = ? AND month = ?`,
+            args: [userId, formattedMonthKey]
+          }, userId),
+          fetchWithOfflineFallback('transactions', {
+            sql: `SELECT id, type, category, amount, currency, date FROM transactions WHERE user_id = ?`,
+            args: [userId]
+          }, userId)
+        ]).then(([budgetRows, trxRows]) => {
+          setBudgets(
+            (budgetRows || [])
+              .filter(row => row.month === formattedMonthKey)
+              .map(row => ({
+                id: row.id,
+                user_id: row.user_id,
+                category: row.category,
+                amount: row.amount,
+                currency: row.currency || mainCurrency,
+                month: row.month,
+                expense_nature: row.expense_nature || null
+              }))
+          );
 
-      // 2. Fetch Transactions dari Turso DB / IndexedDB Fallback
-      const trxRows = await fetchWithOfflineFallback('transactions', {
-        sql: `SELECT id, type, category, amount, currency, date FROM transactions WHERE user_id = ?`,
-        args: [userId]
-      }, userId);
-
-      const trxData = trxRows.map(row => ({
-        id: row.id,
-        type: row.type,
-        category: row.category,
-        amount: row.amount,
-        currency: row.currency || mainCurrency,
-        date: row.date
-      }));
-      setTransactions(trxData);
-
+          setTransactions(
+            (trxRows || []).map(row => ({
+              id: row.id,
+              type: row.type,
+              category: row.category,
+              amount: row.amount,
+              currency: row.currency || mainCurrency,
+              date: row.date
+            }))
+          );
+        }).catch((err) => {
+          console.warn('Turso bg fetch budgeting warning:', err.message);
+        });
+      }
     } catch (err) {
       console.error('Gagal memuat budgeting:', err.message);
     }
@@ -211,15 +245,16 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   useEffect(() => {
     fetchData();
 
-    const handleTransactionAdded = () => fetchData();
-    const handleDataSynced = () => fetchData();
+    const handleRefresh = () => fetchData();
 
-    window.addEventListener('transaction-added', handleTransactionAdded);
-    window.addEventListener('wgen-data-synced', handleDataSynced);
+    window.addEventListener('transaction-added', handleRefresh);
+    window.addEventListener('wgen-data-synced', handleRefresh);
+    window.addEventListener('turso-server-changed', handleRefresh);
 
     return () => {
-      window.removeEventListener('transaction-added', handleTransactionAdded);
-      window.removeEventListener('wgen-data-synced', handleDataSynced);
+      window.removeEventListener('transaction-added', handleRefresh);
+      window.removeEventListener('wgen-data-synced', handleRefresh);
+      window.removeEventListener('turso-server-changed', handleRefresh);
     };
   }, [formattedMonthKey]);
 
@@ -233,7 +268,7 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
   };
 
   // 🟢 SIMPAN/UPDATE BUDGET DENGAN SYNC QUEUE OFFLINE
-  const handleSaveBudget = async (e) => {
+ const handleSaveBudget = async (e) => {
     e.preventDefault();
     if (!limitAmount) {
       alert(t.alertNoLimit);
@@ -248,29 +283,8 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
       const nowIso = new Date().toISOString();
       const stdCategory = getStandardCategoryValue(selectedCategoryKey, 'expense');
       const targetId = editingBudget ? editingBudget.id : crypto.randomUUID();
-      let isSyncedToTurso = false;
+      const isEdit = Boolean(editingBudget);
 
-      // 1. Eksekusi Cloud jika Online
-      if (isOnline) {
-        try {
-          if (editingBudget) {
-            await turso.execute({
-              sql: `UPDATE budgets SET category = ?, amount = ?, currency = ?, expense_nature = ?, updated_at = ? WHERE id = ?`,
-              args: [stdCategory, parseFloat(limitAmount), mainCurrency, expenseNature, nowIso, targetId]
-            });
-          } else {
-            await turso.execute({
-              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, expense_nature, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [targetId, userId, stdCategory, parseFloat(limitAmount), mainCurrency, formattedMonthKey, expenseNature, nowIso, nowIso]
-            });
-          }
-          isSyncedToTurso = true;
-        } catch (err) {
-          console.warn('📱 Turso Cloud Gagal/Offline. Menyiapkan simpan lokal...', err.message);
-        }
-      }
-      
-      // 2. Simpan ke Store IndexedDB & Antrean Sync
       const budgetObj = {
         id: targetId,
         user_id: userId,
@@ -283,17 +297,33 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
         updated_at: nowIso
       };
 
-      await saveLocalItem('budgets', budgetObj, editingBudget ? 'UPDATE' : 'INSERT', isSyncedToTurso);
-
+      // 1. Simpan lokal & update UI duluan (0ms instan)
+      await saveLocalItem('budgets', budgetObj, isEdit ? 'UPDATE' : 'INSERT', false);
       resetForm();
       fetchData();
+
+      // 2. Kirim ke Turso di background
+      if (isOnline) {
+        const query = isEdit
+          ? {
+              sql: `UPDATE budgets SET category = ?, amount = ?, currency = ?, expense_nature = ?, updated_at = ? WHERE id = ?`,
+              args: [stdCategory, budgetObj.amount, mainCurrency, expenseNature, nowIso, targetId]
+            }
+          : {
+              sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month, expense_nature, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              args: [targetId, userId, stdCategory, budgetObj.amount, mainCurrency, formattedMonthKey, expenseNature, nowIso, nowIso]
+            };
+
+        turso.execute(query).catch((err) => {
+          console.warn('📱 Turso Cloud bg save budget gagal:', err.message);
+        });
+      }
     } catch (error) {
       alert(`${t.alertFail} ` + error.message);
     } finally {
       setLoading(false);
     }
   };
-
   const handleEditClick = (b) => {
     setEditingBudget(b);
     const stdCat = getStandardCategoryValue(b.category, 'expense');
@@ -357,11 +387,8 @@ export default function Budgeting({ mainCurrency, language, twoToneTheme }) {
         }
       }
 
-      // Hapus dari IndexedDB lokal
-      for (const b of budgets) {
-        await deleteLocalItem('budgets', b.id, isOnline);
-      }
-
+      // Hapus dari IndexedDB lokal secara paralel
+      await Promise.all(budgets.map((b) => deleteLocalItem('budgets', b.id, isOnline)));
       alert(t.alertSuccessDeleteAll);
       resetForm();
       fetchData();

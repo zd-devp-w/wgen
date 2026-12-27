@@ -6,6 +6,7 @@ import {
   resubmitLoanCounterOffer,
   submitInstallmentPaymentReport
 } from './services/qrLoanService';
+import ServerSwitchBanner from './components/ServerSwitchBanner';
 import {
   fetchLiveExchangeRates,
   getCurrencySymbolDynamic
@@ -25,7 +26,6 @@ import {
   getTermDueDate,
   calculateLateStatus,
   getDueReminderStatus,
-  formatTierThreshold,
   getDynamicTierTexts
 } from './utils/loanCalculations';
 
@@ -471,8 +471,16 @@ function extractApprovedTenor(ticketData) {
 
 export default function LoanApplyPage() {
   const params = new URLSearchParams(window.location.search);
-  const tokenParam = params.get('token') || '';
-  const ticketParam = params.get('ticket') || '';
+const tokenParam = params.get('token') || '';
+const ticketParam = params.get('ticket') || '';
+const srvParam = (params.get('srv') || '').toUpperCase(); // 'SG1' atau 'JP1'
+const activeSrv = srvParam === 'JP1' ? 'JP1' : srvParam === 'SG1' ? 'SG1' : 'AUTO';
+const activeSrvLabel =
+  activeSrv === 'JP1'
+    ? 'Server Japan (JP1)'
+    : activeSrv === 'SG1'
+    ? 'Server Singapore (SG1)'
+    : 'Server Otomatis';
 
   // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -1819,7 +1827,7 @@ export default function LoanApplyPage() {
               {loadingTicket ? 'Cek...' : 'Cek Status'}
             </button>
           </form>
-
+            <ServerSwitchBanner isDarkMode={isDarkMode} />
         
           {ticketError && (
             <div className={`p-3 rounded-lg border text-xs ${ui.alertError}`}>
@@ -2982,7 +2990,9 @@ export default function LoanApplyPage() {
   // TAMPILAN 3: BUKTI PENGIRIMAN & LINK TRACKING STATUS OTOMATIS
   // =========================================================================
   if (submittedResult) {
-    const statusUrl = `${window.location.origin}/apply?ticket=${submittedResult.id}`;
+    const statusUrl = `${window.location.origin}/apply?ticket=${submittedResult.id}${
+      activeSrv !== 'AUTO' ? `&srv=${activeSrv}` : ''
+    }`;
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
         {renderHotlineModal()}
@@ -2996,19 +3006,6 @@ export default function LoanApplyPage() {
             Data pengajuan pinjaman Anda telah masuk ke sistem{' '}
             <span className={`font-semibold ${ui.labelText}`}>Pemberi Pinjaman Terverifikasi</span>.
           </p>
-
-          <div className={`border rounded-xl p-3.5 text-xs space-y-2 text-left ${ui.innerBg}`}>
-            <div>
-              <span className={`block text-[11px] ${ui.sectionTitle}`}>Nomor Tiket Pengajuan:</span>
-              <span className={`font-mono font-bold text-sm ${ui.headingText}`}>{submittedResult.id}</span>
-            </div>
-            <div>
-              <span className={`block text-[11px] ${ui.sectionTitle}`}>Link Pantau Status / Angsuran / Lelang Jasa:</span>
-              <div className={`mt-1 p-2 rounded border font-mono text-[11px] break-all ${ui.subCardBg} ${ui.softText}`}>
-                {statusUrl}
-              </div>
-            </div>
-          </div>
 
           <div className={`border rounded-xl p-3.5 text-xs space-y-2.5 text-left ${ui.innerBg}`}>
             <div>
@@ -3030,9 +3027,17 @@ export default function LoanApplyPage() {
                 </button>
               </div>
             </div>
+
+            <div>
+              <span className={`block text-[11px] ${ui.sectionTitle}`}>Link Pantau Status / Angsuran / Lelang Jasa:</span>
+              <div className={`mt-1 p-2 rounded border font-mono text-[11px] break-all ${ui.subCardBg} ${ui.softText}`}>
+                {statusUrl}
+              </div>
+            </div>
+
             <a
               href={statusUrl}
-              className={`flex-1 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center ${ui.secondaryBtn}`}
+              className={`w-full py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center ${ui.secondaryBtn}`}
             >
               Buka Status Sekarang
             </a>
@@ -3074,9 +3079,15 @@ export default function LoanApplyPage() {
             <span className={`text-[11px] font-mono px-2.5 py-1 rounded border ${ui.badgeMono}`}>
               {qrInfo?.token}
             </span>
+            <span
+              className={`text-[10px] font-mono px-2 py-1 rounded border ${ui.badgeMono}`}
+              title={`Terhubung ke ${activeSrvLabel}`}
+            >
+              🌐 {activeSrv === 'AUTO' ? 'SG1/JP1' : activeSrv}
+            </span>
           </div>
         </div>
-
+        <ServerSwitchBanner isDarkMode={isDarkMode} />
         {formError && (
           <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}

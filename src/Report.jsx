@@ -9,6 +9,7 @@ import {
 import { auth } from './lib/firebase';
 
 // Helper Fetch Offline Fallback
+import { getLocalData } from './lib/db';
 import { fetchWithOfflineFallback } from './lib/dbService';
 
 import { getThemeStyles } from './Settings';
@@ -336,33 +337,53 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     return convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates);
   };
 
+  const mapTransactionRows = (rows) => {
+    const sortedRows = [...(rows || [])].sort(
+      (a, b) => new Date(b.date || 0) - new Date(a.date || 0)
+    );
+    return sortedRows.map((row) => ({
+      id: row.id,
+      user_id: row.user_id,
+      type: row.type,
+      category: row.category,
+      amount: row.amount,
+      currency: row.currency || mainCurrency,
+      payment_method: row.payment_method,
+      note: row.note,
+      date: row.date,
+      is_asset: row.is_asset,
+      expense_nature: row.expense_nature,
+      income_nature: row.income_nature,
+    }));
+  };
+
   const fetchTransactions = async () => {
     try {
       const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
 
-      const rows = await fetchWithOfflineFallback('transactions', {
-        sql: `SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC, created_at DESC`,
-        args: [userId]
-      }, userId);
+      // 1. Baca lokal IndexedDB langsung (0ms instan)
+      const localRows = await getLocalData('transactions', userId).catch(() => []);
+      if (localRows && localRows.length > 0) {
+        setTransactions(mapTransactionRows(localRows));
+      }
 
-      const sortedRows = [...rows].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-
-      const resultData = sortedRows.map(row => ({
-        id: row.id,
-        user_id: row.user_id,
-        type: row.type,
-        category: row.category,
-        amount: row.amount,
-        currency: row.currency || mainCurrency,
-        payment_method: row.payment_method,
-        note: row.note,
-        date: row.date,
-        is_asset: row.is_asset,
-        expense_nature: row.expense_nature,
-        income_nature: row.income_nature
-      }));
-
-      setTransactions(resultData);
+      // 2. Tarik data fresh dari Turso aktif di background
+      if (navigator.onLine) {
+        fetchWithOfflineFallback(
+          'transactions',
+          {
+            sql: `SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC, created_at DESC`,
+            args: [userId],
+          },
+          userId
+        )
+          .then((rows) => {
+            setTransactions(mapTransactionRows(rows));
+          })
+          .catch((err) => {
+            console.warn('Turso bg fetch report warning:', err.message);
+          });
+      }
     } catch (error) {
       console.error('Gagal memuat report:', error.message);
     }
@@ -370,15 +391,17 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
   useEffect(() => {
     fetchTransactions();
-    
+
     window.addEventListener('transaction-added', fetchTransactions);
     window.addEventListener('wgen-data-synced', fetchTransactions);
+    window.addEventListener('turso-server-changed', fetchTransactions);
 
     return () => {
       window.removeEventListener('transaction-added', fetchTransactions);
       window.removeEventListener('wgen-data-synced', fetchTransactions);
+      window.removeEventListener('turso-server-changed', fetchTransactions);
     };
-  }, []);
+  }, [mainCurrency]);
 
   const startHideTimer = () => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);

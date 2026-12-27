@@ -20,6 +20,7 @@ import {
 import { QRCodeCanvas } from 'qrcode.react';
 import { auth } from './lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { getActiveServerInfo } from './lib/turso';
 import { convertCurrencyDynamic } from './lib/currencyService';
 import {
   getOrCreateLenderQrLink,
@@ -640,6 +641,23 @@ const QR_HUB_I18N = {
     rejectMutationError: 'فشل في رفض بلاغ التحويل.',
     fallbackMutationRejectedLabel: 'لم يصل التحويل (القسط #{term})'
   }
+};
+
+const getActiveSrvParam = () => {
+  const uid = auth?.currentUser?.uid || localStorage.getItem('wgen_last_uid') || '';
+  const info = getActiveServerInfo(uid);
+  // Karena QR_LOAN_TABLES selalu pakai primaryClient, kirim SG1 atau JP1
+  return info.region.includes('Japan') ? 'JP1' : 'SG1';
+};
+
+const buildQrApplyUrl = (token) => {
+  const srv = getActiveSrvParam();
+  return `${PUBLIC_WEB_ORIGIN}/apply?token=${encodeURIComponent(token || '')}&srv=${srv}`;
+};
+
+const buildQrTicketUrl = (ticketId) => {
+  const srv = getActiveSrvParam();
+  return `${PUBLIC_WEB_ORIGIN}/apply?ticket=${encodeURIComponent(ticketId || '')}&srv=${srv}`;
 };
 
 export default function QrLoanHub({
@@ -1834,7 +1852,7 @@ export default function QrLoanHub({
     const qrCanvas = document.getElementById('wgen-loan-qr-canvas');
     if (!qrCanvas) return;
 
-    const fullApplyUrl = `${PUBLIC_WEB_ORIGIN}/apply?token=${qrLinkData?.token || ''}`;
+    const fullApplyUrl = buildQrApplyUrl(qrLinkData?.token);
     const posterWidth = 720;
     const posterHeight = 1040;
     const exportCanvas = document.createElement('canvas');
@@ -2027,7 +2045,7 @@ export default function QrLoanHub({
         : app.collateral_feedback || '';
     const alamatDropText =
       overrides.dropAddress !== undefined ? overrides.dropAddress : dropAddressDefault;
-    const statusUrl = `${PUBLIC_WEB_ORIGIN}/apply?ticket=${app.id}`;
+    const statusUrl = buildQrTicketUrl(app.id);
 
     const template =
       waTemplates[type] || DEFAULT_WA_TEMPLATES[type] || DEFAULT_WA_TEMPLATES.counter_offer;
@@ -3306,7 +3324,7 @@ export default function QrLoanHub({
                   >
                     <QRCodeCanvas
                       id="wgen-loan-qr-canvas"
-                      value={`${PUBLIC_WEB_ORIGIN}/apply?token=${qrLinkData.token}`}
+                      value={buildQrApplyUrl(qrLinkData.token)}
                       size={180}
                       fgColor="#064e3b"
                       bgColor="#ffffff"
@@ -3329,7 +3347,7 @@ export default function QrLoanHub({
                   <input
                     type="text"
                     readOnly
-                    value={`${PUBLIC_WEB_ORIGIN}/apply?token=${qrLinkData.token}`}
+                    value={buildQrApplyUrl(qrLinkData.token)}
                     onClick={(e) => e.target.select()}
                     className={`w-full px-3 py-1.5 rounded-lg text-[11px] text-center border ${effectiveInputBg}`}
                   />
@@ -3392,7 +3410,7 @@ export default function QrLoanHub({
                       className={`w-full px-3 py-1.5 rounded-lg text-xs border ${effectiveInputBg}`}
                     />
                     <span className={`text-[10px] block mt-1 font-mono ${isDarkMode ? 'text-emerald-400/80' : 'text-emerald-700'}`}>
-                      Otomatis diikuti link: {PUBLIC_WEB_ORIGIN}/apply?token={qrLinkData.token}
+                      Otomatis diikuti link: {buildQrApplyUrl(qrLinkData.token)}
                     </span>
                   </div>
                 </div>
@@ -3431,7 +3449,7 @@ export default function QrLoanHub({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(`${PUBLIC_WEB_ORIGIN}/apply?token=${qrLinkData.token}`);
+                      navigator.clipboard.writeText(buildQrApplyUrl(qrLinkData.token));
                       setCopiedQrLink(true);
                       setTimeout(() => setCopiedQrLink(false), 2000);
                     }}
