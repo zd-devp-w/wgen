@@ -1370,7 +1370,8 @@ export default function QrLoanHub({
       setIncomingApps([]);
       setAgreedAppsNotif([]);
       setPendingInstallmentReports([]);
-
+      setDropProofList([]);
+      
       if (qrFeatureEnabled) {
         loadQrApplicationsAndReports('', true);
       }
@@ -1729,8 +1730,6 @@ export default function QrLoanHub({
         label: t.fallbackMutationRejectedLabel.replace('{term}', report.installmentNumber),
         detail: warningText
       });
-
-      setPendingInstallmentReports((prev) => prev.filter((item) => item.id !== report.id));
 
       if (showToast) {
         showToast(t.rejectedMutationToast, 'warning');

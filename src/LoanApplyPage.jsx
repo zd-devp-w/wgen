@@ -821,9 +821,24 @@ const activeSrvLabel =
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
-  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
+ // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
   useEffect(() => {
-    const handleServerChanged = () => {
+    const handleServerChanged = (e) => {
+      const nextSrv = (
+        e?.detail?.server ||
+        localStorage.getItem('turso_active_server') ||
+        ''
+      ).toUpperCase();
+
+      // Sinkronkan URL ?srv= agar getLiveRegion() di turso.js tidak kembali ke server lama
+      if (nextSrv === 'SG1' || nextSrv === 'JP1') {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('srv') !== nextSrv) {
+          url.searchParams.set('srv', nextSrv);
+          window.history.replaceState({}, '', url.toString());
+        }
+      }
+
       // 1. Jika sedang di mode Cek Status Tiket, tarik ulang status dari server baru
       const activeTicket = (ticketInput || ticketParam || '').trim();
       if (activeTicket) {
@@ -838,19 +853,19 @@ const activeSrvLabel =
         getQrLinkByToken(tokenParam)
           .then((data) => {
             if (!data) {
-              setTokenError('Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di server ini.');
+              setTokenError(
+                `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${nextSrv || activeSrvLabel}.`
+              );
               setQrInfo(null);
             } else if (Number(data.is_active) !== 1) {
               setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
               setQrInfo(null);
             } else {
               setQrInfo(data);
+              setTokenError('');
               const lockedDest = extractDestinationAccount(null, data);
               if (lockedDest) {
-                setPaymentReport((prev) => ({
-                  ...prev,
-                  transferMethod: lockedDest
-                }));
+                setPaymentReport((prev) => ({ ...prev, transferMethod: lockedDest }));
               }
             }
           })
@@ -869,90 +884,7 @@ const activeSrvLabel =
       window.removeEventListener('turso-server-changed', handleServerChanged);
       window.removeEventListener('storage', handleServerChanged);
     };
-  }, [tokenParam, ticketParam, ticketInput]);
- // === AUTO-SYNC & AUTO-SWITCH SERVER DARI URL (?srv=SG1 / ?srv=JP1) ===
-  useEffect(() => {
-    if (!tokenParam) {
-      setLoadingToken(false);
-      return;
-    }
-
-    let mounted = true;
-
-    async function validateToken() {
-      setLoadingToken(true);
-      setTokenError('');
-
-      try {
-        // 1. Jika URL membawa ?srv=SG1 atau ?srv=JP1, pastikan router Turso tahu server tujuannya
-        if (activeSrv === 'SG1' || activeSrv === 'JP1') {
-          try {
-            const currentSrv = (localStorage.getItem('turso_active_server') || '').toUpperCase();
-            if (currentSrv !== activeSrv) {
-              localStorage.setItem('turso_active_server', activeSrv);
-              localStorage.setItem('turso_preferred_server', activeSrv);
-              localStorage.setItem('wgen_turso_server', activeSrv);
-              window.dispatchEvent(
-                new CustomEvent('turso-server-changed', { detail: { server: activeSrv } })
-              );
-            }
-          } catch {
-            // abaikan jika storage diblokir
-          }
-        }
-
-        const data = await getQrLinkByToken(tokenParam);
-        if (!mounted) return;
-
-        if (!data) {
-          setTokenError(
-            `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${activeSrvLabel}.`
-          );
-          setQrInfo(null);
-        } else if (Number(data.is_active) !== 1) {
-          setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
-          setQrInfo(null);
-        } else {
-          setQrInfo(data);
-          setTokenError('');
-          const lockedDest = extractDestinationAccount(null, data);
-          if (lockedDest) {
-            setPaymentReport((prev) => ({
-              ...prev,
-              transferMethod: lockedDest
-            }));
-          }
-          const initialContract =
-            Number(data.is_micro) === 1 ? 'micro_unsecured' : 'secured_collateral';
-          setForm((prev) => ({
-            ...prev,
-            currency: 'IDR',
-            contractType: initialContract,
-            rewardPercent: String(getContractMaxReward(initialContract))
-          }));
-        }
-      } catch (err) {
-        if (mounted) setTokenError('Gagal memuat informasi tautan pengajuan.');
-      } finally {
-        if (mounted) setLoadingToken(false);
-      }
-    }
-
-    validateToken();
-
-    // Auto-refresh token di tab yang sama setiap kali server berubah
-    const onServerSwitch = () => {
-      if (mounted) validateToken();
-    };
-    window.addEventListener('turso-server-changed', onServerSwitch);
-    window.addEventListener('storage', onServerSwitch);
-
-    return () => {
-      mounted = false;
-      window.removeEventListener('turso-server-changed', onServerSwitch);
-      window.removeEventListener('storage', onServerSwitch);
-    };
-  }, [tokenParam, activeSrv, activeSrvLabel]);
+  }, [tokenParam, ticketParam, ticketInput, activeSrvLabel]);
 
   const handleManualReload = () => {
     const activeTicket = (ticketInput || ticketParam || '').trim();
@@ -3071,17 +3003,6 @@ const activeSrvLabel =
     return (
       <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
         <div className={`text-sm ${ui.labelText}`}>Memverifikasi tautan pengajuan pinjaman...</div>
-      </div>
-    );
-  }
-
-  if (tokenError) {
-    return (
-      <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
-        <div className={`max-w-md w-full border rounded-xl p-6 text-center space-y-3 ${ui.cardBg}`}>
-          <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
-          <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
-        </div>
       </div>
     );
   }

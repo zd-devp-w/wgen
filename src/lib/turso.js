@@ -1,6 +1,5 @@
 import { createClient } from "@libsql/client/web";
 
-// --- 1. FUNGSI CEK REGION SECARA REAL-TIME ---
 // --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: URL ?srv= > LOCALSTORAGE > TIMEZONE) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
@@ -8,15 +7,25 @@ function getLiveRegion() {
   const isUTC9 = new Date().getTimezoneOffset() === -540;
 
   let forcedSrv = "";
+  let savedSrv = "";
+
   if (typeof window !== "undefined") {
     const params = new URLSearchParams(window.location.search);
     forcedSrv = (params.get("srv") || "").toUpperCase();
+    savedSrv = (
+      localStorage.getItem("turso_active_server") ||
+      localStorage.getItem("wgen_turso_server") ||
+      ""
+    ).toUpperCase();
   }
 
+  // Prioritas: URL ?srv= dulu, baru localStorage hasil switch mode
+  const effectiveSrv = forcedSrv || savedSrv;
+
   let isJapan;
-  if (forcedSrv === "JP1" || forcedSrv === "JP2") {
+  if (effectiveSrv === "JP1" || effectiveSrv === "JP2") {
     isJapan = true;
-  } else if (forcedSrv === "SG1" || forcedSrv === "SG2") {
+  } else if (effectiveSrv === "SG1" || effectiveSrv === "SG2") {
     isJapan = false;
   } else {
     isJapan =
@@ -26,9 +35,28 @@ function getLiveRegion() {
       isUTC9;
   }
 
-  return { userTimezone, userLocale, isUTC9, isJapan, forcedSrv };
+  return { userTimezone, userLocale, isUTC9, isJapan, forcedSrv: effectiveSrv };
 }
-// Ambil bahasa aktif aplikasi untuk kata "Server"
+
+// Helper baru: panggil ini saat user/banner ganti server
+export function setTursoServerOverride(srvCode) {
+  const clean = String(srvCode || "").toUpperCase();
+  if (clean !== "SG1" && clean !== "JP1") return;
+
+  localStorage.setItem("turso_active_server", clean);
+  localStorage.setItem("turso_preferred_server", clean);
+  localStorage.setItem("wgen_turso_server", clean);
+
+  // Perbarui ?srv= di URL tanpa reload halaman penuh
+  if (typeof window !== "undefined") {
+    const url = new URL(window.location.href);
+    url.searchParams.set("srv", clean);
+    window.history.replaceState({}, "", url.toString());
+    window.dispatchEvent(
+      new CustomEvent("turso-server-changed", { detail: { server: clean } })
+    );
+  }
+}// Ambil bahasa aktif aplikasi untuk kata "Server"
 const getServerWord = () => {
   const lang = localStorage.getItem("wgen_lang") || "id";
   const words = {
