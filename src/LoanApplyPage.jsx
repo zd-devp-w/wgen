@@ -488,6 +488,15 @@ const params = new URLSearchParams(window.location.search);
       : activeSrv === 'SG1'
       ? 'Server Singapore (SG1)'
       : 'Server Otomatis';
+  const handleQuickSwitchServer = (targetSrv) => {
+    const nextSrv = targetSrv === 'JP1' ? 'JP1' : 'SG1';
+    localStorage.setItem('turso_active_server', nextSrv);
+    localStorage.setItem('wgen_turso_server', nextSrv);
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('srv', nextSrv);
+    window.location.href = url.toString(); // Langsung pindah server + reload total
+  };
   // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
@@ -985,7 +994,7 @@ const params = new URLSearchParams(window.location.search);
       window.removeEventListener('storage', handleServerChanged);
     };
   }, [tokenParam, ticketParam, ticketInput, activeSrvLabel, qrInfo]);
-   
+
   const handleManualReload = () => {
     const activeTicket = (ticketInput || ticketParam || '').trim();
     if (activeTicket) {
@@ -3122,6 +3131,15 @@ const params = new URLSearchParams(window.location.search);
           <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
           <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
           <ServerSwitchBanner isDarkMode={isDarkMode} />
+          <button
+            type="button"
+            onClick={() =>
+              handleQuickSwitchServer(activeSrv === 'JP1' ? 'SG1' : 'JP1')
+            }
+            className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+          >
+            🔄 Pindah ke Server {activeSrv === 'JP1' ? 'SG1' : 'JP1'} &amp; Reload
+          </button>
         </div>
       </div>
     );
@@ -3219,15 +3237,19 @@ const params = new URLSearchParams(window.location.search);
             <span className={`text-[11px] font-mono px-2.5 py-1 rounded border ${ui.badgeMono}`}>
               {qrInfo?.token}
             </span>
-            <span
-              className={`text-[10px] font-mono px-2 py-1 rounded border ${ui.badgeMono}`}
-              title={`Terhubung ke ${activeSrvLabel}`}
+           <button
+              type="button"
+              onClick={() =>
+                handleQuickSwitchServer(activeSrv === 'JP1' ? 'SG1' : 'JP1')
+              }
+              title="Klik untuk pindah server & reload"
+              className={`text-[10px] font-mono px-2.5 py-1 rounded border font-bold cursor-pointer hover:opacity-80 active:scale-95 transition-all ${ui.badgeMono}`}
             >
-              🌐 {activeSrv === 'AUTO' ? 'SG1/JP1' : activeSrv}
-            </span>
+              🌐 {activeSrv === 'JP1' ? 'JP1 → SG1' : 'SG1 → JP1'}
+            </button>
           </div>
         </div>
-        <ServerSwitchBanner isDarkMode={isDarkMode} />
+        
         {formError && (
           <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}
