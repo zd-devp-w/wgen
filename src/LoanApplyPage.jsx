@@ -829,6 +829,13 @@ const activeSrvLabel =
       return;
     }
 
+    // KUNCI: Jika URL membawa ?srv=JP1 atau ?srv=SG1, sinkronkan localStorage DULU
+    // supaya turso.js tidak membaca server lama dari localStorage!
+    if (srvParam === 'JP1' || srvParam === 'SG1') {
+      localStorage.setItem('turso_active_server', srvParam);
+      localStorage.setItem('wgen_turso_server', srvParam);
+    }
+
     let active = true;
     setLoadingToken(true);
     setTokenError('');
@@ -885,7 +892,7 @@ const activeSrvLabel =
     return () => {
       active = false;
     };
-  }, [tokenParam, activeSrvLabel]);
+  }, [tokenParam, srvParam, activeSrvLabel]);
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
   useEffect(() => {
     const handleServerChanged = async (e) => {
