@@ -966,6 +966,18 @@ const params = new URLSearchParams(window.location.search);
       active = false;
     };
   }, [tokenParam, srvParam, activeSrvLabel]);
+  useEffect(() => {
+    if (!serverMismatchInfo?.suggestedUrl) return;
+
+    const timer = setTimeout(() => {
+      handleQuickSwitchServer(
+        serverMismatchInfo.newSrv,
+        serverMismatchInfo.suggestedToken
+      );
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [serverMismatchInfo]);
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
  useEffect(() => {
     const handleServerChanged = async (e) => {
@@ -975,15 +987,17 @@ const params = new URLSearchParams(window.location.search);
         ''
       ).toUpperCase();
 
-      if (nextSrv === 'SG1' || nextSrv === 'JP1') {
+     if (nextSrv === 'SG1' || nextSrv === 'JP1') {
         setActiveSrv(nextSrv);
         localStorage.setItem('turso_active_server', nextSrv);
         localStorage.setItem('wgen_turso_server', nextSrv);
 
-        // WAJIB update URL agar turso.js tidak membaca "Forced by URL ?srv=..." yang lama
         const url = new URL(window.location.href);
-        url.searchParams.set('srv', nextSrv);
-        window.history.replaceState({}, '', url.toString());
+        if (url.searchParams.get('srv')?.toUpperCase() !== nextSrv) {
+          url.searchParams.set('srv', nextSrv);
+          window.location.href = url.toString(); // Langsung reload total ke server baru
+          return;
+        }
       }
 
       // 1. Jika sedang di mode Cek Status Tiket, tarik ulang status dari server baru
@@ -3191,6 +3205,9 @@ const params = new URLSearchParams(window.location.search);
               <div className={`p-2 rounded border font-mono text-[10px] break-all ${ui.subCardBg} ${ui.softText}`}>
                 {serverMismatchInfo.suggestedUrl}
               </div>
+              <div className="text-[11px] font-semibold text-amber-400 animate-pulse">
+             ⏳ Mengalihkan &amp; memuat ulang otomatis ke {serverMismatchInfo.newSrv} dalam 2 detik...
+            </div>
               <button
                 type="button"
                 onClick={() =>
