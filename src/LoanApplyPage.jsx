@@ -978,6 +978,51 @@ const params = new URLSearchParams(window.location.search);
 
     return () => clearTimeout(timer);
   }, [serverMismatchInfo]);
+  // === AUTO-DETECT PERUBAHAN GMT / SERVER REAL-TIME + AUTO REFRESH SAAT ONLINE ===
+  useEffect(() => {
+    const checkAndAutoReload = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      const latestExpectedSrv = getExpectedSrvByTimezone();
+      const savedSrv = (localStorage.getItem('turso_active_server') || '').toUpperCase();
+      const url = new URL(window.location.href);
+      const urlSrv = (url.searchParams.get('srv') || '').toUpperCase();
+
+      if (latestExpectedSrv !== urlSrv || latestExpectedSrv !== savedSrv) {
+        localStorage.setItem('turso_active_server', latestExpectedSrv);
+        localStorage.setItem('wgen_turso_server', latestExpectedSrv);
+        setActiveSrv(latestExpectedSrv);
+
+        url.searchParams.set('srv', latestExpectedSrv);
+
+        setServerMismatchInfo({
+          oldSrv: urlSrv || savedSrv || activeSrv,
+          newSrv: latestExpectedSrv,
+          newSrvLabel:
+            latestExpectedSrv === 'JP1' ? 'Server Japan (JP1)' : 'Server Singapore (SG1)',
+          suggestedToken: tokenParam,
+          suggestedUrl: url.toString()
+        });
+
+        setTimeout(() => {
+          if (navigator.onLine) {
+            window.location.replace(url.toString());
+          }
+        }, 2000);
+      }
+    };
+
+    const interval = setInterval(checkAndAutoReload, 3000);
+    window.addEventListener('focus', checkAndAutoReload);
+    window.addEventListener('online', checkAndAutoReload);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkAndAutoReload);
+      window.removeEventListener('online', checkAndAutoReload);
+    };
+  }, [activeSrv, tokenParam]);
+  
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
  useEffect(() => {
     const handleServerChanged = async (e) => {
