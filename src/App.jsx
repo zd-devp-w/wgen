@@ -20,6 +20,7 @@ import {
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   initAndroidNotifications,
   checkForcedAppUpdate,
@@ -580,6 +581,11 @@ export default function App() {
     if (isDarkMode) root.classList.add('dark');
     root.classList.add(`theme-${twoToneTheme}`);
 
+    // Sinkronkan warna ikon jam/sinyal/baterai di Status Bar Android
+    if (Capacitor.isNativePlatform()) {
+      StatusBar.setStyle({ style: isDarkMode ? Style.Dark : Style.Light }).catch(() => {});
+    }
+
     // Jika sedang buka Sub-App Widget, jangan timpa storage!
     if (isWidgetCalcMode) return;
 
@@ -591,7 +597,7 @@ export default function App() {
       language
     });
   }, [isDarkMode, twoToneTheme, mainCurrency, language, isWidgetCalcMode]);
-
+  
   // 2. Baca Tema & Dark Mode dari Main App saat Sub-App Widget dibuka
   useEffect(() => {
     if (!isWidgetCalcMode) return;
