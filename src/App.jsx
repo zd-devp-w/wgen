@@ -560,9 +560,22 @@ export default function App() {
     }
   }, [isIsolatedMode, isInitializing, isLocked, activeTab]);
 
+  // 0. Sinkronisasi otomatis ikut tema HP/sistem saat mode 'auto'
+  useEffect(() => {
+    if (isWidgetCalcMode) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncTheme = () => {
+      const mode = localStorage.getItem('wgen_theme_mode') || 'auto';
+      if (mode === 'auto') setIsDarkMode(mq.matches);
+    };
+    syncTheme();
+    mq.addEventListener('change', syncTheme);
+    return () => mq.removeEventListener('change', syncTheme);
+  }, [isWidgetCalcMode]);
+
   // 1. Sinkronisasi Dark Mode & Tema ke <html> (UNTUK MAIN APP)
   useEffect(() => {
-    const root = document.documentElement;
+    const root = document.documentElement;    
     root.className = '';
     if (isDarkMode) root.classList.add('dark');
     root.classList.add(`theme-${twoToneTheme}`);

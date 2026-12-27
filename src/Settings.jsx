@@ -100,6 +100,39 @@ export default function Settings({
   const [useBiometric, setUseBiometric] = useState(() => {
     return localStorage.getItem('wgen_use_biometric') === 'true';
   });  
+  // --- STATE MODE TAMPILAN (AUTO / LIGHT / DARK) ---
+  const [themeMode, setThemeMode] = useState(() => {
+    return localStorage.getItem('wgen_theme_mode') || 'auto';
+  });
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyMode = (mode) => {
+      if (mode === 'auto') {
+        setIsDarkMode(mq.matches);
+      } else {
+        setIsDarkMode(mode === 'dark');
+      }
+    };
+
+    applyMode(themeMode);
+
+    const handleSystemChange = (e) => {
+      if (themeMode === 'auto') {
+        setIsDarkMode(e.matches);
+      }
+    };
+
+    mq.addEventListener('change', handleSystemChange);
+    return () => mq.removeEventListener('change', handleSystemChange);
+  }, [themeMode, setIsDarkMode]);
+
+  const handleCycleThemeMode = () => {
+    const next = themeMode === 'auto' ? 'light' : themeMode === 'light' ? 'dark' : 'auto';
+    setThemeMode(next);
+    localStorage.setItem('wgen_theme_mode', next);
+  };
 
   const handleToggleSplitBill = (e) => {
     const isChecked = e.target.checked;
@@ -165,6 +198,7 @@ export default function Settings({
       newPassMode: 'Buat Password Baru', recoveryActive: 'Mode Pemulihan Aktif', 
       recoveryDesc: 'Masukkan password baru untuk akun Anda.', saveNewPass: 'Simpan Password Baru',
       themeActive: 'Aktif', calcPlaceholder: 'Nominal...', 
+      autoMode: 'Otomatis',
       manualLinkBtnBtnText: 'Petunjuk jika verifikasi link email gagal diklik',
       manualLinkPlaceholder: 'Paste link dari email di sini jika gagal diklik...', manualLinkBtn: 'Proses Link',
       helpTitle: 'Cara Reset Password',
@@ -205,6 +239,7 @@ export default function Settings({
       newPassMode: '新しいパスワードを作成', recoveryActive: 'リカバリモード有効', 
       recoveryDesc: 'アカウントの新しいパスワードを入力してください。', saveNewPass: '新しいパスワードを保存',
       themeActive: 'アクティブ', calcPlaceholder: '金額...', 
+      autoMode: '自動',
       manualLinkBtnBtnText: 'メールリンクが直接開かない場合の手順',
       manualLinkPlaceholder: '直接開かない場合はメールのリンクを貼り付け...', manualLinkBtn: '処理する',
       helpTitle: 'パスワード再設定手順',
@@ -245,6 +280,7 @@ export default function Settings({
       newPassMode: 'Create New Password', recoveryActive: 'Recovery Mode Active', 
       recoveryDesc: 'Enter a new password for your account.', saveNewPass: 'Save New Password',
       themeActive: 'Active', calcPlaceholder: 'Amount...', 
+      autoMode: 'Auto',
       manualLinkBtnBtnText: 'Instructions if email verification link fails to open',
       manualLinkPlaceholder: 'Paste link from email here if direct click fails...', manualLinkBtn: 'Process Link',
       helpTitle: 'How to Reset Password',
@@ -285,6 +321,7 @@ export default function Settings({
       newPassMode: 'إنشاء كلمة مرور جديدة', recoveryActive: 'وضع الاسترداد نشط', 
       recoveryDesc: 'أدخل كلمة مرور جديدة لحسابك.', saveNewPass: 'حفظ كلمة المرور الجديدة',
       themeActive: 'نشط', calcPlaceholder: 'المبلغ...', 
+      autoMode: 'تلقائي',
       manualLinkBtnBtnText: 'تعليمات إذا تعذر النقر على رابط البريد الإلكتروني',
       manualLinkPlaceholder: 'الصق الرابط من البريد الإلكتروني هنا إذا فشل النقر المباشر...', manualLinkBtn: 'معالجة الرابط',
       helpTitle: 'كيفية إعادة تعيين كلمة المرور',
@@ -325,6 +362,7 @@ export default function Settings({
       newPassMode: '创建新密码', recoveryActive: '恢复模式已激活', 
       recoveryDesc: '请输入您账户的新密码。', saveNewPass: '保存新密码',
       themeActive: '活跃', calcPlaceholder: '金额...', 
+      autoMode: '自动',
       manualLinkBtnBtnText: '无法直接点击邮件链接时的说明',
       manualLinkPlaceholder: '如果无法直接点击，请在此粘贴邮件中的链接...', manualLinkBtn: '处理链接',
       helpTitle: '如何重置密码',
@@ -577,11 +615,13 @@ export default function Settings({
       <h2 className={`text-2xl font-extrabold tracking-tight bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
         {t.title}
       </h2>
-
+       
+       
+      
       {/* AUTH CARD */}
-      <div className={cardStyles}>
+      <div className={`${cardStyles} py-3 px-4 gap-1.5`}>
         <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
+          <div className={`flex items-center gap-1 font-bold ${currentTheme.icon}`}>
             <button
               type="button"
               onClick={() => {
@@ -635,8 +675,13 @@ export default function Settings({
               {t.saveNewPass}
             </button>
           </form>
-        ) : session ? (
-         <div className="flex flex-col gap-3">
+       ) : session ? (
+          <div className="flex flex-col gap-2">
+            {/* SERVER BADGE */}
+            <div className="-mt-1 mb-0.5 flex justify-center">
+              <ServerUidBadge session={session} language={language} currentTheme={currentTheme} mode="server" />
+            </div>
+
             {/* 1. LOGIN SEBAGAI */}
             <div className="flex items-center gap-2 text-xs">
               <BadgeCheck className={`w-3.5 h-3.5 shrink-0 ${currentTheme?.icon || "text-emerald-500"}`} />
@@ -645,36 +690,32 @@ export default function Settings({
                 {maskEmail(session.email || (session.user && session.user.email))}
               </strong>
             </div>
-            
-            {/* 2. UID & SERVER BADGE */}
-            <ServerUidBadge
-              session={session}
-              language={language}
-              currentTheme={currentTheme}
-            />
 
-            {/* 3. USERNAME (Teks + Ikon Pensil di kanan jika sudah tersimpan, Form jika belum/sedang edit) */}
-              {!isEditingName && userName && userName.trim() ? (
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <User className={`w-3.5 h-3.5 shrink-0 ${currentTheme.icon}`} />
-                    <span className="opacity-80 shrink-0">{t.profile}:</span>
-                    <strong className="text-gray-900 dark:text-white truncate">{userName}</strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInputName(userName);
-                      setIsEditingName(true);
-                    }}
-                    className="p-1.5 shrink-0 rounded-lg hover:bg-gray-300/60 dark:hover:bg-gray-800 text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-                    title="Edit"
-                  >
-                    <PenLine className="w-3.5 h-3.5" />
-                  </button>
+            {/* 2. UID */}
+            <ServerUidBadge session={session} language={language} currentTheme={currentTheme} mode="uid" />
+
+            {/* 3. USERNAME */}
+            {!isEditingName && userName && userName.trim() ? (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <User className={`w-3.5 h-3.5 shrink-0 ${currentTheme.icon}`} />
+                  <span className="opacity-80 shrink-0">{t.profile}:</span>
+                  <strong className="text-gray-900 dark:text-white truncate">{userName}</strong>
                 </div>
-              ) : (  
-                <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputName(userName);
+                    setIsEditingName(true);
+                  }}
+                  className="p-1 shrink-0 rounded-lg hover:bg-gray-300/60 dark:hover:bg-gray-800 text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                  title="Edit"
+                >
+                  <PenLine className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
                 <div className={`flex items-center justify-between text-xs font-bold ${currentTheme.icon}`}>
                   <div className="flex items-center gap-2">
                     <User className="w-4 h-4" />
@@ -702,7 +743,7 @@ export default function Settings({
             {/* 4. LOGOUT */}
             <button
               onClick={handleLogout}
-              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md mt-1"
+              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md mt-2"
             >
               <LogOut className="w-4 h-4" /> {t.logout}
             </button>
@@ -928,9 +969,43 @@ export default function Settings({
           
           <div className="flex justify-between items-center bg-gray-100/50 dark:bg-gray-900/50 p-3 rounded-2xl border border-gray-300 dark:border-gray-800">
             <span className="text-sm font-medium">{t.modeTitle}</span>
-            <button onClick={() => setIsDarkMode(!isDarkMode)} className="p-2.5 rounded-xl bg-gray-300 dark:bg-gray-800 text-gray-900 dark:text-gray-100 hover:opacity-80 transition flex items-center justify-center">
-              {isDarkMode ? <Moon className="w-4 h-4 text-cyan-400" /> : <Sun className="w-4 h-4 text-yellow-600" />}
-            </button>
+            <div className="flex items-center gap-1 bg-gray-200 dark:bg-gray-800 p-1 rounded-xl text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => { setThemeMode('auto'); localStorage.setItem('wgen_theme_mode', 'auto'); }}
+                className={`px-2.5 py-1.5 rounded-lg transition ${
+                  themeMode === 'auto'
+                    ? `bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {t.autoMode}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setThemeMode('light'); localStorage.setItem('wgen_theme_mode', 'light'); }}
+                className={`p-1.5 rounded-lg transition ${
+                  themeMode === 'light'
+                    ? 'bg-white text-yellow-600 shadow-sm'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+                title={t.light}
+              >
+                <Sun className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setThemeMode('dark'); localStorage.setItem('wgen_theme_mode', 'dark'); }}
+                className={`p-1.5 rounded-lg transition ${
+                  themeMode === 'dark'
+                    ? 'bg-gray-950 text-cyan-400 shadow-sm'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+                title={t.dark}
+              >
+                <Moon className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2 mt-1">
