@@ -44,6 +44,7 @@ import Settings, { getThemeStyles } from './Settings';
 import LoanApplyPage from './LoanApplyPage';
 import { WgenNumpadProvider } from './WgenNumpad';
 import { syncWidgetSettings } from './lib/widgetThemeSync';
+import ServerSwitchBanner from './ServerSwitchBanner';
 
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -777,8 +778,9 @@ export default function App() {
   return (
     <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
       <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
+        <ServerSwitchBanner currentTheme={currentTheme} language={language} />
         <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-
+        
         {/* GLOBAL MANDATORY UPDATE MODAL */}
         <AnimatePresence>
           {forcedUpdateInfo && (
@@ -920,8 +922,7 @@ export default function App() {
         )}
 
         {/* Header */}
-        <div className="px-3 sm:px-4 pt-3 sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
-          <motion.div
+        <div className="px-3 sm:px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">          <motion.div
             whileHover={{ y: -3, scale: 1.05 }}
             transition={macSpring}
             onClick={() => handleTabChange('home')}
@@ -936,7 +937,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Main Content */}
+         {/* Main Content */}
         <main className="flex-1 px-3 sm:px-4 py-2 sm:py-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-4 sm:gap-6 relative">
           <Suspense
             fallback={

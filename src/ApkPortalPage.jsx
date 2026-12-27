@@ -212,10 +212,17 @@ export default function ApkPortalPage() {
           </div>
         </div>
       </div>
-
-      <p dir="ltr" className={`text-[10px] mt-6 ${isDark ? 'text-gray-600' : 'text-gray-400'}`}>
-        © 2026 WGen Note — Z.D Dev
-      </p>
+      <div dir="ltr" className={`flex flex-col items-center gap-1.5 text-[10px] mt-6 ${isDark ? 'text-gray-600' : 'text-gray-400'}`}>
+        <a
+          href="/privacy"
+          className={`underline transition-colors ${
+            isDark ? 'text-emerald-400 hover:text-emerald-300' : 'text-emerald-600 hover:text-emerald-700'
+          }`}
+        >
+          Privacy Policy
+        </a>
+        <p>© 2026 WGen Note — Z.D Dev</p>
+      </div>
     </div>
   );
 }

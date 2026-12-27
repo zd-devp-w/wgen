@@ -18,3 +18,17 @@ html.theme-rose { --theme-color: #e11d48; --theme-hover: #be123c; }
 .theme-bg { background-color: var(--theme-color) !important; color: #ffffff !important; }
 .theme-bg:hover { background-color: var(--theme-hover) !important; }
 .theme-border { border-color: var(--theme-color) !important; }
+
+/* Animasi banner perpindahan server (kanan ke kiri selama 10 detik) */
+@keyframes serverMarquee {
+  0% {
+    transform: translateX(100vw);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-server-marquee {
+  animation: serverMarquee 3s linear infinite;
+}

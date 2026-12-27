@@ -25,8 +25,11 @@ import {
   EyeOff, 
   HelpCircle,
   Calculator,
+  PenLine,
+  BadgeCheck,
 } from 'lucide-react';
 import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
+import ServerUidBadge from './ServerUidBadge';
 
 export const getThemeStyles = (themeId) => {
   const styles = {
@@ -53,9 +56,13 @@ export default function Settings({
 }) {
   // --- STATE AKUN & PROFILE ---
   const [inputName, setInputName] = useState(userName || '');
+  const [isEditingName, setIsEditingName] = useState(() => !(userName && userName.trim()));
 
   useEffect(() => {
     setInputName(userName || '');
+    if (userName && userName.trim()) {
+      setIsEditingName(false);
+    }
   }, [userName]);
 
   const [isDevModalOpen, setIsDevModalOpen] = useState(false);
@@ -382,6 +389,7 @@ export default function Settings({
     
     setUserName(trimmed);
     localStorage.setItem('wgen_username', trimmed);
+    setIsEditingName(false);
     alert(a.nameSuccess);
   };
 
@@ -628,25 +636,70 @@ export default function Settings({
             </button>
           </form>
         ) : session ? (
-          <div className="flex flex-col gap-3">
-            <p className="text-xs opacity-80">
-              {t.loggedInAs}{' '}
-              <strong className="text-gray-900 dark:text-white">
+         <div className="flex flex-col gap-3">
+            {/* 1. LOGIN SEBAGAI */}
+            <div className="flex items-center gap-2 text-xs">
+              <BadgeCheck className={`w-3.5 h-3.5 shrink-0 ${currentTheme?.icon || "text-emerald-500"}`} />
+              <span className="opacity-80">{t.loggedInAs}</span>
+              <strong className="text-gray-900 dark:text-white truncate">
                 {maskEmail(session.email || (session.user && session.user.email))}
               </strong>
-            </p>
-
-            {/* USER NAME PINDAH KE SINI SAAT SUDAH LOGIN */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-gray-300 dark:border-gray-800">
-              <div className={`flex items-center gap-2 text-xs font-bold ${currentTheme.icon}`}>
-                <User className="w-4 h-4" />
-                <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-                  {t.profile}
-                </span>
-              </div>
-              {renderUserNameForm(false)}
             </div>
+            
+            {/* 2. UID & SERVER BADGE */}
+            <ServerUidBadge
+              session={session}
+              language={language}
+              currentTheme={currentTheme}
+            />
 
+            {/* 3. USERNAME (Teks + Ikon Pensil di kanan jika sudah tersimpan, Form jika belum/sedang edit) */}
+              {!isEditingName && userName && userName.trim() ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <User className={`w-3.5 h-3.5 shrink-0 ${currentTheme.icon}`} />
+                    <span className="opacity-80 shrink-0">{t.profile}:</span>
+                    <strong className="text-gray-900 dark:text-white truncate">{userName}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInputName(userName);
+                      setIsEditingName(true);
+                    }}
+                    className="p-1.5 shrink-0 rounded-lg hover:bg-gray-300/60 dark:hover:bg-gray-800 text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                    title="Edit"
+                  >
+                    <PenLine className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (  
+                <div className="flex flex-col gap-1.5">
+                <div className={`flex items-center justify-between text-xs font-bold ${currentTheme.icon}`}>
+                  <div className="flex items-center gap-2">
+                    <User className="w-4 h-4" />
+                    <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                      {t.profile}
+                    </span>
+                  </div>
+                  {userName && userName.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInputName(userName);
+                        setIsEditingName(false);
+                      }}
+                      className="text-[11px] font-semibold text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                    >
+                      {t.cancel}
+                    </button>
+                  )}
+                </div>
+                {renderUserNameForm(false)}
+              </div>
+            )}
+
+            {/* 4. LOGOUT */}
             <button
               onClick={handleLogout}
               className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md mt-1"

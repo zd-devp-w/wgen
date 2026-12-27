@@ -142,6 +142,7 @@ async function resolveClientForUser(userId) {
   }
 
   localStorage.setItem(cacheKey, "2");
+  window.dispatchEvent(new CustomEvent("turso-server-changed", { detail: { userId } }));
   logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
   return secondaryClient;
 }
@@ -211,6 +212,40 @@ export const turso = {
 
 // Ekspos juga secara eksplisit jika sewaktu-waktu butuh akses langsung
 export { primaryClient, secondaryClient, resolveClientForUser };
+// Format tampilan UI: 7 karakter depan + "***"
+export function getShortUid(uid) {
+  if (!uid || uid === "guest") return "guest";
+  return `${uid.slice(0, 7)}***`;
+}
+
+// Ambil info server aktif secara langsung (real-time)
+export function getActiveServerInfo(userId) {
+  const word = getServerWord();
+  const s1 = `${word} ${isJapanRegion ? "JP1" : "SG1"}`;
+  const s2 = `${word} ${isJapanRegion ? "JP2" : "SG2"}`;
+  const safeUid = getShortUid(userId);
+
+  if (!secondaryClient || !userId || !isSecondSlot(userId)) {
+    return {
+      uid: safeUid,
+      serverCode: isJapanRegion ? "JP1" : "SG1",
+      serverLabel: s1,
+      region: isJapanRegion ? "Japan 🇯🇵" : "Singapore 🇸🇬",
+      slot: 1,
+    };
+  }
+
+  const savedSlot = localStorage.getItem(`wgen_db_slot_${userId}`);
+  const isSlot2 = savedSlot === "2";
+
+  return {
+    uid: safeUid,
+    serverCode: isJapanRegion ? (isSlot2 ? "JP2" : "JP1") : (isSlot2 ? "SG2" : "SG1"),
+    serverLabel: isSlot2 ? s2 : s1,
+    region: isJapanRegion ? "Japan 🇯🇵" : "Singapore 🇸🇬",
+    slot: isSlot2 ? 2 : 1,
+  };
+}
 
 /**
  * 🟢 Helper Function untuk menyimpan transaksi ke Turso SQLite (Wajib sertakan user_id)
