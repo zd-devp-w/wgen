@@ -476,11 +476,27 @@ const params = new URLSearchParams(window.location.search);
   const ticketParam = params.get('ticket') || '';
   const srvParam = (params.get('srv') || '').toUpperCase(); // 'SG1' atau 'JP1'
 
+  // Deteksi server berdasarkan GMT/Timezone perangkat (selaras dengan turso.js / QrLoanHub)
+  const getExpectedSrvByTimezone = () => {
+    const offsetHours = -new Date().getTimezoneOffset() / 60; // WIB = +7, JST = +9
+    const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').toLowerCase();
+    if (offsetHours >= 9 || tz.includes('tokyo') || tz.includes('japan') || tz.includes('osaka')) {
+      return 'JP1';
+    }
+    return 'SG1';
+  };
+
+  const detectedTzSrv = getExpectedSrvByTimezone();
+
   const [activeSrv, setActiveSrv] = useState(() => {
-    if (srvParam === 'JP1' || srvParam === 'SG1') return srvParam;
     const saved = (localStorage.getItem('turso_active_server') || '').toUpperCase();
-    return saved === 'JP1' || saved === 'SG1' ? saved : 'AUTO';
+    if (saved === 'JP1' || saved === 'SG1') return saved;
+    if (srvParam === 'JP1' || srvParam === 'SG1') return srvParam;
+    return detectedTzSrv;
   });
+
+  // State khusus untuk blokir link lama saat server/GMT berubah
+  const [serverMismatchInfo, setServerMismatchInfo] = useState(null);
 
   const activeSrvLabel =
     activeSrv === 'JP1'
@@ -488,16 +504,20 @@ const params = new URLSearchParams(window.location.search);
       : activeSrv === 'SG1'
       ? 'Server Singapore (SG1)'
       : 'Server Otomatis';
-  const handleQuickSwitchServer = (targetSrv) => {
+
+  const handleQuickSwitchServer = (targetSrv, overrideToken = '') => {
     const nextSrv = targetSrv === 'JP1' ? 'JP1' : 'SG1';
     localStorage.setItem('turso_active_server', nextSrv);
     localStorage.setItem('wgen_turso_server', nextSrv);
 
     const url = new URL(window.location.href);
     url.searchParams.set('srv', nextSrv);
-    window.location.href = url.toString(); // Langsung pindah server + reload total
+    if (overrideToken) {
+      url.searchParams.set('token', overrideToken);
+    }
+    window.location.href = url.toString(); // Langsung pindah ke link server baru + reload total
   };
-  // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
+    // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
       return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -843,23 +863,63 @@ const params = new URLSearchParams(window.location.search);
       return;
     }
 
-    // KUNCI: Jika URL membawa ?srv=JP1 atau ?srv=SG1, sinkronkan localStorage DULU
-    // supaya turso.js tidak membaca server lama dari localStorage!
-    if (srvParam === 'JP1' || srvParam === 'SG1') {
-      localStorage.setItem('turso_active_server', srvParam);
-      localStorage.setItem('wgen_turso_server', srvParam);
-    }
-
     let active = true;
     setLoadingToken(true);
     setTokenError('');
+    setServerMismatchInfo(null);
 
     const resolveToken = async () => {
       try {
-        // 1. Coba cari token dari URL di server yang sedang aktif
+        // Cek apakah server pada link (?srv=) berbeda dengan server aktif dari GMT/Timezone
+        const currentExpectedSrv = getExpectedSrvByTimezone();
+        const isUrlSrvMismatch =
+          (srvParam === 'JP1' || srvParam === 'SG1') && srvParam !== currentExpectedSrv;
+
+        if (isUrlSrvMismatch) {
+          // Arahkan pembacaan ke server yang sesuai GMT/Timezone terbaru
+          localStorage.setItem('turso_active_server', currentExpectedSrv);
+          localStorage.setItem('wgen_turso_server', currentExpectedSrv);
+
+          const savedLenderUid = localStorage.getItem('wgen_last_lender_uid') || '';
+          let newServerQr = await getQrLinkByToken(tokenParam).catch(() => null);
+          if (!newServerQr && savedLenderUid) {
+            newServerQr = await getQrLinkByLenderUid(savedLenderUid).catch(() => null);
+          }
+
+          if (!active) return;
+
+          const suggestedUrl = new URL(window.location.href);
+          suggestedUrl.searchParams.set('srv', currentExpectedSrv);
+          if (newServerQr?.token) {
+            suggestedUrl.searchParams.set('token', newServerQr.token);
+          }
+
+          setQrInfo(null);
+          setActiveSrv(currentExpectedSrv);
+          setServerMismatchInfo({
+            oldSrv: srvParam,
+            newSrv: currentExpectedSrv,
+            newSrvLabel:
+              currentExpectedSrv === 'JP1' ? 'Server Japan (JP1)' : 'Server Singapore (SG1)',
+            suggestedToken: newServerQr?.token || tokenParam,
+            suggestedUrl: suggestedUrl.toString()
+          });
+          setTokenError(
+            `Link lama (${srvParam}) diblokir otomatis karena server/zona waktu (GMT) perangkat Anda telah berubah ke ${currentExpectedSrv}. Silakan gunakan link baru di bawah ini agar data tetap sinkron.`
+          );
+          return;
+        }
+
+        // Normal: sinkronkan server jika sesuai
+        if (srvParam === 'JP1' || srvParam === 'SG1') {
+          localStorage.setItem('turso_active_server', srvParam);
+          localStorage.setItem('wgen_turso_server', srvParam);
+        }
+
+        // 1. Cari token di server aktif
         let data = await getQrLinkByToken(tokenParam);
 
-        // 2. Kalau token URL nggak ketemu di server baru, fallback pakai lender_uid yang tersimpan
+        // 2. Fallback pakai lender_uid jika token lama tidak ada di server baru
         const savedLenderUid = localStorage.getItem('wgen_last_lender_uid') || '';
         if (!data && savedLenderUid) {
           data = await getQrLinkByLenderUid(savedLenderUid);
@@ -879,7 +939,6 @@ const params = new URLSearchParams(window.location.search);
           const lUid = data.lender_uid || data.owner_uid || data.user_id || '';
           if (lUid) localStorage.setItem('wgen_last_lender_uid', lUid);
 
-          // Jika token yang ketemu beda dengan URL, otomatis update URL browser!
           if (data.token && data.token !== tokenParam) {
             const url = new URL(window.location.href);
             url.searchParams.set('token', data.token);
@@ -3115,22 +3174,55 @@ const params = new URLSearchParams(window.location.search);
           >
             ↻
           </button>
-          <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
-          <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
-          <ServerSwitchBanner isDarkMode={isDarkMode} />
-          <button
-            type="button"
-            onClick={() =>
-              handleQuickSwitchServer(activeSrv === 'JP1' ? 'SG1' : 'JP1')
-            }
-            className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
-          >
-            🔄 Pindah ke Server {activeSrv === 'JP1' ? 'SG1' : 'JP1'} &amp; Reload
-          </button>
+
+          <div className="text-red-500 font-semibold text-base">
+            {serverMismatchInfo
+              ? `Link Lama (${serverMismatchInfo.oldSrv}) Diblokir`
+              : 'Tautan Tidak Tersedia'}
+          </div>
+
+          <p className={`text-xs leading-relaxed ${ui.mutedText}`}>{tokenError}</p>
+
+          {serverMismatchInfo ? (
+            <div className={`p-3 rounded-lg border text-left space-y-2 ${ui.innerBg}`}>
+              <div className={`text-[11px] font-semibold ${ui.sectionTitle}`}>
+                Link Baru yang Disarankan ({serverMismatchInfo.newSrvLabel}):
+              </div>
+              <div className={`p-2 rounded border font-mono text-[10px] break-all ${ui.subCardBg} ${ui.softText}`}>
+                {serverMismatchInfo.suggestedUrl}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleQuickSwitchServer(
+                    serverMismatchInfo.newSrv,
+                    serverMismatchInfo.suggestedToken
+                  )
+                }
+                className="w-full py-2.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+              >
+                🔄 Buka Link Baru ({serverMismatchInfo.newSrv}) Sekarang
+              </button>
+            </div>
+          ) : (
+            <>
+              <ServerSwitchBanner isDarkMode={isDarkMode} />
+              <button
+                type="button"
+                onClick={() =>
+                  handleQuickSwitchServer(activeSrv === 'JP1' ? 'SG1' : 'JP1')
+                }
+                className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+              >
+                🔄 Pindah ke Server {activeSrv === 'JP1' ? 'SG1' : 'JP1'} &amp; Reload
+              </button>
+            </>
+          )}
         </div>
       </div>
     );
   }
+  
   // =========================================================================
   // TAMPILAN 3: BUKTI PENGIRIMAN & LINK TRACKING STATUS OTOMATIS
   // =========================================================================
