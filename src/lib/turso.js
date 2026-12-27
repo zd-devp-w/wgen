@@ -35,8 +35,7 @@ const serverWord = getServerWord();
 const slot1Label = `${serverWord} ${isJapanRegion ? "JP1" : "SG1"}`;
 const slot2Label = `${serverWord} ${isJapanRegion ? "JP2" : "SG2"}`;
 
-// Sensor UID: menyensor minimal 5 hingga maksimal 8 karakter terakhir
-// Sensor UID: menyensor minimal 7 hingga maksimal 12 karakter terakhir
+// Sensor UID: menyensor minimal 20 hingga maksimal 24 karakter terakhir
 function maskUid(uid) {
   if (!uid || uid === "guest") return uid || "guest";
   const maskLen = Math.min(24, Math.max(20, Math.floor(uid.length * 0.5)));
