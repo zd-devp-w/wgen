@@ -471,18 +471,23 @@ function extractApprovedTenor(ticketData) {
 
 
 export default function LoanApplyPage() {
-  const params = new URLSearchParams(window.location.search);
-const tokenParam = params.get('token') || '';
-const ticketParam = params.get('ticket') || '';
-const srvParam = (params.get('srv') || '').toUpperCase(); // 'SG1' atau 'JP1'
-const activeSrv = srvParam === 'JP1' ? 'JP1' : srvParam === 'SG1' ? 'SG1' : 'AUTO';
-const activeSrvLabel =
-  activeSrv === 'JP1'
-    ? 'Server Japan (JP1)'
-    : activeSrv === 'SG1'
-    ? 'Server Singapore (SG1)'
-    : 'Server Otomatis';
+const params = new URLSearchParams(window.location.search);
+  const tokenParam = params.get('token') || '';
+  const ticketParam = params.get('ticket') || '';
+  const srvParam = (params.get('srv') || '').toUpperCase(); // 'SG1' atau 'JP1'
 
+  const [activeSrv, setActiveSrv] = useState(() => {
+    if (srvParam === 'JP1' || srvParam === 'SG1') return srvParam;
+    const saved = (localStorage.getItem('turso_active_server') || '').toUpperCase();
+    return saved === 'JP1' || saved === 'SG1' ? saved : 'AUTO';
+  });
+
+  const activeSrvLabel =
+    activeSrv === 'JP1'
+      ? 'Server Japan (JP1)'
+      : activeSrv === 'SG1'
+      ? 'Server Singapore (SG1)'
+      : 'Server Otomatis';
   // Deteksi Night / Light mode otomatis mengikuti pengaturan tema sistem HP
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
@@ -894,7 +899,7 @@ const activeSrvLabel =
     };
   }, [tokenParam, srvParam, activeSrvLabel]);
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
-  useEffect(() => {
+ useEffect(() => {
     const handleServerChanged = async (e) => {
       const nextSrv = (
         e?.detail?.server ||
@@ -902,13 +907,15 @@ const activeSrvLabel =
         ''
       ).toUpperCase();
 
-      // Sinkronkan URL ?srv= agar getLiveRegion() di turso.js tidak kembali ke server lama
       if (nextSrv === 'SG1' || nextSrv === 'JP1') {
+        setActiveSrv(nextSrv);
+        localStorage.setItem('turso_active_server', nextSrv);
+        localStorage.setItem('wgen_turso_server', nextSrv);
+
+        // WAJIB update URL agar turso.js tidak membaca "Forced by URL ?srv=..." yang lama
         const url = new URL(window.location.href);
-        if (url.searchParams.get('srv') !== nextSrv) {
-          url.searchParams.set('srv', nextSrv);
-          window.history.replaceState({}, '', url.toString());
-        }
+        url.searchParams.set('srv', nextSrv);
+        window.history.replaceState({}, '', url.toString());
       }
 
       // 1. Jika sedang di mode Cek Status Tiket, tarik ulang status dari server baru
@@ -931,10 +938,8 @@ const activeSrvLabel =
         setTokenError('');
 
         try {
-          // Coba cari token lama di server baru
           let data = await getQrLinkByToken(tokenParam);
 
-          // Jika tidak ketemu di server baru, cari token milik lender_uid yang sama
           if (!data && previousLenderUid) {
             data = await getQrLinkByLenderUid(previousLenderUid);
           }
@@ -948,11 +953,9 @@ const activeSrvLabel =
             setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
             setQrInfo(null);
           } else {
-            // Update lender_uid di storage
             const lUid = data.lender_uid || data.owner_uid || data.user_id || '';
             if (lUid) localStorage.setItem('wgen_last_lender_uid', lUid);
 
-            // UPDATE URL ?token=...&srv=... OTOMATIS agar token selalu klop!
             const url = new URL(window.location.href);
             if (data.token) url.searchParams.set('token', data.token);
             if (nextSrv === 'SG1' || nextSrv === 'JP1') {
@@ -982,7 +985,7 @@ const activeSrvLabel =
       window.removeEventListener('storage', handleServerChanged);
     };
   }, [tokenParam, ticketParam, ticketInput, activeSrvLabel, qrInfo]);
-  
+   
   const handleManualReload = () => {
     const activeTicket = (ticketInput || ticketParam || '').trim();
     if (activeTicket) {
