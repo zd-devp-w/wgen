@@ -6,7 +6,7 @@ import {
   resubmitLoanCounterOffer,
   submitInstallmentPaymentReport
 } from './services/qrLoanService';
-import ServerSwitchBanner from './components/ServerSwitchBanner';
+import ServerSwitchBanner from './ServerSwitchBanner';
 import {
   fetchLiveExchangeRates,
   getCurrencySymbolDynamic
