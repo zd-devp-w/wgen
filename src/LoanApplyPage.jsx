@@ -870,6 +870,7 @@ const activeSrvLabel =
       window.removeEventListener('storage', handleServerChanged);
     };
   }, [tokenParam, ticketParam, ticketInput]);
+ // === AUTO-SYNC & AUTO-SWITCH SERVER DARI URL (?srv=SG1 / ?srv=JP1) ===
   useEffect(() => {
     if (!tokenParam) {
       setLoadingToken(false);
@@ -877,17 +878,43 @@ const activeSrvLabel =
     }
 
     let mounted = true;
+
     async function validateToken() {
+      setLoadingToken(true);
+      setTokenError('');
+
       try {
+        // 1. Jika URL membawa ?srv=SG1 atau ?srv=JP1, pastikan router Turso tahu server tujuannya
+        if (activeSrv === 'SG1' || activeSrv === 'JP1') {
+          try {
+            const currentSrv = (localStorage.getItem('turso_active_server') || '').toUpperCase();
+            if (currentSrv !== activeSrv) {
+              localStorage.setItem('turso_active_server', activeSrv);
+              localStorage.setItem('turso_preferred_server', activeSrv);
+              localStorage.setItem('wgen_turso_server', activeSrv);
+              window.dispatchEvent(
+                new CustomEvent('turso-server-changed', { detail: { server: activeSrv } })
+              );
+            }
+          } catch {
+            // abaikan jika storage diblokir
+          }
+        }
+
         const data = await getQrLinkByToken(tokenParam);
         if (!mounted) return;
 
         if (!data) {
-          setTokenError('Tautan pengajuan pinjaman tidak valid atau tidak terdaftar.');
+          setTokenError(
+            `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${activeSrvLabel}.`
+          );
+          setQrInfo(null);
         } else if (Number(data.is_active) !== 1) {
           setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
+          setQrInfo(null);
         } else {
           setQrInfo(data);
+          setTokenError('');
           const lockedDest = extractDestinationAccount(null, data);
           if (lockedDest) {
             setPaymentReport((prev) => ({
@@ -895,7 +922,8 @@ const activeSrvLabel =
               transferMethod: lockedDest
             }));
           }
-          const initialContract = Number(data.is_micro) === 1 ? 'micro_unsecured' : 'secured_collateral';
+          const initialContract =
+            Number(data.is_micro) === 1 ? 'micro_unsecured' : 'secured_collateral';
           setForm((prev) => ({
             ...prev,
             currency: 'IDR',
@@ -911,10 +939,20 @@ const activeSrvLabel =
     }
 
     validateToken();
+
+    // Auto-refresh token di tab yang sama setiap kali server berubah
+    const onServerSwitch = () => {
+      if (mounted) validateToken();
+    };
+    window.addEventListener('turso-server-changed', onServerSwitch);
+    window.addEventListener('storage', onServerSwitch);
+
     return () => {
       mounted = false;
+      window.removeEventListener('turso-server-changed', onServerSwitch);
+      window.removeEventListener('storage', onServerSwitch);
     };
-  }, [tokenParam]);
+  }, [tokenParam, activeSrv, activeSrvLabel]);
 
   const handlePhotoUpload = async (field, e) => {
     const file = e.target.files?.[0];
@@ -1876,7 +1914,7 @@ const activeSrvLabel =
             </button>
           </form>
             <ServerSwitchBanner isDarkMode={isDarkMode} />
-        
+            
           {ticketError && (
             <div className={`p-3 rounded-lg border text-xs ${ui.alertError}`}>
               {ticketError}
