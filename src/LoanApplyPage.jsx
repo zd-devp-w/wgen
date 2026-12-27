@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   getQrLinkByToken,
+  getQrLinkByLenderUid,
   submitLoanApplication,
   getLoanApplicationById,
   resubmitLoanCounterOffer,
@@ -844,6 +845,10 @@ const activeSrvLabel =
           setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
           setQrInfo(null);
         } else {
+          // SIMPAN lender_uid agar aman saat switch server
+          const lUid = data.lender_uid || data.owner_uid || data.user_id || '';
+          if (lUid) localStorage.setItem('wgen_last_lender_uid', lUid);
+
           setQrInfo(data);
           setTokenError('');
           const lockedDest = extractDestinationAccount(null, data);
@@ -864,9 +869,10 @@ const activeSrvLabel =
       active = false;
     };
   }, [tokenParam, activeSrvLabel]);
+
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
   useEffect(() => {
-    const handleServerChanged = (e) => {
+    const handleServerChanged = async (e) => {
       const nextSrv = (
         e?.detail?.server ||
         localStorage.getItem('turso_active_server') ||
@@ -889,35 +895,60 @@ const activeSrvLabel =
         fetchTicketStatus(activeTicket);
       }
 
-      // 2. Jika sedang di mode Form Pengajuan (QR token), validasi ulang token di server baru
+      // 2. Jika sedang di mode Form Pengajuan (QR token), validasi ulang & fallback pakai lender_uid
       if (tokenParam) {
+        const previousLenderUid =
+          qrInfo?.lender_uid ||
+          qrInfo?.owner_uid ||
+          qrInfo?.user_id ||
+          localStorage.getItem('wgen_last_lender_uid') ||
+          '';
+
         setLoadingToken(true);
         setTokenError('');
-        getQrLinkByToken(tokenParam)
-          .then((data) => {
-            if (!data) {
-              setTokenError(
-                `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${nextSrv || activeSrvLabel}.`
-              );
-              setQrInfo(null);
-            } else if (Number(data.is_active) !== 1) {
-              setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
-              setQrInfo(null);
-            } else {
-              setQrInfo(data);
-              setTokenError('');
-              const lockedDest = extractDestinationAccount(null, data);
-              if (lockedDest) {
-                setPaymentReport((prev) => ({ ...prev, transferMethod: lockedDest }));
-              }
+
+        try {
+          // Coba cari token lama di server baru
+          let data = await getQrLinkByToken(tokenParam);
+
+          // Jika tidak ketemu di server baru, cari token milik lender_uid yang sama
+          if (!data && previousLenderUid) {
+            data = await getQrLinkByLenderUid(previousLenderUid);
+          }
+
+          if (!data) {
+            setTokenError(
+              `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${nextSrv || activeSrvLabel}.`
+            );
+            setQrInfo(null);
+          } else if (Number(data.is_active) !== 1) {
+            setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
+            setQrInfo(null);
+          } else {
+            // Update lender_uid di storage
+            const lUid = data.lender_uid || data.owner_uid || data.user_id || '';
+            if (lUid) localStorage.setItem('wgen_last_lender_uid', lUid);
+
+            // UPDATE URL ?token=...&srv=... OTOMATIS agar token selalu klop!
+            const url = new URL(window.location.href);
+            if (data.token) url.searchParams.set('token', data.token);
+            if (nextSrv === 'SG1' || nextSrv === 'JP1') {
+              url.searchParams.set('srv', nextSrv);
             }
-          })
-          .catch(() => {
-            setTokenError('Gagal memuat informasi tautan pengajuan dari server baru.');
-          })
-          .finally(() => {
-            setLoadingToken(false);
-          });
+            window.history.replaceState({}, '', url.toString());
+
+            setQrInfo(data);
+            setTokenError('');
+            const lockedDest = extractDestinationAccount(null, data);
+            if (lockedDest) {
+              setPaymentReport((prev) => ({ ...prev, transferMethod: lockedDest }));
+            }
+          }
+        } catch {
+          setTokenError('Gagal memuat informasi tautan pengajuan dari server baru.');
+        } finally {
+          setLoadingToken(false);
+        }
       }
     };
 
@@ -927,8 +958,8 @@ const activeSrvLabel =
       window.removeEventListener('turso-server-changed', handleServerChanged);
       window.removeEventListener('storage', handleServerChanged);
     };
-  }, [tokenParam, ticketParam, ticketInput, activeSrvLabel]);
-
+  }, [tokenParam, ticketParam, ticketInput, activeSrvLabel, qrInfo]);
+  
   const handleManualReload = () => {
     const activeTicket = (ticketInput || ticketParam || '').trim();
     if (activeTicket) {

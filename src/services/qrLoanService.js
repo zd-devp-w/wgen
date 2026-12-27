@@ -333,6 +333,20 @@ export async function getQrLinkByToken(token) {
   if (res.rows.length === 0) return null;
   return res.rows[0];
 }
+// 4b. Ambil QR Link aktif berdasarkan lender_uid (dipakai saat auto-switch server di LoanApplyPage)
+export async function getQrLinkByLenderUid(lenderUid) {
+  if (!lenderUid) return null;
+  await ensureQrLinkExtraColumns();
+  const res = await turso.execute({
+    sql: `SELECT token, lender_uid, lender_name, default_currency, is_micro,
+                 payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
+          FROM lender_qr_links
+          WHERE lender_uid = ? AND is_active = 1
+          ORDER BY created_at DESC LIMIT 1`,
+    args: [String(lenderUid).trim()]
+  });
+  return res.rows?.[0] || null;
+}
 
 // 5. Kirim pengajuan pinjaman lengkap dari form publik ke akun lender terkait
 export async function submitLoanApplication(payload) {
