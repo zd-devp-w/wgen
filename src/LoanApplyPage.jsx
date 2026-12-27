@@ -1022,7 +1022,56 @@ const params = new URLSearchParams(window.location.search);
       window.removeEventListener('online', checkAndAutoReload);
     };
   }, [activeSrv, tokenParam]);
-  
+  // === AUTO-DETECT PERUBAHAN GMT / SERVER REAL-TIME + AUTO REFRESH SAAT ONLINE ===
+  useEffect(() => {
+    const checkAndAutoReload = () => {
+      // Hanya auto-refresh jika browser sedang terhubung internet
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      const latestExpectedSrv = getExpectedSrvByTimezone();
+      const savedSrv = (localStorage.getItem('turso_active_server') || '').toUpperCase();
+      const url = new URL(window.location.href);
+      const urlSrv = (url.searchParams.get('srv') || '').toUpperCase();
+
+      // Jika server di URL atau localStorage tidak cocok dengan GMT/Timezone terbaru
+      if (latestExpectedSrv !== urlSrv || latestExpectedSrv !== savedSrv) {
+        localStorage.setItem('turso_active_server', latestExpectedSrv);
+        localStorage.setItem('wgen_turso_server', latestExpectedSrv);
+        setActiveSrv(latestExpectedSrv);
+
+        url.searchParams.set('srv', latestExpectedSrv);
+
+        // Langsung picu banner switch muncul
+        setServerMismatchInfo({
+          oldSrv: urlSrv || savedSrv || activeSrv,
+          newSrv: latestExpectedSrv,
+          newSrvLabel:
+            latestExpectedSrv === 'JP1' ? 'Server Japan (JP1)' : 'Server Singapore (SG1)',
+          suggestedToken: tokenParam,
+          suggestedUrl: url.toString()
+        });
+
+        // Auto-reload Chrome otomatis 2 detik kemudian selama masih online
+        setTimeout(() => {
+          if (navigator.onLine) {
+            window.location.replace(url.toString());
+          }
+        }, 2000);
+      }
+    };
+
+    // Cek setiap 3 detik (real-time tanpa perlu F5 manual)
+    const interval = setInterval(checkAndAutoReload, 3000);
+    // Cek juga saat tab Chrome kembali aktif / internet tersambung kembali
+    window.addEventListener('focus', checkAndAutoReload);
+    window.addEventListener('online', checkAndAutoReload);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkAndAutoReload);
+      window.removeEventListener('online', checkAndAutoReload);
+    };
+  }, [activeSrv, tokenParam]);
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
  useEffect(() => {
     const handleServerChanged = async (e) => {
