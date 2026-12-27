@@ -46,7 +46,7 @@ import QrFallbackPanel, { appendFallbackLog } from './QrFallbackPanel';
 const PUBLIC_WEB_ORIGIN =
   window.location.hostname === 'localhost' && !window.Capacitor
     ? window.location.origin
-    : 'https://form-personloan.vercel.app/';
+    : 'https://form-personloan.vercel.app';
 
 const DEFAULT_WA_TEMPLATES = {
   approved:
@@ -1360,6 +1360,27 @@ export default function QrLoanHub({
       unsubscribeAuth();
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [qrFeatureEnabled]);
+
+  // === AUTO-SYNC SATSET SAAT SWITCH SERVER (DARI turso.js) ===
+  useEffect(() => {
+    const handleServerChanged = () => {
+      setQrLinkData(null);
+      setIncomingApps([]);
+      setAgreedAppsNotif([]);
+      setPendingInstallmentReports([]);
+
+      if (qrFeatureEnabled) {
+        loadQrApplicationsAndReports('', true);
+      }
+    };
+
+    window.addEventListener('turso-server-changed', handleServerChanged);
+    window.addEventListener('storage', handleServerChanged);
+    return () => {
+      window.removeEventListener('turso-server-changed', handleServerChanged);
+      window.removeEventListener('storage', handleServerChanged);
     };
   }, [qrFeatureEnabled]);
 

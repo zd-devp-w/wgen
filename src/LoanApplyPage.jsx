@@ -821,7 +821,55 @@ const activeSrvLabel =
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
+  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
+  useEffect(() => {
+    const handleServerChanged = () => {
+      // 1. Jika sedang di mode Cek Status Tiket, tarik ulang status dari server baru
+      const activeTicket = (ticketInput || ticketParam || '').trim();
+      if (activeTicket) {
+        setTicketError('');
+        fetchTicketStatus(activeTicket);
+      }
 
+      // 2. Jika sedang di mode Form Pengajuan (QR token), validasi ulang token di server baru
+      if (tokenParam) {
+        setLoadingToken(true);
+        setTokenError('');
+        getQrLinkByToken(tokenParam)
+          .then((data) => {
+            if (!data) {
+              setTokenError('Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di server ini.');
+              setQrInfo(null);
+            } else if (Number(data.is_active) !== 1) {
+              setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
+              setQrInfo(null);
+            } else {
+              setQrInfo(data);
+              const lockedDest = extractDestinationAccount(null, data);
+              if (lockedDest) {
+                setPaymentReport((prev) => ({
+                  ...prev,
+                  transferMethod: lockedDest
+                }));
+              }
+            }
+          })
+          .catch(() => {
+            setTokenError('Gagal memuat informasi tautan pengajuan dari server baru.');
+          })
+          .finally(() => {
+            setLoadingToken(false);
+          });
+      }
+    };
+
+    window.addEventListener('turso-server-changed', handleServerChanged);
+    window.addEventListener('storage', handleServerChanged);
+    return () => {
+      window.removeEventListener('turso-server-changed', handleServerChanged);
+      window.removeEventListener('storage', handleServerChanged);
+    };
+  }, [tokenParam, ticketParam, ticketInput]);
   useEffect(() => {
     if (!tokenParam) {
       setLoadingToken(false);
