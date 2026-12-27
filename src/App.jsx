@@ -627,25 +627,30 @@ export default function App() {
     };
   }, [isWidgetCalcMode]);
 
-  // =========================================================================
+ // =========================================================================
   // MODE SUB-APP KALKULATOR DARI WIDGET (?mode=widget_calc)
   // =========================================================================
   if (isWidgetCalcMode) {
     return (
       <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
         <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-6 relative transition-colors duration-300 overflow-x-hidden select-none">
-          {/* Header Ringkas Sub-App */}
-          <div className="px-3 pt-3 pb-1 max-w-2xl mx-auto w-full flex justify-between items-center z-10">
-            <div className="flex items-center gap-2">
-              <HeaderLogo className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md" />
+          {/* Header disamakan persis dengan Aplikasi Utama */}
+          <div className="px-3 sm:px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] sm:pt-4 max-w-7xl mx-auto w-full flex justify-between items-center z-10">
+            <div className="flex items-center gap-2.5">
+              <HeaderLogo
+                key={`sub-logo-${twoToneTheme}-${isDarkMode}`}
+                twoToneTheme={twoToneTheme}
+                isDarkMode={isDarkMode}
+                className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md"
+              />
             </div>
             <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`}>
               WGEN Sub-App
             </span>
           </div>
 
-          {/* Konten Utama Rate & Gold Calculator */}
-          <main className="flex-1 px-3 py-2 max-w-2xl mx-auto w-full flex flex-col">
+          {/* Main Content disamakan persis dengan Aplikasi Utama */}
+          <main className="flex-1 px-3 sm:px-4 py-2 sm:py-4 max-w-7xl mx-auto w-full mt-1 flex flex-col gap-4 sm:gap-6 relative">
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center p-12">
@@ -664,7 +669,6 @@ export default function App() {
       </WgenNumpadProvider>
     );
   }
-
   // Render halaman formulir pengajuan pinjaman publik (tanpa login)
   if (isPublicApplyRoute) {
     return <LoanApplyPage />;
@@ -948,8 +952,13 @@ export default function App() {
             onClick={() => handleTabChange('home')}
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <HeaderLogo className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md" />
-          </motion.div>
+          <HeaderLogo
+            key={`main-logo-${twoToneTheme}-${isDarkMode}`}
+            twoToneTheme={twoToneTheme}
+            isDarkMode={isDarkMode}
+            className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md"
+          />        
+            </motion.div>
           {isLocked && (
             <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">
               {!session ? t.pleaseLogin : 'Atur Username'}
