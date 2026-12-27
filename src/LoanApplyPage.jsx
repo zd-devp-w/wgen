@@ -821,6 +821,49 @@ const activeSrvLabel =
 
     return () => clearTimeout(timer);
   }, [ticketData?.id, ticketData?.status]);
+  // Validasi token QR saat halaman pertama kali dibuka
+  useEffect(() => {
+    if (!tokenParam) {
+      setLoadingToken(false);
+      return;
+    }
+
+    let active = true;
+    setLoadingToken(true);
+    setTokenError('');
+
+    getQrLinkByToken(tokenParam)
+      .then((data) => {
+        if (!active) return;
+        if (!data) {
+          setTokenError(
+            `Tautan pengajuan pinjaman tidak valid atau tidak terdaftar di ${activeSrvLabel}.`
+          );
+          setQrInfo(null);
+        } else if (Number(data.is_active) !== 1) {
+          setTokenError('Tautan pengajuan ini sedang dinonaktifkan oleh pemberi pinjaman.');
+          setQrInfo(null);
+        } else {
+          setQrInfo(data);
+          setTokenError('');
+          const lockedDest = extractDestinationAccount(null, data);
+          if (lockedDest) {
+            setPaymentReport((prev) => ({ ...prev, transferMethod: lockedDest }));
+          }
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setTokenError('Gagal memuat informasi tautan pengajuan dari server.');
+      })
+      .finally(() => {
+        if (active) setLoadingToken(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [tokenParam, activeSrvLabel]);
  // === AUTO-SYNC SATSET SAAT SERVER BERPINDAH (DARI turso.js / ServerSwitchBanner) ===
   useEffect(() => {
     const handleServerChanged = (e) => {
