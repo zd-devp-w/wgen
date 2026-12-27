@@ -23,6 +23,9 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.graphics.Color;
+import android.view.Window;
+import androidx.core.view.WindowCompat;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
@@ -42,7 +45,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
+        Window window = getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
         WebView webView = this.bridge.getWebView();
         WebSettings webSettings = webView.getSettings();
 
@@ -54,7 +60,6 @@ public class MainActivity extends BridgeActivity {
         webSettings.setDatabaseEnabled(true);
         webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
         webSettings.setSupportMultipleWindows(true); 
-
         // Hapus penanda "wv" dan "Version/X.X" agar Google menganggap ini browser Chrome standar
         String defaultUserAgent = webSettings.getUserAgentString();
         String customUserAgent = defaultUserAgent
