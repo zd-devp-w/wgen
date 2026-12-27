@@ -326,52 +326,15 @@ const getDynamicCategoryIcon = (catName, trxType) => {
   try {
     // Fallback UID jika sedang offline
     const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
-
     const id = crypto.randomUUID();
     const isAssetVal = (
-    (type === 'expense' && expenseNature === 'asset') ||
-    (type === 'income' && incomeNature === 'asset')
+      (type === 'expense' && expenseNature === 'asset') ||
+      (type === 'income' && incomeNature === 'asset')
     ) ? 1 : 0;
     const finalExpenseNature = type === 'expense' ? expenseNature : null;
     const finalIncomeNature = type === 'income' ? incomeNature : null;
 
-    const isOnline = navigator.onLine;
-    let isSyncedToTurso = false;
-
-    // 1. Kirim ke Turso Cloud jika Online
-    if (isOnline) {
-      try {
-        await turso.execute({
-          sql: `INSERT INTO transactions (
-                  id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
-                  has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [
-            id,
-            userId,
-            type,
-            parseFloat(amount),
-            mainCurrency,
-            finalCategory,
-            paymentMethod,
-            note || '',
-            receiptImage || null,
-            fullDateTime,
-            hasWarranty && type === 'expense' ? 1 : 0,
-            finalWarrantyMonths,
-            warrantyExpiryDate,
-            isAssetVal,
-            finalExpenseNature,
-            finalIncomeNature
-          ]
-        });
-        isSyncedToTurso = true;
-      } catch (tursoErr) {
-        console.warn('📱 Turso Gagal / Network error. Menyiapkan Antrean Sync...', tursoErr.message);
-      }
-    }
-
-    // 2. Buat Objek Transaksi
+    // 1. Buat Objek Transaksi
     const newTrxData = {
       id,
       user_id: userId,
@@ -392,21 +355,49 @@ const getDynamicCategoryIcon = (catName, trxType) => {
       created_at: new Date().toISOString()
     };
 
-    // 3. Simpan ke IndexedDB Lokal (Otomatis masuk Sync Queue jika offline)
-    await saveLocalItem('transactions', newTrxData, 'INSERT', isSyncedToTurso);
-
-    // 4. Trigger UI Update Instan
+    // 2. SIMPAN KE INDEXEDDB LOKAL & UPDATE UI DULUAN (0ms INSTAN)
+    const isOnline = navigator.onLine;
+    await saveLocalItem('transactions', newTrxData, 'INSERT', false);
     window.dispatchEvent(new Event('transaction-added'));
 
-    // Reset Form
+    // 3. Reset Form & Tutup Modal langsung tanpa nunggu Turso
     setAmount(''); setCategory(''); setCustomCategory(''); setNote(''); setReceiptImage(null);
     setHasWarranty(false); setWarrantyMonths('12'); setIsCustomWarrantyMonths(false); setCustomWarrantyInput('');
     setTime(getCurrentTime());
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-
     if (onSuccess) onSuccess();
+
+    // 4. KIRIM KE TURSO DI BACKGROUND (tidak bikin lelet saat switch server SG/JP)
+    if (isOnline) {
+      turso.execute({
+        sql: `INSERT INTO transactions (
+                id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
+                has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          newTrxData.id,
+          newTrxData.user_id,
+          newTrxData.type,
+          newTrxData.amount,
+          newTrxData.currency,
+          newTrxData.category,
+          newTrxData.payment_method,
+          newTrxData.note,
+          newTrxData.receipt_image,
+          newTrxData.date,
+          newTrxData.has_warranty,
+          newTrxData.warranty_months,
+          newTrxData.warranty_expiry,
+          newTrxData.is_asset,
+          newTrxData.expense_nature,
+          newTrxData.income_nature
+        ]
+      }).catch((tursoErr) => {
+        console.warn('📱 Turso bg insert gagal, tetap aman di antrean lokal:', tursoErr.message);
+      });
+    }
   } catch (error) {
     console.error('Gagal menyimpan transaksi:', error);
     alert('Gagal menyimpan transaksi: ' + error.message);

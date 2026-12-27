@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
 import ServerUidBadge from './ServerUidBadge';
+import { UserPhotoSetting } from './HeaderLogo';
 
 export const getThemeStyles = (themeId) => {
   const styles = {
@@ -667,19 +668,24 @@ export default function Settings({
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-
-            <button
+               <button
               type="submit"
               className={`bg-gradient-to-r ${currentTheme.btn} text-white font-bold py-2.5 rounded-xl text-xs transition shadow-md mt-1`}
             >
               {t.saveNewPass}
             </button>
           </form>
+          
        ) : session ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
             {/* SERVER BADGE */}
-            <div className="-mt-1 mb-0.5 flex justify-center">
+            <div className="flex justify-center">
               <ServerUidBadge session={session} language={language} currentTheme={currentTheme} mode="server" />
+            </div>
+
+            {/* FOTO PROFIL / LOGO HEADER */}
+            <div className="flex justify-center">
+              <UserPhotoSetting language={language} currentTheme={currentTheme} />
             </div>
 
             {/* 1. LOGIN SEBAGAI */}
@@ -715,7 +721,7 @@ export default function Settings({
                 </button>
               </div>
             ) : (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <div className={`flex items-center justify-between text-xs font-bold ${currentTheme.icon}`}>
                   <div className="flex items-center gap-2">
                     <User className="w-4 h-4" />
@@ -739,16 +745,9 @@ export default function Settings({
                 {renderUserNameForm(false)}
               </div>
             )}
-
-            {/* 4. LOGOUT */}
-            <button
-              onClick={handleLogout}
-              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md mt-2"
-            >
-              <LogOut className="w-4 h-4" /> {t.logout}
-            </button>
           </div>
         ) : (
+          
           <div className="flex flex-col gap-5">
             <form onSubmit={handleEmailLogin} className="flex flex-col gap-3 border-b border-gray-300 dark:border-gray-800 pb-5">
               <p className="text-xs opacity-80">{t.loginDesc}</p>
@@ -852,6 +851,15 @@ export default function Settings({
           </div>
         )}
       </div>
+        {/* TOMBOL LOGOUT TERPISAH */}
+      {session && !isResetMode && (
+        <button
+          onClick={handleLogout}
+          className="-mt-3 w-full flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-2xl text-sm transition shadow-md cursor-pointer active:scale-95"
+        >
+          <LogOut className="w-4 h-4" /> {t.logout}
+        </button>
+      )}
 
       {/* SAKELAR SPLIT BILL FLOATING BUBBLE */}
       <div className={cardStyles}>

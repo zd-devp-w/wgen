@@ -6,6 +6,7 @@ import {
   Zap, Landmark, ChevronDown, ChevronUp, Eye, EyeOff
 } from 'lucide-react';
 
+import { turso } from './lib/turso';
 import { initDB } from './lib/db';
 import { getBudgets } from './lib/dbService';
 import { auth } from './lib/firebase';
@@ -442,7 +443,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
   const handlePrevCalendarMonth = () => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1));
   const handleNextCalendarMonth = () => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1));
 
-  // 3. OPTIMASI LOAD DATA LOKAL MURNI (OFFLINE-FIRST & NON-BLOCKING)
+  // 3. OPTIMASI LOAD DATA LOKAL + LIVE SYNC TURSO SAAT SWITCH SERVER
   const fetchDashboardData = useCallback(async () => {
     try {
       let userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid');
@@ -460,7 +461,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
 
       const db = await initDB();
 
-      // Baca transaksi & budget secara paralel langsung dari IndexedDB lokal
+      // 1. Baca lokal IndexedDB secara paralel (0ms instan)
       const [localData, localBudgetsRaw] = await Promise.all([
         db.getAllFromIndex('transactions', 'user_id', userId).catch(() => db.getAll('transactions').catch(() => [])),
         db.getAll('budgets').catch(() => [])
@@ -479,14 +480,36 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
         setAllDbTransactions([]);
       }
 
-      // Filter budget lokal untuk user dan bulan aktif
       const filteredLocalBudgets = (localBudgetsRaw || []).filter(
         b => b && String(b.user_id) === String(userId) && b.month === formattedBudgetMonthKey
       );
       setBudgets(filteredLocalBudgets);
 
-      // Sinkronisasi background (hanya jika online, tidak memblokir render awal)
+      // 2. Sinkronisasi background ke Turso aktif (SG1/JP1)
       if (navigator.onLine) {
+        turso.execute({
+          sql: `SELECT rowid, * FROM transactions WHERE user_id = ? ORDER BY date DESC, created_at DESC`,
+          args: [userId]
+        }).then(async (res) => {
+          const freshData = res.rows.map((row, index) => ({
+            ...row,
+            id: String(row.id || (row.rowid ? `turso-row-${row.rowid}` : `trx-${Date.now()}-${index}`)),
+            currency: row.currency || mainCurrency,
+            has_warranty: row.has_warranty || 0,
+            warranty_months: row.warranty_months || 0,
+            warranty_expiry: row.warranty_expiry || null,
+            is_pending: 0
+          }));
+
+          setAllDbTransactions(freshData);
+
+          // Simpan ke IndexedDB secara paralel (tidak nge-lag)
+          const tx = db.transaction('transactions', 'readwrite');
+          const store = tx.objectStore('transactions');
+          await Promise.all(freshData.map((item) => store.put(item)));
+          await tx.done;
+        }).catch(() => {});
+
         getBudgets(userId, formattedBudgetMonthKey)
           .then(freshBudgets => {
             if (freshBudgets && freshBudgets.length > 0) setBudgets(freshBudgets);
@@ -496,7 +519,7 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
     } catch (err) {
       console.error('🔴 Gagal membaca data lokal Dashboard:', err);
     }
-  }, [formattedBudgetMonthKey]);
+  }, [formattedBudgetMonthKey, mainCurrency]);
 
   useEffect(() => {
     fetchDashboardData();
@@ -513,14 +536,15 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
 
     window.addEventListener('transaction-added', handleDataChange);
     window.addEventListener('sync-completed', handleDataChange);
+    window.addEventListener('turso-server-changed', handleDataChange);
 
     return () => {
       unsubscribeAuth();
       window.removeEventListener('transaction-added', handleDataChange);
       window.removeEventListener('sync-completed', handleDataChange);
+      window.removeEventListener('turso-server-changed', handleDataChange);
     };
   }, [fetchDashboardData]);
-
   useEffect(() => {
     if (!allDbTransactions || allDbTransactions.length === 0) {
       setTotalIncome(0);

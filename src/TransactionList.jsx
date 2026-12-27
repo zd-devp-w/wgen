@@ -672,15 +672,18 @@ const downloadFileBlob = async (blob, filename) => {
             };
           });
 
-          // Simpan ke IndexedDB lokal
-          for (const item of resultData) {
-            if (item && item.id) {
-              await db.put('transactions', item);
-            }
-          }
+          // Simpan ke IndexedDB lokal secara paralel (jauh lebih cepat)
+          const tx = db.transaction('transactions', 'readwrite');
+          const store = tx.objectStore('transactions');
+          await Promise.all(
+            resultData
+              .filter((item) => item && item.id)
+              .map((item) => store.put(item))
+          );
+          await tx.done;
 
           setTransactions(resultData);
-        }).catch((err) => {
+          }).catch((err) => {
           console.warn('Turso bg fetch warning:', err.message);
         });
       }
@@ -703,9 +706,11 @@ const downloadFileBlob = async (blob, filename) => {
     });
 
     window.addEventListener('transaction-added', fetchTransactions);
+    window.addEventListener('turso-server-changed', fetchTransactions);
     return () => {
       unsubscribe();
       window.removeEventListener('transaction-added', fetchTransactions);
+      window.removeEventListener('turso-server-changed', fetchTransactions);
     };
   }, []);
 

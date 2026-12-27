@@ -19,6 +19,7 @@
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/share": "^8.0.3",
+    "@capacitor/status-bar": "^8.0.5",
     "@capgo/capacitor-native-biometric": "^8.9.1",
     "@libsql/client": "^0.18.0",
     "@supabase/server": "^1.9.2",

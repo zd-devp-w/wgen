@@ -46,6 +46,7 @@ import LoanApplyPage from './LoanApplyPage';
 import { WgenNumpadProvider } from './WgenNumpad';
 import { syncWidgetSettings } from './lib/widgetThemeSync';
 import ServerSwitchBanner from './ServerSwitchBanner';
+import HeaderLogo from './HeaderLogo';
 
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -636,7 +637,7 @@ export default function App() {
           {/* Header Ringkas Sub-App */}
           <div className="px-3 pt-3 pb-1 max-w-2xl mx-auto w-full flex justify-between items-center z-10">
             <div className="flex items-center gap-2">
-              <img src={logoHeader} alt="WGen Note Logo" className="w-8 h-8 object-contain rounded-xl shadow-md" />
+              <HeaderLogo className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md" />
             </div>
             <span className={`text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-gradient-to-r ${currentTheme.btn} text-white shadow-sm`}>
               WGEN Sub-App
@@ -947,7 +948,7 @@ export default function App() {
             onClick={() => handleTabChange('home')}
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <img src={logoHeader} alt="WGen Note Logo" className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-md" />
+            <HeaderLogo className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-lg shadow-md" />
           </motion.div>
           {isLocked && (
             <span className="text-xs bg-amber-500/10 text-amber-500 font-medium px-3 py-1 rounded-full border border-amber-500/20">

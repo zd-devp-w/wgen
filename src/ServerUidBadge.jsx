@@ -1,25 +1,45 @@
 import { useState, useEffect } from "react";
 import { ServerPlus, BadgeCheck, Eye, EyeOff } from "lucide-react";
-import { getActiveServerInfo } from "./lib/turso"; // Sesuaikan path kalau berbeda
+import { getActiveServerInfo } from "./lib/turso";
+
+const getLiveServerByTimezone = () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const offset = new Date().getTimezoneOffset(); // Asia/Tokyo = -540 (UTC+9)
+  const isJapan = tz.includes("Tokyo") || offset === -540;
+  return {
+    slot: isJapan ? 2 : 1,
+    serverLabel: isJapan ? "Server JP1" : "Server SG1",
+  };
+};
 
 export default function ServerUidBadge({ session, language, currentTheme, mode = "both" }) {
   const currentUid = session?.uid || session?.user?.uid || "";
 
-  const [info, setInfo] = useState(() => getActiveServerInfo(currentUid));
+  const [info, setInfo] = useState(() => ({
+    ...getActiveServerInfo(currentUid),
+    ...getLiveServerByTimezone(),
+  }));
   const [showUid, setShowUid] = useState(false);
 
   useEffect(() => {
     const updateInfo = () => {
-      setInfo(getActiveServerInfo(currentUid));
+      setInfo({
+        ...getActiveServerInfo(currentUid),
+        ...getLiveServerByTimezone(),
+      });
     };
 
     updateInfo();
     window.addEventListener("turso-server-changed", updateInfo);
     window.addEventListener("storage", updateInfo);
+    window.addEventListener("focus", updateInfo);
+    document.addEventListener("visibilitychange", updateInfo);
 
     return () => {
       window.removeEventListener("turso-server-changed", updateInfo);
       window.removeEventListener("storage", updateInfo);
+      window.removeEventListener("focus", updateInfo);
+      document.removeEventListener("visibilitychange", updateInfo);
     };
   }, [currentUid, language]);
 

@@ -1,20 +1,18 @@
 import { createClient } from "@libsql/client/web";
 
-// 1. Ambil Timezone Device
-const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+// --- 1. FUNGSI CEK REGION SECARA REAL-TIME ---
+function getLiveRegion() {
+  const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const userLocale = (navigator.language || navigator.userLanguage || "").toLowerCase();
+  const isUTC9 = new Date().getTimezoneOffset() === -540;
+  const isJapan =
+    userTimezone === "Asia/Tokyo" ||
+    userLocale.includes("jp") ||
+    userLocale.includes("ja") ||
+    isUTC9;
 
-// 2. Ambil Locale Sistem
-const userLocale = (navigator.language || navigator.userLanguage || "").toLowerCase();
-
-// 3. Cek Jam System (Jepang: UTC+9 / offset -540 menit)
-const isUTC9 = new Date().getTimezoneOffset() === -540;
-
-// 4. Deteksi Region Jepang (Tokyo Server vs Singapore Server)
-const isJapanRegion =
-  userTimezone === "Asia/Tokyo" ||
-  userLocale.includes("jp") ||
-  userLocale.includes("ja") ||
-  isUTC9;
+  return { userTimezone, userLocale, isUTC9, isJapan };
+}
 
 // Ambil bahasa aktif aplikasi untuk kata "Server"
 const getServerWord = () => {
@@ -29,13 +27,15 @@ const getServerWord = () => {
   return words[lang] || "Server";
 };
 
-const serverWord = getServerWord();
+function getLabels(isJapan) {
+  const word = getServerWord();
+  return {
+    slot1Label: `${word} ${isJapan ? "JP1" : "SG1"}`,
+    slot2Label: `${word} ${isJapan ? "JP2" : "SG2"}`,
+  };
+}
 
-// Label dinamis: Server JP1 / Server JP2 atau Server SG1 / Server SG2
-const slot1Label = `${serverWord} ${isJapanRegion ? "JP1" : "SG1"}`;
-const slot2Label = `${serverWord} ${isJapanRegion ? "JP2" : "SG2"}`;
-
-// Sensor UID: menyensor minimal 20 hingga maksimal 24 karakter terakhir
+// Sensor UID
 function maskUid(uid) {
   if (!uid || uid === "guest") return uid || "guest";
   const maskLen = Math.min(38, Math.max(28, Math.floor(uid.length * 0.5)));
@@ -43,85 +43,91 @@ function maskUid(uid) {
   return uid.slice(0, -maskLen) + "*".repeat(maskLen);
 }
 
-// 5. Siapkan Client Slot 1 (Primary) & Slot 2 (Secondary) sesuai Region
-const primaryUrl = isJapanRegion
-  ? import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO
-  : import.meta.env.VITE_TURSO_DATABASE_URL;
-
-const primaryToken = isJapanRegion
-  ? import.meta.env.VITE_TURSO_AUTH_TOKEN_TOKYO
-  : import.meta.env.VITE_TURSO_AUTH_TOKEN;
-
-const secondaryUrl = isJapanRegion
-  ? import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO_2
-  : import.meta.env.VITE_TURSO_DATABASE_URL_2;
-
-const secondaryToken = isJapanRegion
-  ? import.meta.env.VITE_TURSO_AUTH_TOKEN_TOKYO_2
-  : import.meta.env.VITE_TURSO_AUTH_TOKEN_2;
-
-const primaryClient = createClient({
-  url: primaryUrl,
-  authToken: primaryToken,
+// --- 2. SIAPKAN CLIENT SG & JP SEKALIGUS (TANPA PERLU REFRESH) ---
+const sgPrimary = createClient({
+  url: import.meta.env.VITE_TURSO_DATABASE_URL,
+  authToken: import.meta.env.VITE_TURSO_AUTH_TOKEN,
 });
 
-const secondaryClient =
-  secondaryUrl && secondaryToken
+const sgSecondary =
+  import.meta.env.VITE_TURSO_DATABASE_URL_2 && import.meta.env.VITE_TURSO_AUTH_TOKEN_2
     ? createClient({
-        url: secondaryUrl,
-        authToken: secondaryToken,
+        url: import.meta.env.VITE_TURSO_DATABASE_URL_2,
+        authToken: import.meta.env.VITE_TURSO_AUTH_TOKEN_2,
       })
     : null;
 
-console.log(`[Turso DB] Timezone: "${userTimezone}" | Locale: "${userLocale}" | IsUTC+9: ${isUTC9}`);
-console.log(`[Turso DB] Detected Region: ${isJapanRegion ? "Japan 🇯🇵" : "Outside Japan (Default Singapore) 🇸🇬"}`);
-console.log(`[Turso DB] Dual-Slot Mode: ${secondaryClient ? `ACTIVE (${slot1Label} & ${slot2Label}) ✅` : `SINGLE (${slot1Label} Only)`}`);
+const jpPrimary = createClient({
+  url: import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO,
+  authToken: import.meta.env.VITE_TURSO_AUTH_TOKEN_TOKYO,
+});
 
-// --- LOGIKA PEMBAGI SLOT (SHARDING) ---
+const jpSecondary =
+  import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO_2 && import.meta.env.VITE_TURSO_AUTH_TOKEN_TOKYO_2
+    ? createClient({
+        url: import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO_2,
+        authToken: import.meta.env.VITE_TURSO_AUTH_TOKEN_TOKYO_2,
+      })
+    : null;
+
+// Ambil pasangan client aktif saat ini
+function getActiveClients() {
+  const region = getLiveRegion();
+  const primaryClient = region.isJapan ? jpPrimary : sgPrimary;
+  const secondaryClient = region.isJapan ? jpSecondary : sgSecondary;
+  const { slot1Label, slot2Label } = getLabels(region.isJapan);
+  return { ...region, primaryClient, secondaryClient, slot1Label, slot2Label };
+}
+
+// Log awal saat startup
+const initInfo = getActiveClients();
+console.log(`[Turso DB] Timezone: "${initInfo.userTimezone}" | Locale: "${initInfo.userLocale}" | IsUTC+9: ${initInfo.isUTC9}`);
+console.log(`[Turso DB] Detected Region: ${initInfo.isJapan ? "Japan 🇯🇵" : "Outside Japan (Default Singapore) 🇸🇬"}`);
+console.log(`[Turso DB] Dual-Slot Mode: ${initInfo.secondaryClient ? `ACTIVE (${initInfo.slot1Label} & ${initInfo.slot2Label}) ✅` : `SINGLE (${initInfo.slot1Label} Only)`}`);
+
+// --- 3. LOGIKA PEMBAGI SLOT (SHARDING) ---
 function isSecondSlot(userId) {
   if (!userId || userId === "guest") return false;
   let hash = 0;
   for (let i = 0; i < userId.length; i++) {
     hash += userId.charCodeAt(i);
   }
-  return hash % 2 === 1; // Ganjil -> Slot 2 (SG2/JP2), Genap -> Slot 1 (SG1/JP1)
+  return hash % 2 === 1;
 }
 
-// Pencatat agar log di F12 tidak muncul berulang-ulang (cukup sekali per user)
-const loggedUsers = new Set();
-function logRoutingOnce(userId, message) {
-  const key = userId || "guest";
-  if (!loggedUsers.has(key)) {
-    loggedUsers.add(key);
+const loggedKeys = new Set();
+function logRoutingOnce(key, message) {
+  if (!loggedKeys.has(key)) {
+    loggedKeys.add(key);
     console.log(message);
   }
 }
 
-// Menentukan client mana yang dipakai untuk userId tertentu
+// Menentukan client mana yang dipakai secara dinamis
 async function resolveClientForUser(userId) {
+  const { isJapan, primaryClient, secondaryClient, slot1Label, slot2Label } = getActiveClients();
   const safeUid = maskUid(userId);
+  const regionKey = isJapan ? "JP" : "SG";
 
   if (!secondaryClient || !userId || !isSecondSlot(userId)) {
     logRoutingOnce(
-      userId,
+      `${regionKey}_${userId || "guest"}`,
       `[Turso Router] UID: ${safeUid} (Genap/Default) -> Masuk ${slot1Label} ✅`
     );
     return primaryClient;
   }
 
-  // Cek cache lokal agar tidak query cek ke Slot 1 berulang kali
   const cacheKey = `wgen_db_slot_${userId}`;
   const savedSlot = localStorage.getItem(cacheKey);
   if (savedSlot === "1") {
-    logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
+    logRoutingOnce(`${regionKey}_${userId}`, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
     return primaryClient;
   }
   if (savedSlot === "2") {
-    logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
+    logRoutingOnce(`${regionKey}_${userId}`, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
     return secondaryClient;
   }
 
-  // Cek apakah user lama ini sudah punya data di Slot 1
   try {
     const checkOld = await primaryClient.execute({
       sql: `SELECT 1 FROM transactions WHERE user_id = ? 
@@ -133,7 +139,7 @@ async function resolveClientForUser(userId) {
 
     if (checkOld.rows.length > 0) {
       localStorage.setItem(cacheKey, "1");
-      logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
+      logRoutingOnce(`${regionKey}_${userId}`, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
       return primaryClient;
     }
   } catch (err) {
@@ -143,11 +149,11 @@ async function resolveClientForUser(userId) {
 
   localStorage.setItem(cacheKey, "2");
   window.dispatchEvent(new CustomEvent("turso-server-changed", { detail: { userId } }));
-  logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
+  logRoutingOnce(`${regionKey}_${userId}`, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
   return secondaryClient;
 }
 
-// --- SMART ROUTER: Menganalisis Query Otomatis ---
+// --- 4. SMART ROUTER ---
 const QR_LOAN_TABLES = [
   "lender_qr_links",
   "loan_applications",
@@ -155,32 +161,27 @@ const QR_LOAN_TABLES = [
   "deleted_loan_tickets",
 ];
 
-// Mengekstrak user_id (Firebase UID biasanya 28 karakter alfanumerik) dari query/args
 function extractUserIdFromQuery(sql, args) {
   const lowerSql = (sql || "").toLowerCase();
-
-  // 1. Jika menyentuh tabel QR Loan antar-user -> WAJIB selalu ke Slot 1 (SG1 / JP1)
   if (QR_LOAN_TABLES.some((tbl) => lowerSql.includes(tbl))) {
-    return null; // null = otomatis pakai primaryClient (SG1 / JP1)
+    return null;
   }
-
-  // 2. Cari nilai Firebase UID di dalam args (umumnya string 20-36 karakter tanpa spasi)
   if (Array.isArray(args)) {
     const uidCandidate = args.find(
       (arg) =>
         typeof arg === "string" &&
         /^[a-zA-Z0-9_-]{20,36}$/.test(arg) &&
-        !arg.includes("-") // Hindari UUID biasa jika formatnya pakai tanda hubung standar
+        !arg.includes("-")
     );
     if (uidCandidate) return uidCandidate;
   }
-
   return null;
 }
 
-// Ekspor 'turso' tetap sama persis cara pakainya di seluruh aplikasi!
+// Ekspor 'turso' tetap sama cara pakainya di seluruh aplikasi!
 export const turso = {
   async execute(stmt) {
+    const { primaryClient } = getActiveClients();
     if (typeof stmt === "string") {
       return primaryClient.execute(stmt);
     }
@@ -190,7 +191,6 @@ export const turso = {
   },
 
   async batch(stmts, mode) {
-    // Ambil sampel query pertama dalam batch untuk menentukan database tujuan
     const firstStmt = Array.isArray(stmts) && stmts.length > 0 ? stmts[0] : null;
     const targetUserId =
       firstStmt && typeof firstStmt === "object"
@@ -201,36 +201,37 @@ export const turso = {
   },
 
   async transaction(mode) {
+    const { primaryClient } = getActiveClients();
     return primaryClient.transaction(mode);
   },
 
   close() {
-    primaryClient.close();
-    if (secondaryClient) secondaryClient.close();
+    sgPrimary.close();
+    if (sgSecondary) sgSecondary.close();
+    jpPrimary.close();
+    if (jpSecondary) jpSecondary.close();
   },
 };
 
-// Ekspos juga secara eksplisit jika sewaktu-waktu butuh akses langsung
-export { primaryClient, secondaryClient, resolveClientForUser };
-// Format tampilan UI: 7 karakter random
+export { resolveClientForUser };
+export const primaryClient = initInfo.primaryClient;
+export const secondaryClient = initInfo.secondaryClient;
+
 export function getShortUid(uid) {
   if (!uid || uid === "guest") return "guest";
   return `${uid.slice(6, 13)}  `;
 }
 
-// Ambil info server aktif secara langsung (real-time)
 export function getActiveServerInfo(userId) {
-  const word = getServerWord();
-  const s1 = `${word} ${isJapanRegion ? "JP1" : "SG1"}`;
-  const s2 = `${word} ${isJapanRegion ? "JP2" : "SG2"}`;
+  const { isJapan, secondaryClient: sec, slot1Label, slot2Label } = getActiveClients();
   const safeUid = getShortUid(userId);
 
-  if (!secondaryClient || !userId || !isSecondSlot(userId)) {
+  if (!sec || !userId || !isSecondSlot(userId)) {
     return {
       uid: safeUid,
-      serverCode: isJapanRegion ? "JP1" : "SG1",
-      serverLabel: s1,
-      region: isJapanRegion ? "Japan 🇯🇵" : "Singapore 🇸🇬",
+      serverCode: isJapan ? "JP1" : "SG1",
+      serverLabel: slot1Label,
+      region: isJapan ? "Japan 🇯🇵" : "Singapore 🇸🇬",
       slot: 1,
     };
   }
@@ -240,20 +241,16 @@ export function getActiveServerInfo(userId) {
 
   return {
     uid: safeUid,
-    serverCode: isJapanRegion ? (isSlot2 ? "JP2" : "JP1") : (isSlot2 ? "SG2" : "SG1"),
-    serverLabel: isSlot2 ? s2 : s1,
-    region: isJapanRegion ? "Japan 🇯🇵" : "Singapore 🇸🇬",
+    serverCode: isJapan ? (isSlot2 ? "JP2" : "JP1") : (isSlot2 ? "SG2" : "SG1"),
+    serverLabel: isSlot2 ? slot2Label : slot1Label,
+    region: isJapan ? "Japan 🇯🇵" : "Singapore 🇸🇬",
     slot: isSlot2 ? 2 : 1,
   };
 }
 
-/**
- * 🟢 Helper Function untuk menyimpan transaksi ke Turso SQLite (Wajib sertakan user_id)
- */
 export async function addTransaction(transaction) {
   const { title, amount, type, category, payment_method, date, user_id } = transaction;
-
-  const result = await turso.execute({
+  return turso.execute({
     sql: `INSERT INTO transactions (title, amount, type, category, payment_method, date, user_id) 
           VALUES (?, ?, ?, ?, ?, ?, ?)`,
     args: [
@@ -266,6 +263,4 @@ export async function addTransaction(transaction) {
       user_id || "guest",
     ],
   });
-
-  return result;
 }

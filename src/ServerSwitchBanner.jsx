@@ -18,6 +18,11 @@ export default function ServerSwitchBanner({ currentTheme, language = 'id' }) {
       const lastServer = localStorage.getItem('wgen_last_notified_server');
 
       if (lastServer !== currentServer) {
+        localStorage.setItem('wgen_last_notified_server', currentServer);
+        // 1. Update ServerUidBadge & komponen lain DULUAN (instan 0ms)
+        window.dispatchEvent(new Event('turso-server-changed'));
+
+        // 2. Baru munculkan banner notifikasi
         const textByLang = {
           id: `Beralih ke ${currentServer}`,
           jp: `${currentServer} に切替`,
@@ -25,14 +30,12 @@ export default function ServerSwitchBanner({ currentTheme, language = 'id' }) {
           ar: `التبديل إلى ${currentServer}`,
           cn: `已切换至 ${currentServer}`,
         };
-
         setActiveNotice(textByLang[language] || textByLang.id);
-        localStorage.setItem('wgen_last_notified_server', currentServer);
-      }
+      }    
     };
 
     checkServerSwitch();
-    const interval = setInterval(checkServerSwitch, 2000);
+    const interval = setInterval(checkServerSwitch, 1500);
 
     const handleFocus = () => checkServerSwitch();
     window.addEventListener('focus', handleFocus);
