@@ -26,7 +26,7 @@ import {
   HelpCircle,
   Calculator,
 } from 'lucide-react';
-import { authenticateAndroidBiometric, isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
+import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
 
 export const getThemeStyles = (themeId) => {
   const styles = {
@@ -62,8 +62,20 @@ export default function Settings({
   const [inputDevName, setInputDevName] = useState(devBrandName || 'Z.D Dev');
 
   const [email, setEmail] = useState('');
+  const [showEmail, setShowEmail] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Sensor email saat sudah login: sisakan 3-5 huruf terakhir sebelum @ (tanpa mata)
+  const maskEmail = (rawEmail) => {
+    if (!rawEmail || !rawEmail.includes('@')) return rawEmail || '';
+    const [localPart, domain] = rawEmail.split('@');
+    if (localPart.length <= 3) return `***@${domain}`;
+    const visibleCount = Math.min(5, Math.max(3, localPart.length - 3));
+    const visiblePart = localPart.slice(-visibleCount);
+    const hiddenPart = '*'.repeat(localPart.length - visibleCount);
+    return `${hiddenPart}${visiblePart}@${domain}`;
+  };
 
   const [newPassword, setNewPassword] = useState('');
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
@@ -72,15 +84,14 @@ export default function Settings({
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [manualLink, setManualLink] = useState('');
 
-
-
   // --- STATE SAKELAR SPLIT BILL FLOATING BUBBLE ---
   const [showSplitBill, setShowSplitBill] = useState(() => {
     return localStorage.getItem('wgen_show_split_bill') === 'true';
   });
-// 🟢 STATE BIOMETRIK
+
+  // 🟢 STATE BIOMETRIK
   const [useBiometric, setUseBiometric] = useState(() => {
-   return localStorage.getItem('wgen_use_biometric') === 'true';
+    return localStorage.getItem('wgen_use_biometric') === 'true';
   });  
 
   const handleToggleSplitBill = (e) => {
@@ -90,7 +101,7 @@ export default function Settings({
     window.dispatchEvent(new Event('split-bill-setting-changed'));
   };
 
-// --- STATE & HANDLER PROTEKSI BIOMETRIK ANDROID ---
+  // --- STATE & HANDLER PROTEKSI BIOMETRIK ANDROID ---
   const handleToggleBiometric = async (e) => {
     const isChecked = e.target.checked;
 
@@ -125,39 +136,6 @@ export default function Settings({
       localStorage.removeItem("wgen_biometric_credential_id");
       window.dispatchEvent(new Event('biometric-setting-changed'));
     }
-  };
-   
-  // --- HANDLER FORMAT INPUT NOMINAL DENGAN PEMISAH RIBUAN ---
-  const handleCalcAmountChange = (e) => {
-    const rawValue = e.target.value.replace(/,/g, '');
-    if (rawValue === '' || !isNaN(rawValue)) {
-      if (rawValue === '') {
-        setCalcAmount('');
-      } else {
-        const parts = rawValue.split('.');
-        parts[0] = Number(parts[0]).toLocaleString('en-US');
-        setCalcAmount(parts.join('.'));
-      }
-    }
-  };
-
-  const calculateResult = () => {
-    const cleanAmount = calcAmount.toString().replace(/,/g, '');
-    const amt = parseFloat(cleanAmount) || 0;
-    if (!rawRates[fromCurr] || !rawRates[toCurr]) return '0';
-
-    const amountInUSD = amt / rawRates[fromCurr];
-    const finalAmount = amountInUSD * rawRates[toCurr];
-
-    if (finalAmount === 0) return '0';
-    if (finalAmount < 1) {
-      return finalAmount.toLocaleString('en-US', { maximumSignificantDigits: 3 });
-    }
-
-    return finalAmount.toLocaleString('en-US', { 
-      minimumFractionDigits: 1, 
-      maximumFractionDigits: 3 
-    });
   };
 
   // --- OPSI & LOKALISASI BHS ---
@@ -538,29 +516,53 @@ export default function Settings({
     }
   };
 
-    const currencies = [
-      { code: 'AED', label: 'AED (DH - UAE Dirham)' },
-      { code: 'AUD', label: 'AUD (A$ - Australian)' },
-      { code: 'CNY', label: 'CNY (¥ - Chinese Yuan)' },
-      { code: 'EUR', label: 'EUR (€ - Euro)' },
-      { code: 'GBP', label: 'GBP (£ - British Pound)' },
-      { code: 'IDR', label: 'IDR (Rp - Rupiah)' },
-      { code: 'JPY', label: 'JPY (¥ - Japanese Yen)' },
-      { code: 'KRW', label: 'KRW (₩ - South Korean)' },
-      { code: 'MYR', label: 'MYR (RM - Malaysian)' },
-      { code: 'SAR', label: 'SAR (﷼ - Saudi Riyal)' },
-      { code: 'SGD', label: 'SGD (S$ - Singapore)' },
-      { code: 'THB', label: 'THB (฿ - Thai Baht)' },
-      { code: 'USD', label: 'USD ($ - US Dollar)' },
-    ];
-    const languages = [
-      { code: 'id', label: 'Bahasa Indonesia' }, { code: 'jp', label: '日本語 (Japanese)' }, { code: 'en', label: 'English (US)' }, { code: 'ar', label: 'العربية (Arabic)' }, { code: 'cn', label: '中文 (Chinese)' },
-    ];
+  const currencies = [
+    { code: 'AED', label: 'AED (DH - UAE Dirham)' },
+    { code: 'AUD', label: 'AUD (A$ - Australian)' },
+    { code: 'CNY', label: 'CNY (¥ - Chinese Yuan)' },
+    { code: 'EUR', label: 'EUR (€ - Euro)' },
+    { code: 'GBP', label: 'GBP (£ - British Pound)' },
+    { code: 'IDR', label: 'IDR (Rp - Rupiah)' },
+    { code: 'JPY', label: 'JPY (¥ - Japanese Yen)' },
+    { code: 'KRW', label: 'KRW (₩ - South Korean)' },
+    { code: 'MYR', label: 'MYR (RM - Malaysian)' },
+    { code: 'SAR', label: 'SAR (﷼ - Saudi Riyal)' },
+    { code: 'SGD', label: 'SGD (S$ - Singapore)' },
+    { code: 'THB', label: 'THB (฿ - Thai Baht)' },
+    { code: 'USD', label: 'USD ($ - US Dollar)' },
+  ];
+  const languages = [
+    { code: 'id', label: 'Bahasa Indonesia' },
+    { code: 'jp', label: '日本語 (Japanese)' },
+    { code: 'en', label: 'English (US)' },
+    { code: 'ar', label: 'العربية (Arabic)' },
+    { code: 'cn', label: '中文 (Chinese)' },
+  ];
 
   const cardStyles = "bg-gray-200/80 dark:bg-gray-950 border border-gray-300 dark:border-gray-900 p-5 rounded-3xl shadow-sm flex flex-col gap-4";
   const inputStyles = "bg-gray-100/50 dark:bg-gray-900/50 p-3 rounded-xl border border-gray-300 dark:border-gray-800 text-sm font-semibold focus:outline-none";
 
   const isUnlocked = Boolean(session && userName && userName.trim());
+
+  const renderUserNameForm = (disabled = false) => (
+    <form onSubmit={handleUpdateName} className="flex gap-2 mt-1">
+      <input
+        type="text"
+        value={inputName}
+        onChange={(e) => setInputName(e.target.value)}
+        disabled={disabled}
+        className={`flex-1 ${inputStyles} ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+        placeholder={t.namePlaceholder}
+      />
+      <button
+        type="submit"
+        disabled={disabled}
+        className={`bg-gradient-to-r ${currentTheme.btn} text-white font-extrabold px-5 py-2.5 rounded-xl text-sm transition shadow-md ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+      >
+        {t.save}
+      </button>
+    </form>
+  );
 
   return (
     <div className="flex flex-col gap-6 max-w-xl mx-auto w-full pb-10 text-gray-800 dark:text-gray-200 relative">
@@ -627,10 +629,27 @@ export default function Settings({
           </form>
         ) : session ? (
           <div className="flex flex-col gap-3">
-            <p className="text-xs opacity-80">{t.loggedInAs} <strong className="text-gray-900 dark:text-white">{session.email || (session.user && session.user.email)}</strong></p>
+            <p className="text-xs opacity-80">
+              {t.loggedInAs}{' '}
+              <strong className="text-gray-900 dark:text-white">
+                {maskEmail(session.email || (session.user && session.user.email))}
+              </strong>
+            </p>
+
+            {/* USER NAME PINDAH KE SINI SAAT SUDAH LOGIN */}
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-gray-300 dark:border-gray-800">
+              <div className={`flex items-center gap-2 text-xs font-bold ${currentTheme.icon}`}>
+                <User className="w-4 h-4" />
+                <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                  {t.profile}
+                </span>
+              </div>
+              {renderUserNameForm(false)}
+            </div>
+
             <button
               onClick={handleLogout}
-              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md"
+              className="flex items-center justify-center gap-2 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md mt-1"
             >
               <LogOut className="w-4 h-4" /> {t.logout}
             </button>
@@ -640,13 +659,23 @@ export default function Settings({
             <form onSubmit={handleEmailLogin} className="flex flex-col gap-3 border-b border-gray-300 dark:border-gray-800 pb-5">
               <p className="text-xs opacity-80">{t.loginDesc}</p>
               
-              <input 
-                type="email" 
-                placeholder={t.emailPlaceholder} 
-                value={email} 
-                onChange={(e) => setEmail(e.target.value)} 
-                className={inputStyles} 
-              />
+              <div className="relative flex items-center">
+                <input 
+                  type={showEmail ? "text" : "password"} 
+                  placeholder={t.emailPlaceholder} 
+                  value={email} 
+                  onChange={(e) => setEmail(e.target.value)} 
+                  className={`${inputStyles} w-full pr-10`} 
+                  autoComplete="email"
+                />
+                <button 
+                  type="button"
+                  onClick={() => setShowEmail(!showEmail)}
+                  className="absolute right-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
+                >
+                  {showEmail ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
 
               <div className="relative flex items-center">
                 <input 
@@ -658,10 +687,14 @@ export default function Settings({
                 />
                 <button 
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
+                  onPointerDown={() => setShowPassword(true)}
+                  onPointerUp={() => setShowPassword(false)}
+                  onPointerLeave={() => setShowPassword(false)}
+                  onPointerCancel={() => setShowPassword(false)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="absolute right-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none select-none touch-none"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? <Eye className="w-4 h-4 text-emerald-500" /> : <EyeOff className="w-4 h-4" />}
                 </button>
               </div>
 
@@ -758,7 +791,6 @@ export default function Settings({
               <Lock className="w-5 h-5" />
             </div>
             <div className="flex flex-col">
-              {/* 🟢 SUDAH DINAMIS SESUAI BAHASA */}
               <span className="text-sm font-bold text-gray-900 dark:text-white">{t.bioTitle}</span>
               <span className="text-xs text-gray-500 dark:text-gray-400">{t.bioDesc}</span>
             </div>
@@ -786,31 +818,23 @@ export default function Settings({
         </select>
       </div>
 
-      {/* USER NAME CARD */}
-      <div className={cardStyles}>
-        <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <User className="w-5 h-5" /> 
-            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.profile}</span>
+      {/* USER NAME CARD - Hanya muncul & TERKUNCI saat belum login */}
+      {!session && (
+        <div className={`${cardStyles} opacity-50 pointer-events-none select-none`}>
+          <div className="flex justify-between items-center">
+            <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
+              <User className="w-5 h-5" />
+              <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                {t.profile}
+              </span>
+            </div>
+            <Lock className="w-4 h-4 text-gray-500" />
           </div>
+          {renderUserNameForm(true)}
         </div>
-        
-        <form onSubmit={handleUpdateName} className="flex gap-2 mt-1">
-          <input
-            type="text" 
-            value={inputName} 
-            onChange={(e) => setInputName(e.target.value)}
-            className={`flex-1 ${inputStyles}`} 
-            placeholder={t.namePlaceholder}
-          />
-          <button type="submit" className={`bg-gradient-to-r ${currentTheme.btn} text-white font-extrabold px-5 py-2.5 rounded-xl text-sm transition shadow-md`}>
-            {t.save}
-          </button>
-        </form>
-      </div>
+      )}
 
       <div className={`flex flex-col gap-6 relative transition ${!isUnlocked ? 'opacity-50 pointer-events-none select-none' : ''}`}>
-        
         {!isUnlocked && (
           <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
             <div className="bg-amber-500/90 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold pointer-events-auto backdrop-blur-md">
@@ -821,26 +845,26 @@ export default function Settings({
         )}
 
         {/* MAIN CURRENCY CARD */}
-      <div className={cardStyles}>
-        <div className="flex justify-between items-center">
-          <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
-            <ArrowRightLeft className="w-5 h-5" />
-            <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-              {t.currTitle || 'Mata Uang Utama'}
-            </span>
+        <div className={cardStyles}>
+          <div className="flex justify-between items-center">
+            <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
+              <ArrowRightLeft className="w-5 h-5" />
+              <span className={`bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                {t.currTitle || 'Mata Uang Utama'}
+              </span>
+            </div>
           </div>
-        </div>
 
-        <select 
-          value={mainCurrency} 
-          onChange={(e) => handleCurrencyChange(e.target.value)} 
-          className={`${inputStyles} cursor-pointer w-full`}
-        >
-          {currencies.map((c) => (
-            <option key={c.code} value={c.code}>{c.label}</option>
-          ))}
-        </select>
-      </div>
+          <select 
+            value={mainCurrency} 
+            onChange={(e) => handleCurrencyChange(e.target.value)} 
+            className={`${inputStyles} cursor-pointer w-full`}
+          >
+            {currencies.map((c) => (
+              <option key={c.code} value={c.code}>{c.label}</option>
+            ))}
+          </select>
+        </div>
 
         {/* THEME CARD */}
         <div className={cardStyles}>
@@ -890,7 +914,6 @@ export default function Settings({
             <Code2 className={`w-6 h-6 ${currentTheme.icon}`} />
           </button>
         </div>
-
       </div>
 
       {/* POPUP MODAL CARA LUPA PASSWORD */}
@@ -1030,7 +1053,6 @@ export default function Settings({
           </div>
         </div>
       )}
-
     </div>
   );
 }

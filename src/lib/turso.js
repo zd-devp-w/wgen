@@ -10,13 +10,41 @@ const userLocale = (navigator.language || navigator.userLanguage || "").toLowerC
 const isUTC9 = new Date().getTimezoneOffset() === -540;
 
 // 4. Deteksi Region Jepang (Tokyo Server vs Singapore Server)
-const isJapanRegion = 
-  userTimezone === "Asia/Tokyo" || 
-  userLocale.includes("jp") || 
-  userLocale.includes("ja") || 
+const isJapanRegion =
+  userTimezone === "Asia/Tokyo" ||
+  userLocale.includes("jp") ||
+  userLocale.includes("ja") ||
   isUTC9;
 
-// 5. Siapkan Client Akun 1 (Primary) & Akun 2 (Secondary) sesuai Region
+// Ambil bahasa aktif aplikasi untuk kata "Server"
+const getServerWord = () => {
+  const lang = localStorage.getItem("wgen_lang") || "id";
+  const words = {
+    id: "Server",
+    jp: "サーバー",
+    en: "Server",
+    ar: "خادم",
+    cn: "服务器",
+  };
+  return words[lang] || "Server";
+};
+
+const serverWord = getServerWord();
+
+// Label dinamis: Server JP1 / Server JP2 atau Server SG1 / Server SG2
+const slot1Label = `${serverWord} ${isJapanRegion ? "JP1" : "SG1"}`;
+const slot2Label = `${serverWord} ${isJapanRegion ? "JP2" : "SG2"}`;
+
+// Sensor UID: menyensor minimal 5 hingga maksimal 8 karakter terakhir
+// Sensor UID: menyensor minimal 7 hingga maksimal 12 karakter terakhir
+function maskUid(uid) {
+  if (!uid || uid === "guest") return uid || "guest";
+  const maskLen = Math.min(24, Math.max(20, Math.floor(uid.length * 0.5)));
+  if (uid.length <= maskLen) return "*".repeat(uid.length);
+  return uid.slice(0, -maskLen) + "*".repeat(maskLen);
+}
+
+// 5. Siapkan Client Slot 1 (Primary) & Slot 2 (Secondary) sesuai Region
 const primaryUrl = isJapanRegion
   ? import.meta.env.VITE_TURSO_DATABASE_URL_TOKYO
   : import.meta.env.VITE_TURSO_DATABASE_URL;
@@ -38,25 +66,26 @@ const primaryClient = createClient({
   authToken: primaryToken,
 });
 
-const secondaryClient = secondaryUrl && secondaryToken
-  ? createClient({
-      url: secondaryUrl,
-      authToken: secondaryToken,
-    })
-  : null;
+const secondaryClient =
+  secondaryUrl && secondaryToken
+    ? createClient({
+        url: secondaryUrl,
+        authToken: secondaryToken,
+      })
+    : null;
 
 console.log(`[Turso DB] Timezone: "${userTimezone}" | Locale: "${userLocale}" | IsUTC+9: ${isUTC9}`);
 console.log(`[Turso DB] Detected Region: ${isJapanRegion ? "Japan 🇯🇵" : "Outside Japan (Default Singapore) 🇸🇬"}`);
-console.log(`[Turso DB] Dual-Slot Mode: ${secondaryClient ? "ACTIVE (Akun 1 & 2) ✅" : "SINGLE (Akun 1 Only)"}`);
+console.log(`[Turso DB] Dual-Slot Mode: ${secondaryClient ? `ACTIVE (${slot1Label} & ${slot2Label}) ✅` : `SINGLE (${slot1Label} Only)`}`);
 
-// --- LOGIKA PEMBAGI AKUN (SHARDING) ---
+// --- LOGIKA PEMBAGI SLOT (SHARDING) ---
 function isSecondSlot(userId) {
   if (!userId || userId === "guest") return false;
   let hash = 0;
   for (let i = 0; i < userId.length; i++) {
     hash += userId.charCodeAt(i);
   }
-  return hash % 2 === 1; // Ganjil -> Akun 2, Genap -> Akun 1
+  return hash % 2 === 1; // Ganjil -> Slot 2 (SG2/JP2), Genap -> Slot 1 (SG1/JP1)
 }
 
 // Pencatat agar log di F12 tidak muncul berulang-ulang (cukup sekali per user)
@@ -71,27 +100,29 @@ function logRoutingOnce(userId, message) {
 
 // Menentukan client mana yang dipakai untuk userId tertentu
 async function resolveClientForUser(userId) {
+  const safeUid = maskUid(userId);
+
   if (!secondaryClient || !userId || !isSecondSlot(userId)) {
     logRoutingOnce(
       userId,
-      `[Turso Router] UID: ${userId || "guest"} (Genap/Default) -> Masuk AKUN 1 ✅`
+      `[Turso Router] UID: ${safeUid} (Genap/Default) -> Masuk ${slot1Label} ✅`
     );
     return primaryClient;
   }
 
-  // Cek cache lokal agar tidak query cek ke Akun 1 berulang kali
+  // Cek cache lokal agar tidak query cek ke Slot 1 berulang kali
   const cacheKey = `wgen_db_slot_${userId}`;
   const savedSlot = localStorage.getItem(cacheKey);
   if (savedSlot === "1") {
-    logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Lama) -> Masuk AKUN 1 ✅`);
+    logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
     return primaryClient;
   }
   if (savedSlot === "2") {
-    logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Baru) -> Masuk AKUN 2 🚀`);
+    logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
     return secondaryClient;
   }
 
-  // Cek apakah user lama ini sudah punya data di Akun 1
+  // Cek apakah user lama ini sudah punya data di Slot 1
   try {
     const checkOld = await primaryClient.execute({
       sql: `SELECT 1 FROM transactions WHERE user_id = ? 
@@ -103,16 +134,16 @@ async function resolveClientForUser(userId) {
 
     if (checkOld.rows.length > 0) {
       localStorage.setItem(cacheKey, "1");
-      logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Lama) -> Masuk AKUN 1 ✅`);
+      logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Lama) -> Masuk ${slot1Label} ✅`);
       return primaryClient;
     }
   } catch (err) {
-    console.warn("[Turso DB] Gagal cek user lama, fallback ke Akun 1:", err);
+    console.warn(`[Turso DB] Gagal cek user lama, fallback ke ${slot1Label}:`, err);
     return primaryClient;
   }
 
   localStorage.setItem(cacheKey, "2");
-  logRoutingOnce(userId, `[Turso Router] UID: ${userId} (Ganjil, User Baru) -> Masuk AKUN 2 🚀`);
+  logRoutingOnce(userId, `[Turso Router] UID: ${safeUid} (Ganjil, User Baru) -> Masuk ${slot2Label} 🚀`);
   return secondaryClient;
 }
 
@@ -128,9 +159,9 @@ const QR_LOAN_TABLES = [
 function extractUserIdFromQuery(sql, args) {
   const lowerSql = (sql || "").toLowerCase();
 
-  // 1. Jika menyentuh tabel QR Loan antar-user -> WAJIB selalu ke Akun 1
+  // 1. Jika menyentuh tabel QR Loan antar-user -> WAJIB selalu ke Slot 1 (SG1 / JP1)
   if (QR_LOAN_TABLES.some((tbl) => lowerSql.includes(tbl))) {
-    return null; // null = otomatis pakai primaryClient (Akun 1)
+    return null; // null = otomatis pakai primaryClient (SG1 / JP1)
   }
 
   // 2. Cari nilai Firebase UID di dalam args (umumnya string 20-36 karakter tanpa spasi)
