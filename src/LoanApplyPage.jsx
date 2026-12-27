@@ -954,6 +954,20 @@ const activeSrvLabel =
     };
   }, [tokenParam, activeSrv, activeSrvLabel]);
 
+  const handleManualReload = () => {
+    const activeTicket = (ticketInput || ticketParam || '').trim();
+    if (activeTicket) {
+      setTicketError('');
+      fetchTicketStatus(activeTicket);
+    }
+    if (tokenParam) {
+      window.dispatchEvent(
+        new CustomEvent('turso-server-changed', { detail: { server: activeSrv } })
+      );
+    } else if (!activeTicket) {
+      window.location.reload();
+    }
+  };
   const handlePhotoUpload = async (field, e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -3072,6 +3086,25 @@ const activeSrvLabel =
     );
   }
 
+  if (tokenError) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-4 transition-colors duration-200 ${ui.pageBg}`}>
+        <div className={`relative max-w-md w-full border rounded-xl p-6 text-center space-y-3 ${ui.cardBg}`}>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            title="Reload"
+            className={`absolute top-3 right-3 w-7 h-7 flex items-center justify-center rounded-full border text-sm font-bold hover:opacity-80 active:rotate-180 transition-transform ${ui.badgeMono}`}
+          >
+            ↻
+          </button>
+          <div className="text-red-500 font-semibold text-base">Tautan Tidak Tersedia</div>
+          <p className={`text-xs ${ui.mutedText}`}>{tokenError}</p>
+          <ServerSwitchBanner isDarkMode={isDarkMode} />
+        </div>
+      </div>
+    );
+  }
   // =========================================================================
   // TAMPILAN 3: BUKTI PENGIRIMAN & LINK TRACKING STATUS OTOMATIS
   // =========================================================================

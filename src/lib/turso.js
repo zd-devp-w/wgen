@@ -1,19 +1,33 @@
 import { createClient } from "@libsql/client/web";
 
 // --- 1. FUNGSI CEK REGION SECARA REAL-TIME ---
+// --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: URL ?srv= > LOCALSTORAGE > TIMEZONE) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
   const userLocale = (navigator.language || navigator.userLanguage || "").toLowerCase();
   const isUTC9 = new Date().getTimezoneOffset() === -540;
-  const isJapan =
-    userTimezone === "Asia/Tokyo" ||
-    userLocale.includes("jp") ||
-    userLocale.includes("ja") ||
-    isUTC9;
 
-  return { userTimezone, userLocale, isUTC9, isJapan };
+  let forcedSrv = "";
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    forcedSrv = (params.get("srv") || "").toUpperCase();
+  }
+
+  let isJapan;
+  if (forcedSrv === "JP1" || forcedSrv === "JP2") {
+    isJapan = true;
+  } else if (forcedSrv === "SG1" || forcedSrv === "SG2") {
+    isJapan = false;
+  } else {
+    isJapan =
+      userTimezone === "Asia/Tokyo" ||
+      userLocale.includes("jp") ||
+      userLocale.includes("ja") ||
+      isUTC9;
+  }
+
+  return { userTimezone, userLocale, isUTC9, isJapan, forcedSrv };
 }
-
 // Ambil bahasa aktif aplikasi untuk kata "Server"
 const getServerWord = () => {
   const lang = localStorage.getItem("wgen_lang") || "id";
@@ -82,7 +96,11 @@ function getActiveClients() {
 // Log awal saat startup
 const initInfo = getActiveClients();
 console.log(`[Turso DB] Timezone: "${initInfo.userTimezone}" | Locale: "${initInfo.userLocale}" | IsUTC+9: ${initInfo.isUTC9}`);
-console.log(`[Turso DB] Detected Region: ${initInfo.isJapan ? "Japan 🇯🇵" : "Outside Japan (Default Singapore) 🇸🇬"}`);
+console.log(
+  `[Turso DB] Detected Region: ${
+    initInfo.isJapan ? "Japan 🇯🇵" : "Outside Japan (Default Singapore) 🇸🇬"
+  }${initInfo.forcedSrv ? ` (Forced by URL ?srv=${initInfo.forcedSrv})` : ""}`
+);
 console.log(`[Turso DB] Dual-Slot Mode: ${initInfo.secondaryClient ? `ACTIVE (${initInfo.slot1Label} & ${initInfo.slot2Label}) ✅` : `SINGLE (${initInfo.slot1Label} Only)`}`);
 
 // --- 3. LOGIKA PEMBAGI SLOT (SHARDING) ---
