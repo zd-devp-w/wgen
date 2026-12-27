@@ -995,20 +995,7 @@ const params = new URLSearchParams(window.location.search);
     };
   }, [tokenParam, ticketParam, ticketInput, activeSrvLabel, qrInfo]);
 
-  const handleManualReload = () => {
-    const activeTicket = (ticketInput || ticketParam || '').trim();
-    if (activeTicket) {
-      setTicketError('');
-      fetchTicketStatus(activeTicket);
-    }
-    if (tokenParam) {
-      window.dispatchEvent(
-        new CustomEvent('turso-server-changed', { detail: { server: activeSrv } })
-      );
-    } else if (!activeTicket) {
-      window.location.reload();
-    }
-  };
+ 
   const handlePhotoUpload = async (field, e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -3249,7 +3236,7 @@ const params = new URLSearchParams(window.location.search);
             </button>
           </div>
         </div>
-        
+        <ServerSwitchBanner isDarkMode={isDarkMode} />
         {formError && (
           <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${ui.alertError}`}>
             {formError}
