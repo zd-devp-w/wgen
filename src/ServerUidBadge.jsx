@@ -29,7 +29,7 @@ export default function ServerUidBadge({ session, language, currentTheme }) {
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 py-1 text-xs font-semibold">
-    {/* UID (7 karakter + ***) */}
+    {/* UID (7 karakter) */}
     <div className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
       <BadgeCheck className={`w-3.5 h-3.5 shrink-0 ${currentTheme?.icon || "text-emerald-500"}`} />
       <span className="opacity-80">UID:</span>
@@ -37,7 +37,7 @@ export default function ServerUidBadge({ session, language, currentTheme }) {
         {info.uid}
       </span>
     </div>
-    
+
       {/* Server Aktif Realtime */}
       <div className="flex items-center gap-1.5">
         <ServerPlus className={`w-3.5 h-3.5 ${currentTheme?.icon || "text-emerald-500"}`} />

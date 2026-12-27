@@ -38,7 +38,7 @@ const slot2Label = `${serverWord} ${isJapanRegion ? "JP2" : "SG2"}`;
 // Sensor UID: menyensor minimal 20 hingga maksimal 24 karakter terakhir
 function maskUid(uid) {
   if (!uid || uid === "guest") return uid || "guest";
-  const maskLen = Math.min(24, Math.max(20, Math.floor(uid.length * 0.5)));
+  const maskLen = Math.min(38, Math.max(28, Math.floor(uid.length * 0.5)));
   if (uid.length <= maskLen) return "*".repeat(uid.length);
   return uid.slice(0, -maskLen) + "*".repeat(maskLen);
 }
@@ -212,10 +212,10 @@ export const turso = {
 
 // Ekspos juga secara eksplisit jika sewaktu-waktu butuh akses langsung
 export { primaryClient, secondaryClient, resolveClientForUser };
-// Format tampilan UI: 7 karakter depan + "***"
+// Format tampilan UI: 7 karakter random
 export function getShortUid(uid) {
   if (!uid || uid === "guest") return "guest";
-  return `${uid.slice(0, 7)}***`;
+  return `${uid.slice(6, 13)}  `;
 }
 
 // Ambil info server aktif secara langsung (real-time)
