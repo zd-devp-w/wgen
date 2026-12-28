@@ -1,46 +1,142 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
   generateSalt,
   generateMasterKey,
-  generateRecoveryKey,
   wrapMasterKey,
   unwrapMasterKey,
 } from '../utils/e2ee';
 import {
   getUserSecurityRow,
   saveUserSecurityRow,
-  updateUserWrappedPin,
   setTursoMasterKey,
+  migrateLegacyDataToE2EE,
 } from '../lib/turso';
 
 const E2EEContext = createContext(null);
 
+const getLocalKeyName = (uid) => `wgen_e2ee_mk_${uid}`;
+const getAutoSecret = async (uid) => {
+  const res = await fetch('/api/e2ee-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid }),
+  });
+  if (!res.ok) throw new Error('Gagal mengambil kunci dari server');
+  const data = await res.json();
+  return data.secret;
+};
+
+async function saveMasterKeyLocally(uid, masterKey) {
+  const raw = await crypto.subtle.exportKey('raw', masterKey);
+  const bytes = new Uint8Array(raw);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  localStorage.setItem(getLocalKeyName(uid), btoa(binary));
+}
+
+async function loadMasterKeyLocally(uid) {
+  const b64 = localStorage.getItem(getLocalKeyName(uid));
+  if (!b64) return null;
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', true, ['encrypt', 'decrypt']);
+}
+
+function clearLocalMasterKey(uid) {
+  if (uid) localStorage.removeItem(getLocalKeyName(uid));
+}
+
 export function E2EEProvider({ user, children }) {
   const [masterKey, setMasterKey] = useState(null);
-  const [securityRow, setSecurityRow] = useState(null);
-  const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'needs_setup' | 'locked' | 'unlocked'
-    useEffect(() => {
+  const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'unlocked'
+  const lastUidRef = useRef(null);
+
+  // Sinkronkan masterKey ke turso.js & jalankan migrasi data lama 1x
+  useEffect(() => {
     setTursoMasterKey(masterKey);
-    }, [masterKey]);
-  // Cek status E2EE user setiap kali login Firebase berubah
+    if (masterKey && user?.uid) {
+      const flagKey = `wgen_e2ee_migrated_v3_${user.uid}`;
+      if (!localStorage.getItem(flagKey)) {
+        migrateLegacyDataToE2EE(user.uid).then(() => {
+          localStorage.setItem(flagKey, 'true');
+        });
+      }
+    }
+  }, [masterKey, user?.uid]);
+
+  // Otomatis aktifkan / muat Master Key setiap kali user login Firebase
   useEffect(() => {
     if (!user?.uid) {
+      if (lastUidRef.current) {
+        clearLocalMasterKey(lastUidRef.current);
+        lastUidRef.current = null;
+      }
       setMasterKey(null);
-      setSecurityRow(null);
       setStatus('idle');
       return;
     }
 
+    lastUidRef.current = user.uid;
     let cancelled = false;
+
     (async () => {
       setStatus('loading');
       try {
+        // 1. Cek cache lokal dulu biar instan tanpa delay jaringan
+        const cachedKey = await loadMasterKeyLocally(user.uid).catch(() => null);
+        if (cachedKey && !cancelled) {
+          setMasterKey(cachedKey);
+          setTursoMasterKey(cachedKey);
+          setStatus('unlocked');
+          return;
+        }
+
+        // 2. Cek apakah sudah ada key di Turso (misal saat ganti HP / login ulang)
+        // SESUDAHNYA (tambahkan await):
+        const autoSecret = await getAutoSecret(user.uid);
         const row = await getUserSecurityRow(user.uid);
-        if (cancelled) return;
-        setSecurityRow(row);
-        setStatus(row ? 'locked' : 'needs_setup');
+
+        if (row?.wrapped_key_pin && row?.kdf_salt) {
+          try {
+            const key = await unwrapMasterKey(row.wrapped_key_pin, autoSecret, row.kdf_salt);
+            await saveMasterKeyLocally(user.uid, key);
+            if (!cancelled) {
+              setMasterKey(key);
+              setTursoMasterKey(key);
+              setStatus('unlocked');
+            }
+            return;
+          } catch (unwrapErr) {
+            console.warn('[E2EE] Gagal unwrap otomatis, membuat key baru:', unwrapErr);
+          }
+        }
+
+        // 3. Jika user baru (belum ada baris di Turso), auto-generate key sekarang
+        const kdfSalt = generateSalt();
+        const newMasterKey = await generateMasterKey();
+        const wrappedKey = await wrapMasterKey(newMasterKey, autoSecret, kdfSalt);
+
+        await saveUserSecurityRow({
+          uid: user.uid,
+          kdfSalt,
+          wrappedKeyPin: wrappedKey,
+          wrappedKeyRecovery: wrappedKey,
+        });
+
+        await saveMasterKeyLocally(user.uid, newMasterKey);
+
+        if (!cancelled) {
+          setMasterKey(newMasterKey);
+          setTursoMasterKey(newMasterKey);
+          setStatus('unlocked');
+        }
       } catch (err) {
-        console.error('[E2EE] Gagal cek user_security:', err);
+        console.error('[E2EE] Gagal inisialisasi otomatis:', err);
         if (!cancelled) setStatus('idle');
       }
     })();
@@ -50,78 +146,12 @@ export function E2EEProvider({ user, children }) {
     };
   }, [user?.uid]);
 
-  // 1. Setup E2EE untuk User Baru -> return recoveryKey buat ditampilkan/di-download
-  const setupE2EE = async (pin) => {
-    if (!user?.uid) throw new Error('User belum login.');
-    const kdfSalt = generateSalt();
-    const newMasterKey = await generateMasterKey();
-    const recoveryKey = generateRecoveryKey();
-
-    const wrappedKeyPin = await wrapMasterKey(newMasterKey, pin, kdfSalt);
-    const wrappedKeyRecovery = await wrapMasterKey(newMasterKey, recoveryKey, kdfSalt);
-
-    await saveUserSecurityRow({
-      uid: user.uid,
-      kdfSalt,
-      wrappedKeyPin,
-      wrappedKeyRecovery,
-    });
-
-    setSecurityRow({
-      user_id: user.uid,
-      kdf_salt: kdfSalt,
-      wrapped_key_pin: wrappedKeyPin,
-      wrapped_key_recovery: wrappedKeyRecovery,
-    });
-    setMasterKey(newMasterKey);
-    setStatus('unlocked');
-
-    return recoveryKey;
-  };
-
-  // 2. Unlock dengan PIN (Login Normal)
-  const unlockWithPin = async (pin) => {
-    if (!securityRow) throw new Error('Data keamanan belum dimuat.');
-    const key = await unwrapMasterKey(securityRow.wrapped_key_pin, pin, securityRow.kdf_salt);
-    setMasterKey(key);
-    setStatus('unlocked');
-    return key;
-  };
-
-  // 3. Recovery pakai Recovery Key + langsung set PIN baru (Recovery Key tetap bisa dipakai terus)
-  const recoverWithKey = async (recoveryKey, newPin) => {
-    if (!user?.uid || !securityRow) throw new Error('Data keamanan belum dimuat.');
-    const normalized = recoveryKey.trim().toUpperCase();
-    const key = await unwrapMasterKey(
-      securityRow.wrapped_key_recovery,
-      normalized,
-      securityRow.kdf_salt
-    );
-
-    const newWrappedKeyPin = await wrapMasterKey(key, newPin, securityRow.kdf_salt);
-    await updateUserWrappedPin({ uid: user.uid, wrappedKeyPin: newWrappedKeyPin });
-
-    setSecurityRow((prev) => ({ ...prev, wrapped_key_pin: newWrappedKeyPin }));
-    setMasterKey(key);
-    setStatus('unlocked');
-    return key;
-  };
-
-  // Kunci ulang manual (opsional, hapus key dari RAM)
-  const lockVault = () => {
-    setMasterKey(null);
-    if (securityRow) setStatus('locked');
-  };
-
   return (
     <E2EEContext.Provider
       value={{
         masterKey,
-        status, // 'needs_setup' | 'locked' | 'unlocked' | 'loading' | 'idle'
-        setupE2EE,
-        unlockWithPin,
-        recoverWithKey,
-        lockVault,
+        status,
+        isE2EEActive: status === 'unlocked' && Boolean(masterKey),
       }}
     >
       {children}

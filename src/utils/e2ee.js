@@ -1,7 +1,15 @@
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const toB64 = (buf) => {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
 const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
 
 export const generateSalt = () => toB64(crypto.getRandomValues(new Uint8Array(16)));

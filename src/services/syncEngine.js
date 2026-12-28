@@ -43,12 +43,12 @@ export async function processSyncQueue() {
         // 1. HANDLER TABEL: TRANSACTIONS (Dashboard, List, Report)
         if (targetTable === 'transactions') {
           if (action === 'INSERT' && payload) {
-            await turso.execute({
-              sql: `INSERT INTO transactions (
+           await turso.execute({
+              sql: `INSERT OR IGNORE INTO transactions (
                       id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
                       has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [
+                 args: [
                 cleanVal(payload.id),
                 cleanVal(payload.user_id),
                 cleanVal(payload.type),

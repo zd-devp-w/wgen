@@ -6,20 +6,47 @@ export function setTursoMasterKey(key) {
   activeMasterKey = key || null;
 }
 
-const AUTO_ENCRYPT_COLUMNS = [
-  "title",
-  "note",
-  "notes",
-  "description",
-  "account_name",
-  "account_number",
-  "card_number",
-  "holder_name",
-  "bank_name",
-  "wallet_name",
-  "provider",
-];
+// 1. BLACKLIST: Kolom yang TIDAK BOLEH di-enkripsi (cuma ID, relasi, tanggal, & flag sistem)
+// Selain yang ada di daftar ini, SEMUA kolom otomatis di-enkripsi!
+const SKIP_ENCRYPT_COLUMNS = new Set([
+  "id",
+  "user_id",
+  "date",
+  "month",
+  "start_date",
+  "target_date",
+  "created_at",
+  "updated_at",
+  "warranty_expiry",
+  "is_frozen",
+  "has_warranty",
+  "is_asset",
+  // Kolom tabel keamanan E2EE jangan sampai ikut ter-enkripsi!
+  "kdf_salt",
+  "wrapped_key_pin",
+  "wrapped_key_recovery",
+]);
 
+// Tabel publik / sistem yang tidak ikut di-enkripsi
+const SKIP_ENCRYPT_TABLES = new Set([
+  "user_security",
+  "lender_qr_links",
+  "loan_applications",
+  "collateral_drop_proofs",
+  "deleted_loan_tickets",
+]);
+
+// Kolom yang harus dikembalikan jadi Number (angka) setelah di-dekripsi
+const NUMERIC_COLUMNS = new Set([
+  "amount",
+  "target_amount",
+  "current_amount",
+  "initial_capital",
+  "performance_percent",
+  "warranty_months",
+]);
+
+// 2. OTOMATIS DEKRIPSI SEMUA BARIS SAAT SELECT
 async function decryptResultRows(result) {
   if (!activeMasterKey || !result?.rows?.length) return result;
 
@@ -29,7 +56,10 @@ async function decryptResultRows(result) {
       for (const [key, val] of Object.entries(nextRow)) {
         if (typeof val === "string" && val.startsWith("enc:v1:")) {
           try {
-            nextRow[key] = await decryptField(val, activeMasterKey);
+            const plain = await decryptField(val, activeMasterKey);
+            nextRow[key] = NUMERIC_COLUMNS.has(key.toLowerCase())
+              ? Number(plain)
+              : plain;
           } catch {
             // Biarkan apa adanya jika gagal dekripsi
           }
@@ -42,6 +72,7 @@ async function decryptResultRows(result) {
   return { ...result, rows: decryptedRows };
 }
 
+// 3. OTOMATIS ENKRIPSI SEMUA KOLOM (KECUALI BLACKLIST) SAAT INSERT
 async function encryptStatementArgs(stmt) {
   if (!activeMasterKey || !stmt?.sql || !Array.isArray(stmt.args)) return stmt;
 
@@ -49,27 +80,39 @@ async function encryptStatementArgs(stmt) {
   const isInsert = /^\s*INSERT\b/i.test(sql);
   if (!isInsert) return stmt;
 
-  const match = sql.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+\w+\s*\(([^)]+)\)/i);
+  // Ambil nama tabel dan daftar kolom: INSERT INTO nama_tabel (col1, col2, ...)
+  const match = sql.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?(\w+)["`]?\s*\(([^)]+)\)/i);
   if (!match) return stmt;
 
-  const columns = match[1]
+  const tableName = match[1].toLowerCase();
+  if (SKIP_ENCRYPT_TABLES.has(tableName)) return stmt;
+
+  const columns = match[2]
     .split(",")
     .map((c) => c.trim().replace(/["`]/g, "").toLowerCase());
   const nextArgs = [...stmt.args];
 
   for (let i = 0; i < columns.length && i < nextArgs.length; i++) {
+    const col = columns[i];
+    const val = nextArgs[i];
+
+    // Skip jika masuk blacklist, kosong, atau sudah terenkripsi
     if (
-      AUTO_ENCRYPT_COLUMNS.includes(columns[i]) &&
-      typeof nextArgs[i] === "string" &&
-      nextArgs[i] !== "" &&
-      !nextArgs[i].startsWith("enc:v1:")
+      SKIP_ENCRYPT_COLUMNS.has(col) ||
+      val === null ||
+      val === undefined ||
+      val === "" ||
+      (typeof val === "string" && val.startsWith("enc:v1:"))
     ) {
-      nextArgs[i] = await encryptField(nextArgs[i], activeMasterKey);
+      continue;
     }
+
+    nextArgs[i] = await encryptField(String(val), activeMasterKey);
   }
 
   return { ...stmt, args: nextArgs };
 }
+
 // --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: TIMEZONE > LOCALSTORAGE > URL ?srv=) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
@@ -321,7 +364,7 @@ export const turso = {
     const res = await client.execute(safeStmt);
     return decryptResultRows(res);
   },
-  
+
   async batch(stmts, mode) {
     const firstStmt = Array.isArray(stmts) && stmts.length > 0 ? stmts[0] : null;
     const targetUserId =
@@ -408,7 +451,59 @@ export async function ensureUserSecurityTable(client) {
     )
   `);
 }
+// --- 6. MIGRASI ENKRIPSI DATA LAMA (SEKALI JALAN) ---
+export async function migrateLegacyDataToE2EE(uid) {
+  if (!activeMasterKey || !uid || uid === "guest") return;
 
+  const tables = ["transactions", "savings_goals", "budgets", "debts"];
+  const client = await resolveClientForUser(uid);
+
+  for (const table of tables) {
+    try {
+      const res = await client.execute({
+        sql: `SELECT * FROM ${table} WHERE user_id = ?`,
+        args: [uid],
+      });
+
+      for (const row of res.rows) {
+        try {
+          const updates = [];
+          const args = [];
+
+          for (const [col, val] of Object.entries(row)) {
+            const lowerCol = col.toLowerCase();
+            if (
+              SKIP_ENCRYPT_COLUMNS.has(lowerCol) ||
+              val === null ||
+              val === undefined ||
+              val === "" ||
+              (typeof val === "string" && val.startsWith("enc:v1:"))
+            ) {
+              continue;
+            }
+
+            const encrypted = await encryptField(String(val), activeMasterKey);
+            updates.push(`${col} = ?`);
+            args.push(encrypted);
+          }
+
+          if (updates.length > 0 && row.id) {
+            args.push(row.id, uid);
+            await client.execute({
+              sql: `UPDATE ${table} SET ${updates.join(", ")} WHERE id = ? AND user_id = ?`,
+              args,
+            });
+          }
+        } catch (rowErr) {
+          console.warn(`[E2EE Migration] Gagal migrasi 1 baris di "${table}" (${row.id}):`, rowErr.message);
+        }
+      }
+      console.log(`[E2EE Migration] Tabel "${table}" selesai dimigrasi ✅`);
+    } catch (err) {
+      console.warn(`[E2EE Migration] Skip tabel "${table}":`, err.message);
+    }
+  }
+}
 // Ambil baris keamanan milik user sesuai slot (SG1/SG2/JP1/JP2)
 export async function getUserSecurityRow(uid) {
   const client = await resolveClientForUser(uid);

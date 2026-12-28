@@ -48,7 +48,7 @@ import { syncWidgetSettings } from './lib/widgetThemeSync';
 import ServerSwitchBanner from './ServerSwitchBanner';
 import HeaderLogo from './HeaderLogo';
 
-import { E2EEProvider } from './context/E2EEContext';
+import { E2EEProvider, useE2EE } from './context/E2EEContext';
 import E2EEModal from './E2EEModal';
 
 // Dynamic Import (Lazy Loading)
@@ -265,6 +265,17 @@ export function DockAddIcon({ mouseX, onClick, label }) {
         className="w-full h-full object-contain relative z-10 drop-shadow-sm group-hover:rotate-90 transition-transform duration-300"
       />
     </motion.button>
+  );
+}
+function E2EEStatusBadge() {
+  const { isE2EEActive } = useE2EE();
+  if (!isE2EEActive) return null;
+
+  return (
+    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+      <ShieldCheck className="w-3.5 h-3.5" />
+      <span>E2EE Active • AES-256</span>
+    </div>
   );
 }
 
@@ -806,7 +817,7 @@ export default function App() {
     <E2EEProvider user={session}>
       <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
         <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
-          <E2EEModal user={session} currentTheme={currentTheme} />
+          
           <ServerSwitchBanner currentTheme={currentTheme} language={language} />
           <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />       {/* GLOBAL MANDATORY UPDATE MODAL */}
         <AnimatePresence>
@@ -1175,6 +1186,9 @@ export default function App() {
           <p className={`text-[8px] font-medium tracking-widest ${currentTheme.icon}`}>
             {t.journalTag}
           </p>
+          <div className="mt-1">
+          <E2EEStatusBadge />
+        </div>
         </div>
 
         {/* Bottom Dock Navigation + Alat Bantu Geser / Stepper Khusus Main Menu */}
