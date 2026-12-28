@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   TrendingUp, TrendingDown, Info, ArrowRight, X, 
   Landmark, Banknote, CreditCard, Building2, Wallet, Zap,
-  FileText
+  FileText, ChevronLeft, ChevronRight
 } from 'lucide-react';
 
 // Turso Client & Firebase Auth
@@ -13,6 +13,8 @@ import { getLocalData } from './lib/db';
 import { fetchWithOfflineFallback } from './lib/dbService';
 
 import { getThemeStyles } from './Settings';
+// Import helper AccountInfo (tambahkan di bawah import currencyService)
+import { isAccountFeatureEnabled, getActiveAccounts } from './components/AccountInfo';
 
 // Import Helper Kategori Terpusat
 import { 
@@ -61,7 +63,9 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
   // SWITCH MODE REPORT: 'operational' (Rutin) | 'asset' (Aset / Non-Operasional)
   const [reportNature, setReportNature] = useState('operational');
-
+  // State slide metode pembayaran (klik < >)
+  const [expPayPage, setExpPayPage] = useState(0);
+  const [incPayPage, setIncPayPage] = useState(0);
   // Filter tanggal default KOSONG agar tidak membatasi data
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -543,8 +547,32 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
   const expenseByCategory = {};
   const incomeByCategory = {};
 
-  const paymentExpenseSummary = { Cash: 0, CreditCard: 0, BankTransfer: 0, EWallet: 0 };
-  const paymentIncomeSummary = { Cash: 0, CreditCard: 0, BankTransfer: 0, EWallet: 0 };
+  const isAccEnabled = isAccountFeatureEnabled();
+  const activeAccounts = isAccEnabled ? getActiveAccounts() : [];
+
+  // Daftar metode pembayaran dinamis (Sinkron dengan TransactionForm & TransactionList)
+  const paymentMethodsList = isAccEnabled && activeAccounts.length > 0
+    ? [
+        { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
+        ...activeAccounts.map((acc) => ({
+          key: acc.name,
+          label: acc.name,
+          icon: Building2
+        }))
+      ]
+    : [
+        { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
+        { key: 'Credit Card', label: t.payMethods.CreditCard, icon: CreditCard },
+        { key: 'Bank Transfer', label: t.payMethods.BankTransfer, icon: Building2 },
+        { key: 'E-Wallet', label: t.payMethods.EWallet, icon: Wallet }
+      ];
+
+  const paymentExpenseSummary = {};
+  const paymentIncomeSummary = {};
+  paymentMethodsList.forEach((pm) => {
+    paymentExpenseSummary[pm.key] = 0;
+    paymentIncomeSummary[pm.key] = 0;
+  });
 
   const currentYear = new Date().getFullYear();
 
@@ -564,11 +592,27 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     
     const translatedCat = translateCategoryForList(trx.category, trx.type);
 
-    const pmRaw = String(trx.payment_method || trx.paymentMethod || '').toLowerCase();
+    const rawPm = String(trx.payment_method || trx.paymentMethod || 'Cash').trim();
+    const pmLower = rawPm.toLowerCase();
+
     let pmKey = 'Cash';
-    if (pmRaw.includes('credit') || pmRaw.includes('kartu kredit')) pmKey = 'CreditCard';
-    else if (pmRaw.includes('bank') || pmRaw.includes('transfer')) pmKey = 'BankTransfer';
-    else if (pmRaw.includes('e-wallet') || pmRaw.includes('ewallet') || pmRaw.includes('dompet')) pmKey = 'EWallet';
+    if (rawPm.startsWith('Cash - WD:')) {
+      // Tetap misah sebagai kartu khusus "Cash - WD: Bank Mandiri"
+      pmKey = rawPm;
+    } else if (isAccEnabled && activeAccounts.length > 0) {
+      const matchedAcc = activeAccounts.find(
+        (acc) => String(acc.name).trim().toLowerCase() === pmLower
+      );
+      if (matchedAcc) {
+        pmKey = matchedAcc.name;
+      } else if (pmLower !== 'cash' && pmLower !== 'tunai') {
+        pmKey = rawPm;
+      }
+    } else {
+      if (pmLower.includes('credit') || pmLower.includes('kartu kredit')) pmKey = 'Credit Card';
+      else if (pmLower.includes('bank') || pmLower.includes('transfer')) pmKey = 'Bank Transfer';
+      else if (pmLower.includes('e-wallet') || pmLower.includes('ewallet') || pmLower.includes('dompet')) pmKey = 'E-Wallet';
+    }
 
     if (monthKey && monthlyData[monthKey]) {
       monthlyData[monthKey].hasTransaction = true;
@@ -794,109 +838,136 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
         </div>
       </div>
 
-      {/* METODE PEMBAYARAN */}
+      {/* METODE PEMBAYARAN (4 KARTU / HALAMAN + SWIPE & KLIK < >) */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-5">
-        
-        {/* Sub-Section 1: Pengeluaran */}
-        <div className="flex flex-col gap-2.5">
-          <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-            {t.paymentExpenseSummary}
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-rose-500">
-                <Banknote className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.Cash}</span>
+        {(() => {
+          const renderPaymentSection = (title, summaryObj, isExpense, pageIndex, setPageIndex) => {
+            // 1. Default methods + key dinamis yang HANYA punya nilai > 0 di section ini
+            const sectionKeys = Array.from(
+              new Set([
+                ...paymentMethodsList.map((p) => p.key),
+                ...Object.keys(summaryObj).filter((k) => (summaryObj[k] || 0) > 0)
+              ])
+            );
+
+            const sectionItems = sectionKeys.map((key) => {
+              const preset = paymentMethodsList.find((p) => p.key === key);
+              return preset || { key, label: key, icon: CreditCard };
+            });
+
+            // 2. 4 kartu per halaman (grid 2x2)
+            const perPage = 4;
+            const pages = [];
+            for (let i = 0; i < sectionItems.length; i += perPage) {
+              pages.push(sectionItems.slice(i, i + perPage));
+            }
+
+            const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
+            const canPrev = safeIdx > 0;
+            const canNext = safeIdx < pages.length - 1;
+
+            return (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                    {title}
+                  </h3>
+
+                  {pages.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
+                        disabled={!canPrev}
+                        className={`p-1 rounded-full border transition cursor-pointer ${
+                          canPrev
+                            ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                            : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
+                        disabled={!canNext}
+                        className={`p-1 rounded-full border transition cursor-pointer ${
+                          canNext
+                            ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                            : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Container Swipe / Slide 4 kartu */}
+                <div className="overflow-hidden">
+                  <div
+                    className="flex transition-transform duration-300 ease-out"
+                    style={{ transform: `translateX(-${safeIdx * 100}%)` }}
+                  >
+                    {pages.map((pageItems, pIdx) => (
+                      <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
+                        {pageItems.map(({ key, label, icon: IconComp }) => {
+                          const val = summaryObj[key] || 0;
+                          const colorClass = isExpense ? 'text-rose-500' : 'text-emerald-500';
+                          const sign = isExpense ? '-' : '+';
+
+                          return (
+                            <div
+                              key={key}
+                              className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5"
+                            >
+                              <div className={`flex items-center gap-1.5 ${colorClass}`}>
+                                <IconComp className="w-3.5 h-3.5 shrink-0" />
+                                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">
+                                  {label}
+                                </span>
+                              </div>
+                              <span className={`text-xs font-extrabold ${colorClass} truncate`}>
+                                {sign}{currencySymbol}{val.toLocaleString()}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Indikator titik halaman */}
+                {pages.length > 1 && (
+                  <div className="flex items-center justify-center gap-1.5 pt-0.5">
+                    {pages.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setPageIndex(idx)}
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          idx === safeIdx
+                            ? 'w-4 bg-emerald-500'
+                            : 'w-1.5 bg-gray-300 dark:bg-gray-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-              <span className="text-xs font-extrabold text-rose-500 truncate">
-                -{currencySymbol}{paymentExpenseSummary.Cash.toLocaleString()}
-              </span>
-            </div>
+            );
+          };
 
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-rose-500">
-                <CreditCard className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.CreditCard}</span>
-              </div>
-              <span className="text-xs font-extrabold text-rose-500 truncate">
-                -{currencySymbol}{paymentExpenseSummary.CreditCard.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-rose-500">
-                <Building2 className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.BankTransfer}</span>
-              </div>
-              <span className="text-xs font-extrabold text-rose-500 truncate">
-                -{currencySymbol}{paymentExpenseSummary.BankTransfer.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-rose-500">
-                <Wallet className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.EWallet}</span>
-              </div>
-              <span className="text-xs font-extrabold text-rose-500 truncate">
-                -{currencySymbol}{paymentExpenseSummary.EWallet.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="border-t border-gray-200 dark:border-gray-800"></div>
-
-        {/* Sub-Section 2: Pemasukan */}
-        <div className="flex flex-col gap-2.5">
-          <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-            {t.paymentIncomeSummary}
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-500">
-                <Banknote className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.Cash}</span>
-              </div>
-              <span className="text-xs font-extrabold text-emerald-500 truncate">
-                +{currencySymbol}{paymentIncomeSummary.Cash.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-500">
-                <CreditCard className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.CreditCard}</span>
-              </div>
-              <span className="text-xs font-extrabold text-emerald-500 truncate">
-                +{currencySymbol}{paymentIncomeSummary.CreditCard.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-500">
-                <Building2 className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.BankTransfer}</span>
-              </div>
-              <span className="text-xs font-extrabold text-emerald-500 truncate">
-                +{currencySymbol}{paymentIncomeSummary.BankTransfer.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-500">
-                <Wallet className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">{t.payMethods.EWallet}</span>
-              </div>
-              <span className="text-xs font-extrabold text-emerald-500 truncate">
-                +{currencySymbol}{paymentIncomeSummary.EWallet.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
-
+          return (
+            <>
+              {renderPaymentSection(t.paymentExpenseSummary, paymentExpenseSummary, true, expPayPage, setExpPayPage)}
+              <div className="border-t border-gray-200 dark:border-gray-800"></div>
+              {renderPaymentSection(t.paymentIncomeSummary, paymentIncomeSummary, false, incPayPage, setIncPayPage)}
+            </>
+          );
+        })()}
       </div>
-
       {/* DIAGRAM BATANG PEMASUKAN VS PENGELUARAN */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-4">
         <div className="flex justify-between items-center min-h-[32px]">

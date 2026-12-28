@@ -15,7 +15,8 @@ import {
   AlertCircle,
   Download,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Building2
 } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -47,7 +48,7 @@ import { WgenNumpadProvider } from './WgenNumpad';
 import { syncWidgetSettings } from './lib/widgetThemeSync';
 import ServerSwitchBanner from './ServerSwitchBanner';
 import HeaderLogo from './HeaderLogo';
-
+import { isAccountFeatureEnabled, getActiveAccounts, adjustAccountBalance } from './components/AccountInfo';
 import { E2EEProvider, useE2EE } from './context/E2EEContext';
 import { TRANSLATIONS as E2EE_TRANSLATIONS } from './E2EEModal';
 
@@ -60,7 +61,7 @@ const SavingsPinGate = lazy(() => import('./SavingsPinGate'));
 const Report = lazy(() => import('./Report'));
 const DebtManager = lazy(() => import('./DebtManager'));
 const CurrencyCalculator = lazy(() => import('./CurrencyCalculator'));
-
+const AccountInfo = lazy(() => import('./components/AccountInfo'));
 const macSpring = { type: 'spring', stiffness: 450, damping: 25 };
 const MAIN_TABS = ['home', 'transaksi', 'calculator', 'settings'];
 const SUB_TABS = ['none', 'budgeting', 'report', 'savings', 'debtmanager'];
@@ -440,6 +441,17 @@ export default function App() {
   const [twoToneTheme, setTwoToneTheme] = useState(() => urlTheme || localStorage.getItem('wgen_theme') || 'emerald');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
+  const [showAccountInfo, setShowAccountInfo] = useState(() => {
+    return localStorage.getItem('wgen_show_account_info') === 'true';
+  });
+
+  useEffect(() => {
+    const onAccToggle = () => {
+      setShowAccountInfo(localStorage.getItem('wgen_show_account_info') === 'true');
+    };
+    window.addEventListener('account-info-setting-changed', onAccToggle);
+    return () => window.removeEventListener('account-info-setting-changed', onAccToggle);
+  }, []);
   const [showDebtManager, setShowDebtManager] = useState(() => {
     return localStorage.getItem('wgen_show_debt_manager') === 'true';
   });
@@ -1071,12 +1083,13 @@ export default function App() {
                         onTouchEnd={handleSubTouchEnd}
                         className="flex items-center justify-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/80 dark:border-gray-800/80 rounded-3xl shadow-lg dark:shadow-[0_20px_40px_rgba(0,0,0,0.5)] w-fit max-w-full mx-auto transition-colors duration-300"
                       >
-                        {[
-                          { key: 'budgeting', label: t.subBudget, Icon: PieChart },
-                          { key: 'report', label: t.subReport, Icon: BarChart3 },
-                          { key: 'savings', label: t.subSavings, Icon: Vault },
-                          { key: 'debtmanager', label: t.subDebt, Icon: CreditCard }
-                        ].map(({ key, label, Icon }) => (
+                       {[
+                            { key: 'budgeting', label: t.subBudget, Icon: PieChart },
+                            { key: 'report', label: t.subReport, Icon: BarChart3 },
+                            ...(showAccountInfo ? [{ key: 'accounts', label: 'Info Akun', Icon: Building2 }] : []),
+                            { key: 'savings', label: t.subSavings, Icon: Vault },
+                            { key: 'debtmanager', label: t.subDebt, Icon: CreditCard }
+                          ].map(({ key, label, Icon }) => (
                           <MacDockIcon
                             key={key}
                             mouseX={subMouseX}
@@ -1141,6 +1154,13 @@ export default function App() {
                                 language={language}
                                 mainCurrency={mainCurrency}
                                 currentUser={session}
+                              />
+                            )}
+                            {transactionSubTab === 'accounts' && showAccountInfo && (
+                              <AccountInfo
+                                language={language}
+                                userId={session?.uid || null}
+                                currentTheme={currentTheme}
                               />
                             )}
                           </motion.div>

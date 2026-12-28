@@ -14,6 +14,7 @@
   
 
   import { getThemeStyles } from './Settings';
+  import { isAccountFeatureEnabled, getActiveAccounts, adjustAccountBalance } from './components/AccountInfo';
 
   // Import Helper Kategori Terpusat
   import { 
@@ -64,6 +65,11 @@ const getDynamicCategoryIcon = (catName, trxType) => {
     const [isCustom, setIsCustom] = useState(false);
     const [amount, setAmount] = useState('');
     const [paymentMethod, setPaymentMethod] = useState('Cash');
+    const [selectedAccountId, setSelectedAccountId] = useState('');
+    const [isCashWithdrawal, setIsCashWithdrawal] = useState(false);
+    const [cashSourceAccountId, setCashSourceAccountId] = useState('');
+    const isAccEnabled = isAccountFeatureEnabled();
+    const activeAccounts = isAccEnabled ? getActiveAccounts() : [];
     const [note, setNote] = useState('');
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [time, setTime] = useState(getCurrentTime());
@@ -103,7 +109,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyCustomPlaceholder: 'Contoh: 18', warrantyMonthUnit: 'Bulan',
         warrantyOptions: { '1': '1 Bulan', '3': '3 Bulan', '6': '6 Bulan', '12': '1 Tahun (12 Bln)', '24': '2 Tahun (24 Bln)', '36': '3 Tahun (36 Bln)' },
         warrantyExpiryPreview: 'Garansi Berlaku S/d:',
-        paymentMethods: { "Cash": "Cash (Tunai)", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" }
+        paymentMethods: { "Cash": "Cash (Tunai)", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" },
+        cashWithdrawLabel: 'Ditarik tunai dari bank?',
+        selectSourceBank: '-- Pilih bank sumber --'
       },
       jp: {
         income: '収入', expense: '支出', catLabel: 'カテゴリー',
@@ -127,7 +135,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyCustomPlaceholder: '例: 18', warrantyMonthUnit: 'ヶ月',
         warrantyOptions: { '1': '1ヶ月', '3': '3ヶ月', '6': '6ヶ月', '12': '1年 (12ヶ月)', '24': '2年 (24ヶ月)', '36': '3年 (36ヶ月)' },
         warrantyExpiryPreview: '保証有効期限:',
-        paymentMethods: { "Cash": "現金 (Cash)", "Credit Card": "クレジットカード", "Bank Transfer": "銀行振込", "E-Wallet": "電子マネー" }
+        paymentMethods: { "Cash": "現金 (Cash)", "Credit Card": "クレジットカード", "Bank Transfer": "銀行振込", "E-Wallet": "電子マネー" },
+        cashWithdrawLabel: '銀行から引き出した現金？',
+        selectSourceBank: '-- 引き落とし口座を選択 --'
       },
       en: {
         income: 'Income', expense: 'Expense', catLabel: 'Category',
@@ -151,7 +161,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyCustomPlaceholder: 'e.g. 18', warrantyMonthUnit: 'Mos',
         warrantyOptions: { '1': '1 Month', '3': '3 Months', '6': '6 Months', '12': '1 Year (12 Mos)', '24': '2 Years (24 Mos)', '36': '3 Years (36 Mos)' },
         warrantyExpiryPreview: 'Warranty Valid Until:',
-        paymentMethods: { "Cash": "Cash", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" }
+        paymentMethods: { "Cash": "Cash", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" },
+        cashWithdrawLabel: 'Withdrawn from a bank account?',
+        selectSourceBank: '-- Select source bank --'
       },
       ar: {
         income: 'دخل', expense: 'مصروف', catLabel: 'الفئة',
@@ -175,7 +187,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyCustomPlaceholder: 'مثال: 18', warrantyMonthUnit: 'أشهر',
         warrantyOptions: { '1': 'شهر واحد', '3': '3 أشهر', '6': '6 أشهر', '12': 'سنة واحدة (12 شهر)', '24': '24 شهر', '36': '3 سنوات (36 شهر)' },
         warrantyExpiryPreview: 'الضمان ساري حتى:',
-        paymentMethods: { "Cash": "نقداً", "Credit Card": "بطاقة ائتمان", "Bank Transfer": "تحويل بنكي", "E-Wallet": "محفظة إلكترونية" }
+        paymentMethods: { "Cash": "نقداً", "Credit Card": "بطاقة ائتمان", "Bank Transfer": "تحويل بنكي", "E-Wallet": "محفظة إلكترونية" },
+        cashWithdrawLabel: 'هل تم سحبها نقداً من البنك؟',
+        selectSourceBank: '-- اختر البنك المصدر --',
       },
       cn: {
         income: '收入', expense: '支出', catLabel: '类别',
@@ -199,7 +213,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyCustomPlaceholder: '例: 18', warrantyMonthUnit: '个月',
         warrantyOptions: { '1': '1个月', '3': '3个月', '6': '6个月', '12': '1年 (12个月)', '24': '2年 (24个月)', '36': '3年 (36个月)' },
         warrantyExpiryPreview: '保修有效期至:',
-        paymentMethods: { "Cash": "现金", "Credit Card": "信用卡", "Bank Transfer": "银行转账", "E-Wallet": "电子钱包" }
+        paymentMethods: { "Cash": "现金", "Credit Card": "信用卡", "Bank Transfer": "银行转账", "E-Wallet": "电子钱包" },
+        cashWithdrawLabel: '是从银行取出的现金吗？',
+        selectSourceBank: '-- 选择扣款银行 --'
       }
     };
 
@@ -301,110 +317,145 @@ const getDynamicCategoryIcon = (catName, trxType) => {
     };
 
   const handleSubmit = async (e) => {
-  e.preventDefault();
-  if (!isCategorySelected) {
-    alert(t.alertCat);
-    return;
-  }
-  if (!amount) {
-    alert(t.alertAmt);
-    return;
-  }
-
-  setIsSubmitting(true);
-  const finalCategory = getStandardCategoryValue(selectedCategoryValue.trim(), type, isCustom);
-  const fullDateTime = `${date} ${time}:00`;
-
-  let warrantyExpiryDate = null;
-  let finalWarrantyMonths = 0;
-
-  if (hasWarranty && type === 'expense') {
-    finalWarrantyMonths = activeWarrantyMonths;
-    warrantyExpiryDate = calculatedExpiryDate;
-  }
-
-  try {
-    // Fallback UID jika sedang offline
-    const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
-    const id = crypto.randomUUID();
-    const isAssetVal = (
-      (type === 'expense' && expenseNature === 'asset') ||
-      (type === 'income' && incomeNature === 'asset')
-    ) ? 1 : 0;
-    const finalExpenseNature = type === 'expense' ? expenseNature : null;
-    const finalIncomeNature = type === 'income' ? incomeNature : null;
-
-    // 1. Buat Objek Transaksi
-    const newTrxData = {
-      id,
-      user_id: userId,
-      type,
-      amount: parseFloat(amount),
-      currency: mainCurrency,
-      category: finalCategory,
-      payment_method: paymentMethod,
-      note: note || '',
-      receipt_image: receiptImage || null,
-      date: fullDateTime,
-      has_warranty: hasWarranty && type === 'expense' ? 1 : 0,
-      warranty_months: finalWarrantyMonths,
-      warranty_expiry: warrantyExpiryDate,
-      is_asset: isAssetVal,
-      expense_nature: finalExpenseNature,
-      income_nature: finalIncomeNature,
-      created_at: new Date().toISOString()
-    };
-
-    // 2. SIMPAN KE INDEXEDDB LOKAL & UPDATE UI DULUAN (0ms INSTAN)
-    const isOnline = navigator.onLine;
-    await saveLocalItem('transactions', newTrxData, 'INSERT', false);
-    window.dispatchEvent(new Event('transaction-added'));
-
-    // 3. Reset Form & Tutup Modal langsung tanpa nunggu Turso
-    setAmount(''); setCategory(''); setCustomCategory(''); setNote(''); setReceiptImage(null);
-    setHasWarranty(false); setWarrantyMonths('12'); setIsCustomWarrantyMonths(false); setCustomWarrantyInput('');
-    setTime(getCurrentTime());
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+    e.preventDefault();
+    if (!isCategorySelected) {
+      alert(t.alertCat);
+      return;
     }
-    if (onSuccess) onSuccess();
-
-    // 4. KIRIM KE TURSO DI BACKGROUND (tidak bikin lelet saat switch server SG/JP)
-    if (isOnline) {
-      turso.execute({
-        sql: `INSERT INTO transactions (
-                id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
-                has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          newTrxData.id,
-          newTrxData.user_id,
-          newTrxData.type,
-          newTrxData.amount,
-          newTrxData.currency,
-          newTrxData.category,
-          newTrxData.payment_method,
-          newTrxData.note,
-          newTrxData.receipt_image,
-          newTrxData.date,
-          newTrxData.has_warranty,
-          newTrxData.warranty_months,
-          newTrxData.warranty_expiry,
-          newTrxData.is_asset,
-          newTrxData.expense_nature,
-          newTrxData.income_nature
-        ]
-      }).catch((tursoErr) => {
-        console.warn('📱 Turso bg insert gagal, tetap aman di antrean lokal:', tursoErr.message);
-      });
+    if (!amount) {
+      alert(t.alertAmt);
+      return;
     }
-  } catch (error) {
-    console.error('Gagal menyimpan transaksi:', error);
-    alert('Gagal menyimpan transaksi: ' + error.message);
-  } finally {
-    setIsSubmitting(false);
-  }
-};
+
+    setIsSubmitting(true);
+    const finalCategory = getStandardCategoryValue(selectedCategoryValue.trim(), type, isCustom);
+    const fullDateTime = `${date} ${time}:00`;
+
+    let warrantyExpiryDate = null;
+    let finalWarrantyMonths = 0;
+
+    if (hasWarranty && type === 'expense') {
+      finalWarrantyMonths = activeWarrantyMonths;
+      warrantyExpiryDate = calculatedExpiryDate;
+    }
+
+    try {
+      const userId = auth.currentUser?.uid || localStorage.getItem('wgen_last_uid') || "wgen_user";
+      const id = crypto.randomUUID();
+      const isAssetVal = (
+        (type === 'expense' && expenseNature === 'asset') ||
+        (type === 'income' && incomeNature === 'asset')
+      ) ? 1 : 0;
+      const finalExpenseNature = type === 'expense' ? expenseNature : null;
+      const finalIncomeNature = type === 'income' ? incomeNature : null;
+
+      // Tentukan label payment_method otomatis jika tarik tunai dari bank
+      let finalPaymentMethod = paymentMethod;
+      if (isAccEnabled && paymentMethod === 'Cash' && isCashWithdrawal && cashSourceAccountId) {
+        const srcAcc = activeAccounts.find((a) => a.id === cashSourceAccountId);
+        if (srcAcc) {
+          finalPaymentMethod = `Cash - WD: ${srcAcc.name}`;
+        }
+      }
+
+      // 1. Buat Objek Transaksi
+      const newTrxData = {
+        id,
+        user_id: userId,
+        type,
+        amount: parseFloat(amount),
+        currency: mainCurrency,
+        category: finalCategory,
+        payment_method: finalPaymentMethod,
+        note: note || '',
+        receipt_image: receiptImage || null,
+        date: fullDateTime,
+        has_warranty: hasWarranty && type === 'expense' ? 1 : 0,
+        warranty_months: finalWarrantyMonths,
+        warranty_expiry: warrantyExpiryDate,
+        is_asset: isAssetVal,
+        expense_nature: finalExpenseNature,
+        income_nature: finalIncomeNature,
+        is_pending: 1,
+        created_at: new Date().toISOString()
+      };
+      
+      // 2. SIMPAN KE INDEXEDDB LOKAL DULU (Wajib biar muncul instan & aman offline!)
+      const db = await initDB();
+      await db.put('transactions', newTrxData);
+
+      // Potong / tambah saldo akun Info Akun otomatis
+      if (isAccEnabled) {
+        const targetAccountId =
+          paymentMethod === 'Cash'
+            ? (isCashWithdrawal ? cashSourceAccountId : '')
+            : selectedAccountId;
+
+        if (targetAccountId) {
+          const delta = type === 'income' ? parseFloat(amount) : -parseFloat(amount);
+          await adjustAccountBalance(targetAccountId, delta, userId);
+        }
+      }
+
+      // Beri tahu TransactionList untuk langsung render data terbaru dari lokal
+      window.dispatchEvent(new Event('transaction-added'));
+
+      // 3. Reset Form & Tutup Modal langsung
+      setAmount(''); setCategory(''); setCustomCategory(''); setNote(''); setReceiptImage(null);
+      setHasWarranty(false); setWarrantyMonths('12'); setIsCustomWarrantyMonths(false); setCustomWarrantyInput('');
+      setIsCashWithdrawal(false); setCashSourceAccountId(''); setSelectedAccountId('');
+      setTime(getCurrentTime());
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      if (onSuccess) onSuccess();
+
+      // 4. KIRIM KE TURSO DI BACKGROUND (Kalau gagal/offline -> masuk Sync Queue)
+      const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : false;
+
+      if (isOnline) {
+        turso.execute({
+          sql: `INSERT INTO transactions (
+                  id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
+                  has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            newTrxData.id,
+            newTrxData.user_id,
+            newTrxData.type,
+            newTrxData.amount,
+            newTrxData.currency,
+            newTrxData.category,
+            newTrxData.payment_method,
+            newTrxData.note,
+            newTrxData.receipt_image,
+            newTrxData.date,
+            newTrxData.has_warranty,
+            newTrxData.warranty_months,
+            newTrxData.warranty_expiry,
+            newTrxData.is_asset,
+            newTrxData.expense_nature,
+            newTrxData.income_nature
+          ]
+        }).then(async () => {
+          // Tandai sudah tersinkron di lokal
+          const localDb = await initDB();
+          await localDb.put('transactions', { ...newTrxData, is_pending: 0 });
+        }).catch(async (tursoErr) => {
+          console.warn('📱 Turso bg insert gagal, masuk ke Sync Queue:', tursoErr.message);
+          await addToSyncQueue('INSERT', 'transactions', newTrxData);
+        });
+      } else {
+        // Sedang offline -> langsung masuk antrean sync
+        await addToSyncQueue('INSERT', 'transactions', newTrxData);
+      }
+    } catch (error) {
+      console.error('Gagal menyimpan transaksi:', error);
+      alert('Gagal menyimpan transaksi: ' + error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
     return (
       <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
         
@@ -532,14 +583,76 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         <div>
           <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-0.5 block">{t.payLabel}</label>
           <select
-            value={paymentMethod}
-            onChange={(e) => setPaymentMethod(e.target.value)}
+            value={isAccEnabled && selectedAccountId ? `acc:${selectedAccountId}` : paymentMethod}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val.startsWith('acc:')) {
+                const accId = val.replace('acc:', '');
+                const chosen = activeAccounts.find((a) => a.id === accId);
+                setSelectedAccountId(accId);
+                setPaymentMethod(chosen ? chosen.name : 'Bank Transfer');
+                setIsCashWithdrawal(false);
+                setCashSourceAccountId('');
+              } else {
+                setSelectedAccountId('');
+                setPaymentMethod(val);
+                if (val !== 'Cash') {
+                  setIsCashWithdrawal(false);
+                  setCashSourceAccountId('');
+                }
+              }
+            }}
             className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-semibold focus:outline-none cursor-pointer"
           >
-            {rawPaymentMethods.map(pm => (
-              <option key={pm} value={pm}>{t.paymentMethods[pm] || pm}</option>
-            ))}
+            {isAccEnabled && activeAccounts.length > 0 ? (
+              <>
+                <option value="Cash">{t.paymentMethods['Cash'] || 'Cash'}</option>
+                {activeAccounts.map((acc) => (
+                  <option key={acc.id} value={`acc:${acc.id}`}>
+                    {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
+                  </option>
+                ))}
+              </>
+            ) : (
+              rawPaymentMethods.map((pm) => (
+                <option key={pm} value={pm}>{t.paymentMethods[pm] || pm}</option>
+              ))
+            )}
           </select>
+            {/* Opsi Tarik Tunai saat pilih Cash */}
+          {isAccEnabled && activeAccounts.length > 0 && paymentMethod === 'Cash' && !selectedAccountId && (
+            <div className="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-800/60 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200">
+                <span>{t.cashWithdrawLabel}</span>
+                <input
+                  type="checkbox"
+                  checked={isCashWithdrawal}
+                  onChange={(e) => {
+                    setIsCashWithdrawal(e.target.checked);
+                    if (!e.target.checked) setCashSourceAccountId('');
+                  }}
+                  className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
+                />
+              </label>
+
+              {isCashWithdrawal && (
+                <select
+                  value={cashSourceAccountId}
+                  onChange={(e) => setCashSourceAccountId(e.target.value)}
+                  required
+                  className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-semibold focus:outline-none cursor-pointer"
+                >
+                  <option value="">{t.selectSourceBank}</option>
+                  {activeAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+          {/* ⬆️ SAMPAI SINI ⬆️ */}
         </div>
 
         <div>

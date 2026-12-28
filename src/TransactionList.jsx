@@ -33,7 +33,7 @@ import {
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
-
+import { isAccountFeatureEnabled, getActiveAccounts } from './components/AccountInfo';
 
 export default function TransactionList({ allowEdit, mainCurrency, language, twoToneTheme }) {
   const [transactions, setTransactions] = useState([]);
@@ -48,7 +48,8 @@ export default function TransactionList({ allowEdit, mainCurrency, language, two
   
   const [showSeeAllModal, setShowSeeAllModal] = useState(false);
   const [isRecentMinimized, setIsRecentMinimized] = useState(false);
-
+  const isAccEnabled = isAccountFeatureEnabled();
+  const activeAccounts = isAccEnabled ? getActiveAccounts() : [];
   const [showToastWarning, setShowToastWarning] = useState(false);
   const [showExportLockedToast, setShowExportLockedToast] = useState(false);
   const [show96ToastSuggestion, setShow96ToastSuggestion] = useState(false);
@@ -157,13 +158,14 @@ const downloadFileBlob = async (blob, filename) => {
     setCloneTargetDate(new Date().toISOString().slice(0, 10));
   };
 
-  // 3. Eksekusi Simpan Duplikat ke Database Turso (Full Dynamic)
+  // 3. Eksekusi Simpan Duplikat (Offline-First + Sync Queue)
   const handleExecuteClone = async () => {
     if (!cloningTrx || !cloneTargetDate) return;
 
     try {
       const currentUser = auth.currentUser;
-      if (!currentUser) return;
+      const activeUid = currentUser?.uid || localStorage.getItem('wgen_last_uid');
+      if (!activeUid) return;
 
       let timePart = '12:00:00';
       if (cloningTrx.date && cloningTrx.date.includes(' ')) {
@@ -185,41 +187,85 @@ const downloadFileBlob = async (blob, filename) => {
         newWarrantyExpiry = calculateWarrantyExpiry(cloneTargetDate, warrantyMonths);
       }
 
-      const isAssetVal = cloningTrx.expense_nature === 'asset' || cloningTrx.is_asset === 1 ? 1 : 0;
-      const expenseNatureVal = cloningTrx.expense_nature || (cloningTrx.type === 'income' ? 'salary' : 'operational');
+      const isAssetVal = (
+        (cloningTrx.type === 'expense' && cloningTrx.expense_nature === 'asset') ||
+        (cloningTrx.type === 'income' && (cloningTrx.income_nature === 'asset' || cloningTrx.expense_nature === 'asset')) ||
+        cloningTrx.is_asset === 1
+      ) ? 1 : 0;
+      const expenseNatureVal = cloningTrx.type === 'expense' ? (cloningTrx.expense_nature || 'operational') : null;
+      const incomeNatureVal = cloningTrx.type === 'income' ? (cloningTrx.income_nature || cloningTrx.expense_nature || 'salary') : null;
 
-      await turso.execute({
-        sql: `INSERT INTO transactions 
-              (user_id, type, expense_nature, category, amount, currency, payment_method, note, date, receipt_image, has_warranty, warranty_months, warranty_expiry, is_asset, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-        args: [
-          currentUser.uid,
-          cloningTrx.type,
-          expenseNatureVal,
-          cloningTrx.category,
-          parseFloat(cloningTrx.amount) || 0,
-          cloningTrx.currency || mainCurrency,
-          cloningTrx.payment_method || 'Cash',
-          cloningTrx.note ? `${cloningTrx.note} (Copy)` : '',
-          newDateTime,
-          cloningTrx.receipt_image || null,
-          hasWarranty ? 1 : 0,
-          warrantyMonths,
-          newWarrantyExpiry,
-          isAssetVal
-        ]
-      });
+      const newCloneData = {
+        id: crypto.randomUUID(),
+        user_id: activeUid,
+        type: cloningTrx.type,
+        amount: parseFloat(cloningTrx.amount) || 0,
+        currency: cloningTrx.currency || mainCurrency,
+        category: cloningTrx.category,
+        payment_method: cloningTrx.payment_method || 'Cash',
+        note: cloningTrx.note ? `${cloningTrx.note} (Copy)` : '',
+        receipt_image: cloningTrx.receipt_image || null,
+        date: newDateTime,
+        has_warranty: hasWarranty ? 1 : 0,
+        warranty_months: warrantyMonths,
+        warranty_expiry: newWarrantyExpiry,
+        is_asset: isAssetVal,
+        expense_nature: expenseNatureVal,
+        income_nature: incomeNatureVal,
+        is_pending: 1,
+        created_at: new Date().toISOString()
+      };
 
+      // 1. Simpan ke IndexedDB lokal dulu
+      const db = await initDB();
+      await db.put('transactions', newCloneData);
+
+      // Update UI instan
+      window.dispatchEvent(new Event('transaction-added'));
       alert(t.successClone);
       setCloningTrx(null);
       setCloneTargetDate('');
-      fetchTransactions(); 
+
+      // 2. Kirim ke Turso di background (atau masuk Sync Queue)
+      if (navigator.onLine && currentUser) {
+        turso.execute({
+          sql: `INSERT INTO transactions (
+                  id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
+                  has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            newCloneData.id,
+            newCloneData.user_id,
+            newCloneData.type,
+            newCloneData.amount,
+            newCloneData.currency,
+            newCloneData.category,
+            newCloneData.payment_method,
+            newCloneData.note,
+            newCloneData.receipt_image,
+            newCloneData.date,
+            newCloneData.has_warranty,
+            newCloneData.warranty_months,
+            newCloneData.warranty_expiry,
+            newCloneData.is_asset,
+            newCloneData.expense_nature,
+            newCloneData.income_nature
+          ]
+        }).then(async () => {
+          const localDb = await initDB();
+          await localDb.put('transactions', { ...newCloneData, is_pending: 0 });
+        }).catch(async (tursoErr) => {
+          console.warn('📱 Turso clone gagal, masuk ke Sync Queue:', tursoErr.message);
+          await addToSyncQueue('INSERT', 'transactions', newCloneData);
+        });
+      } else {
+        await addToSyncQueue('INSERT', 'transactions', newCloneData);
+      }
     } catch (error) {
       console.error('Gagal menduplikat transaksi:', error);
       alert(t.failClone + error.message);
     }
   };
-
   const formatNumberWithSeparator = (value) => {
     if (value === undefined || value === null || value === '') return '';
     const cleanValue = String(value).replace(/\D/g, '');
@@ -324,7 +370,9 @@ const downloadFileBlob = async (blob, filename) => {
       failPdf: 'Terjadi kesalahan saat mencetak PDF.',
       failDetailPdf: 'Terjadi kesalahan saat mencetak PDF Detail Struk.',
       failDocs: 'Terjadi kesalahan saat mengunduh dokumen Word.',
-      failExcel: 'Terjadi kesalahan saat mengunduh Spreadsheet.'
+      failExcel: 'Terjadi kesalahan saat mengunduh Spreadsheet.',
+      cashWithdrawLabel: 'Ditarik tunai dari bank?',
+      selectSourceBank: '-- Pilih bank sumber --'
     },
     jp: { 
       title: '取引履歴', subtitle: '記録を管理します。', empty: '取引がありません。', confirmDel: '削除しますか？', editTitle: '取引の編集', saveBtn: '保存', cancelBtn: 'キャンセル', note: 'メモ', nominalLabel: '金額', payLabel: '支払い', catLabel: 'カテゴリーを選択', customToggle: '+ カスタム入力', selectToggle: '« リストから選択', customPlaceholder: '新しいカテゴリー名...', warningMsg: '⚠️ カテゴリーを選択または入力してください。', addBtn: '新規', btnReceipt: 'レシート', filterAllType: 'すべてのタイプ', filterInc: '収入', filterExp: '支出', filterAllCat: 'すべてのカテゴリー', selectedCats: '件選択中', labelFrom: '開始', labelTo: '終了', dateLabel: '日付', timeLabel: '時間', seeAll: 'すべて見る', allTxTitle: '全取引', uploadReceipt: ' ', removeReceipt: '削除', receipt: 'レシート', recent: '最新', billText: '請求書',
@@ -367,7 +415,9 @@ const downloadFileBlob = async (blob, filename) => {
       failPdf: 'PDFの作成中にエラーが発生しました。',
       failDetailPdf: 'レシート詳細PDFの作成中にエラーが発生しました。',
       failDocs: 'Wordドキュメントのダウンロード中にエラーが発生しました。',
-      failExcel: 'スプレッドシートのダウンロード中にエラーが発生しました。'
+      failExcel: 'スプレッドシートのダウンロード中にエラーが発生しました。',
+      cashWithdrawLabel: '銀行から引き出した現金？',
+      selectSourceBank: '-- 引き落とし口座を選択 --'
     },
     en: { 
       title: 'Transaction History', subtitle: 'Manage your records.', empty: 'No transactions yet.', confirmDel: 'Delete this transaction?', editTitle: 'Edit Transaction', saveBtn: 'Save', cancelBtn: 'Cancel', note: 'Note', nominalLabel: 'Amount', payLabel: 'Payment', catLabel: 'Select Category', customToggle: '+ Custom Category', selectToggle: '« Select from list', customPlaceholder: 'New category name...', warningMsg: '⚠️ Select or type a category first.', addBtn: 'New', btnReceipt: 'Receipt', filterAllType: 'All Types', filterInc: 'Income', filterExp: 'Expense', filterAllCat: 'All Categories', selectedCats: 'categories selected', labelFrom: 'From', labelTo: 'To', dateLabel: 'Date', timeLabel: 'Time', seeAll: 'See All', allTxTitle: 'All Transactions', uploadReceipt: ' ', removeReceipt: 'Remove Receipt', receipt: 'Receipt', recent: 'Recent', billText: 'Bill',
@@ -410,7 +460,9 @@ const downloadFileBlob = async (blob, filename) => {
       failPdf: 'An error occurred while generating the PDF.',
       failDetailPdf: 'An error occurred while generating the Detailed Receipt PDF.',
       failDocs: 'An error occurred while downloading the Word document.',
-      failExcel: 'An error occurred while downloading the Spreadsheet.'
+      failExcel: 'An error occurred while downloading the Spreadsheet.',
+      cashWithdrawLabel: 'Withdrawn from a bank account?',
+      selectSourceBank: '-- Select source bank --'
     },
     ar: { 
       title: 'سجل المعاملات', subtitle: 'إدارة سجلاتك.', empty: 'لا توجد معاملات.', confirmDel: 'حذف هذه المعاملة؟', editTitle: 'تعديل المعاملة', saveBtn: 'حفظ', cancelBtn: 'إلغاء', note: 'ملاحظة', nominalLabel: 'المبلغ', payLabel: 'الدفع', catLabel: 'اختر الفئة', customToggle: '+ فئة مخصصة', selectToggle: '« اختر من القائمة', customPlaceholder: 'اسم الفئة الجديدة...', warningMsg: '⚠️ اختر أو اكتب الفئة أولاً.', addBtn: 'جديد', btnReceipt: 'إيصال', filterAllType: 'كل الأنواع', filterInc: 'دخل', filterExp: 'مصروف', filterAllCat: 'جميع الفئات', selectedCats: 'فئات محددة', labelFrom: 'من', labelTo: 'إلى', dateLabel: 'التاريخ', timeLabel: 'الوقت', seeAll: 'عرض الكل', allTxTitle: 'كل المعاملات', uploadReceipt: ' ', removeReceipt: 'حذف', receipt: 'إيصال', recent: 'الأخيرة', billText: 'فاتورة',
@@ -453,7 +505,9 @@ const downloadFileBlob = async (blob, filename) => {
       failPdf: 'حدث خطأ أثناء إنشاء ملف PDF.',
       failDetailPdf: 'حدث خطأ أثناء إنشاء ملف PDF لتفاصيل الإيصال.',
       failDocs: 'حدث خطأ أثناء تنزيل مستند Word.',
-      failExcel: 'حدث خطأ أثناء تنزيل جدول البيانات.'
+      failExcel: 'حدث خطأ أثناء تنزيل جدول البيانات.',
+      cashWithdrawLabel: 'هل تم سحبها نقداً من البنك؟',
+      selectSourceBank: '-- اختر البنك المصدر --'
     },
     cn: { 
       title: '交易记录', subtitle: '管理您的记录。', empty: '暂无交易。', confirmDel: '确定删除？', editTitle: '编辑交易', saveBtn: '保存', cancelBtn: '取消', note: '备注', nominalLabel: '金额', payLabel: '支付方式', catLabel: '选择类别', customToggle: '+ 自定义类别', selectToggle: '« 从列表中选择', customPlaceholder: '新类别名称...', warningMsg: '⚠️ 请先选择或输入类别。', addBtn: '新增', btnReceipt: '收据', filterAllType: '所有类型', filterInc: '收入', filterExp: '支出', filterAllCat: '所有类别', selectedCats: '个已选择类别', labelFrom: '开始', labelTo: '结束', dateLabel: '日期', timeLabel: '时间', seeAll: '查看所有', allTxTitle: '所有交易', uploadReceipt: ' ', removeReceipt: '删除收据', receipt: '收据', recent: '最新', billText: '账单',
@@ -496,7 +550,9 @@ const downloadFileBlob = async (blob, filename) => {
       failPdf: '生成 PDF 时发生错误。',
       failDetailPdf: '生成收据明细 PDF 时发生错误。',
       failDocs: '下载 Word 文档时发生错误。',
-      failExcel: '下载电子表格时发生错误。'
+      failExcel: '下载电子表格时发生错误。',
+      cashWithdrawLabel: '是从银行取出的现金吗？',
+      selectSourceBank: '-- 选择扣款银行 --'
     }
   };
   const t = tList[language] || tList['id'];
@@ -518,12 +574,28 @@ const downloadFileBlob = async (blob, filename) => {
     cn: { "Cash": "现金", "Credit Card": "信用卡", "Bank Transfer": "银行转账", "E-Wallet": "电子钱包" }
   };
 
-  const getPaymentMethodLabel = (pmKey, lang) => {
-    const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
-    return pmMap[pmKey] || pmKey || 'Cash';
+const wdLabelMap = {
+    id: 'Tarik Tunai',
+    en: 'WD',
+    jp: '現金引出',
+    ar: 'سحب نقدي',
+    cn: '取现'
   };
 
-  const tExportMap = {
+  const getPaymentMethodLabel = (pmKey, lang) => {
+    const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
+    if (!pmKey) return pmMap['Cash'] || 'Cash';
+
+    const strKey = String(pmKey);
+    if (strKey.startsWith('Cash - WD:')) {
+      const bankName = strKey.replace('Cash - WD:', '').trim();
+      const wdLabel = wdLabelMap[lang] || wdLabelMap['en'];
+      return `${wdLabel}: ${bankName}`;
+    }
+
+    return pmMap[strKey] || strKey;
+  };
+    const tExportMap = {
   id: { 
     reportTitle: 'Laporan Transaksi', 
     detailSubtitle: '(Detail Struk)', 
@@ -614,20 +686,20 @@ const downloadFileBlob = async (blob, filename) => {
  const fetchTransactions = async () => {
     try {
       const currentUser = auth.currentUser;
-      if (!currentUser) return;
+      const activeUid = currentUser?.uid || localStorage.getItem('wgen_last_uid');
+      if (!activeUid) return;
 
       const db = await initDB();
 
       // 1. BACA LOKAL INDEXEDDB
-      const localData = await db.getAllFromIndex('transactions', 'user_id', currentUser.uid).catch(() => []);
+      const localData = await db.getAllFromIndex('transactions', 'user_id', activeUid).catch(() => []);
       const rawLocal = (localData && localData.length > 0) 
         ? localData 
         : await db.getAll('transactions').catch(() => []);
 
-      const userOnlyLocal = rawLocal.filter(item => item.user_id === currentUser.uid);
+      const userOnlyLocal = rawLocal.filter(item => item.user_id === activeUid);
 
       if (userOnlyLocal && userOnlyLocal.length > 0) {
-        // Hilangkan duplikat berdasarkan ID
         const uniqueLocalMap = new Map();
         userOnlyLocal.forEach(item => {
           if (item && item.id) uniqueLocalMap.set(String(item.id), item);
@@ -643,13 +715,12 @@ const downloadFileBlob = async (blob, filename) => {
       }
 
       // 2. FETCH TURSO LATAR BELAKANG
-      if (navigator.onLine) {
+      if (navigator.onLine && currentUser) {
         turso.execute({
           sql: `SELECT rowid, * FROM transactions WHERE user_id = ? ORDER BY date DESC, created_at DESC`,
           args: [currentUser.uid]
         }).then(async (res) => {
-          const resultData = res.rows.map((row, index) => {
-            // FIX UNIQUE KEY: Utamakan row.id (UUID), baru fallback ke string unik
+          const serverData = res.rows.map((row, index) => {
             const realId = String(row.id || (row.rowid ? `turso-row-${row.rowid}` : `trx-${Date.now()}-${index}`));
             return {
               id: realId,
@@ -672,18 +743,32 @@ const downloadFileBlob = async (blob, filename) => {
             };
           });
 
-          // Simpan ke IndexedDB lokal secara paralel (jauh lebih cepat)
+          // Ambil data lokal yang MASIH pending (belum tersinkron) biar nggak ketimpa
+          const currentLocal = await db.getAll('transactions').catch(() => []);
+          const serverIds = new Set(serverData.map(item => String(item.id)));
+          const pendingOnly = currentLocal.filter(
+            item => item.user_id === currentUser.uid && item.is_pending === 1 && !serverIds.has(String(item.id))
+          );
+
+          // Simpan data server ke IndexedDB
           const tx = db.transaction('transactions', 'readwrite');
           const store = tx.objectStore('transactions');
           await Promise.all(
-            resultData
+            serverData
               .filter((item) => item && item.id)
               .map((item) => store.put(item))
           );
           await tx.done;
 
-          setTransactions(resultData);
-          }).catch((err) => {
+          // Gabungkan pending lokal + data server lalu urutkan
+          const merged = [...pendingOnly, ...serverData].sort((a, b) => {
+            const timeA = new Date(a.date ? a.date.replace(' ', 'T') : a.created_at || 0).getTime();
+            const timeB = new Date(b.date ? b.date.replace(' ', 'T') : b.created_at || 0).getTime();
+            return timeB - timeA;
+          });
+
+          setTransactions(merged);
+        }).catch((err) => {
           console.warn('Turso bg fetch warning:', err.message);
         });
       }
@@ -693,27 +778,33 @@ const downloadFileBlob = async (blob, filename) => {
   };
    
   useEffect(() => {
-    // Jalankan sync queue jika online
-    if (navigator.onLine && typeof processSyncQueue === 'function') {
-      processSyncQueue().catch(console.error);
+    const handleOnlineSync = async () => {
+      if (typeof processSyncQueue === 'function') {
+        await processSyncQueue().catch(console.error);
+      }
+      fetchTransactions();
+    };
+
+    if (navigator.onLine) {
+      handleOnlineSync();
     }
 
-    // Dengarkan perubahan auth Firebase (mencegah data 0 saat pertama kali mount)
     const unsubscribe = auth.onAuthStateChanged((user) => {
       if (user) {
         fetchTransactions();
       }
     });
 
+    window.addEventListener('online', handleOnlineSync);
     window.addEventListener('transaction-added', fetchTransactions);
     window.addEventListener('turso-server-changed', fetchTransactions);
     return () => {
       unsubscribe();
+      window.removeEventListener('online', handleOnlineSync);
       window.removeEventListener('transaction-added', fetchTransactions);
       window.removeEventListener('turso-server-changed', fetchTransactions);
     };
   }, []);
-
   // 1. Hitung jumlah transaksi per tahun
   const currentYear = new Date().getFullYear();
   const yearlyTransactions = transactions.filter(tr => {
@@ -853,41 +944,66 @@ const downloadFileBlob = async (blob, filename) => {
     setShowDeleteChoiceModal(true);
   };
 
-  // 🔴 B. Eksekusi Hapus TOTAL (Reset Seluruh Transaksi User di Turso)
+ // 🔴 B. Eksekusi Hapus TOTAL (Offline-First + Sync Queue)
   const handleConfirmDeleteEverything = async () => {
     const confirmMsg = `${t.confirmDelEverything}\n\n${t.countToDelete}: ${transactions.length}`;
     if (!(await showConfirm(confirmMsg))) return;
     try {
       const currentUser = auth.currentUser;
-      if (!currentUser) return;
+      const activeUid = currentUser?.uid || localStorage.getItem('wgen_last_uid');
+      if (!activeUid) return;
 
-      await turso.execute({
-        sql: `DELETE FROM transactions WHERE user_id = ?`,
-        args: [currentUser.uid]
-      });
+      const idsToDelete = transactions.map(tr => String(tr.id)).filter(Boolean);
+
+      // 1. Hapus dari IndexedDB lokal dulu
+      const db = await initDB();
+      const tx = db.transaction('transactions', 'readwrite');
+      const store = tx.objectStore('transactions');
+      await Promise.all(idsToDelete.map(id => store.delete(id)));
+      await tx.done;
 
       setTransactions([]);
       setShowDeleteChoiceModal(false);
+
+      // 2. Hapus di Turso (atau masuk Sync Queue)
+      let isSyncedToTurso = false;
+      if (navigator.onLine && currentUser) {
+        try {
+          await turso.execute({
+            sql: `DELETE FROM transactions WHERE user_id = ?`,
+            args: [currentUser.uid]
+          });
+          isSyncedToTurso = true;
+        } catch (tursoErr) {
+          console.warn('📱 Turso delete all gagal, masuk ke Sync Queue:', tursoErr.message);
+        }
+      }
+
+      if (!isSyncedToTurso) {
+        for (const id of idsToDelete) {
+          if (!id.startsWith('trx-fallback-')) {
+            await addToSyncQueue('DELETE', 'transactions', { id });
+          }
+        }
+      }
+
       alert(t.successDelete);
     } catch (error) {
       alert(t.failDelete + error.message);
     }
   };
 
-  // 🟠 C. Eksekusi Hapus Sesuai Filter Aktif
- // 🟠 C. Eksekusi Hapus Sesuai Filter Aktif
+  // 🟠 C. Eksekusi Hapus Sesuai Filter Aktif (Offline-First + Sync Queue)
   const handleConfirmDeleteFiltered = async () => {
     const hasActiveFilter = filterType !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '';
 
-    // Jika BELUM ada filter aktif:
     if (!hasActiveFilter) {
-      setShowDeleteChoiceModal(false); // Tutup modal pilihan agar kotak "Cancel" & "Pilih Filter Dulu" hilang!
-      setIsFilterDeleteLocked(true);   // Aktifkan banner oranye & lock screen
-      setIsCategoryDropdownOpen(true); // Bukain dropdown kategori
+      setShowDeleteChoiceModal(false);
+      setIsFilterDeleteLocked(true);
+      setIsCategoryDropdownOpen(true);
       return;
     }
 
-    // Jika SUDAH ada filter aktif:
     let filterDetails = [];
     if (filterType !== 'all') {
       const typeText = filterType === 'income' ? t.filterInc : t.filterExp;
@@ -910,23 +1026,51 @@ const downloadFileBlob = async (blob, filename) => {
     if (!(await showConfirm(confirmMsg))) return;
 
     try {
-      const idsToDelete = filteredTransactions.map(tr => tr.id);
-      const statements = idsToDelete.map(id => ({
-        sql: `DELETE FROM transactions WHERE id = ?`,
-        args: [id]
-      }));
+      const currentUser = auth.currentUser;
+      const idsToDelete = filteredTransactions.map(tr => String(tr.id)).filter(Boolean);
 
-      await turso.batch(statements, "write");
+      // 1. Hapus dari IndexedDB lokal dulu
+      const db = await initDB();
+      const tx = db.transaction('transactions', 'readwrite');
+      const store = tx.objectStore('transactions');
+      await Promise.all(idsToDelete.map(id => store.delete(id)));
+      await tx.done;
 
-      setTransactions(prev => prev.filter(tr => !idsToDelete.includes(tr.id)));
+      setTransactions(prev => prev.filter(tr => !idsToDelete.includes(String(tr.id))));
       setShowDeleteChoiceModal(false);
       setIsFilterDeleteLocked(false);
+
+      // 2. Hapus batch di Turso (atau masuk Sync Queue)
+      let isSyncedToTurso = false;
+      if (navigator.onLine && currentUser) {
+        try {
+          const validIds = idsToDelete.filter(id => !id.startsWith('trx-fallback-'));
+          if (validIds.length > 0) {
+            const statements = validIds.map(id => ({
+              sql: `DELETE FROM transactions WHERE id = ? AND user_id = ?`,
+              args: [id, currentUser.uid]
+            }));
+            await turso.batch(statements, "write");
+          }
+          isSyncedToTurso = true;
+        } catch (tursoErr) {
+          console.warn('📱 Turso batch delete gagal, masuk ke Sync Queue:', tursoErr.message);
+        }
+      }
+
+      if (!isSyncedToTurso) {
+        for (const id of idsToDelete) {
+          if (!id.startsWith('trx-fallback-')) {
+            await addToSyncQueue('DELETE', 'transactions', { id });
+          }
+        }
+      }
+
       alert(t.successDelete);
     } catch (error) {
       alert(t.failDelete + error.message);
     }
-  };
-     
+  };    
   const compressImage = (file, maxWidth = 800, quality = 0.7) => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1032,6 +1176,15 @@ const downloadFileBlob = async (blob, filename) => {
         return;
       }
 
+      // Tentukan payment_method (pakai kunci netral jika tarik tunai dari bank)
+      let finalEditPaymentMethod = editingTrx.payment_method || 'Cash';
+      if (isAccEnabled && editingTrx.payment_method === 'Cash' && editingTrx.isCashWithdrawal && editingTrx.cashSourceAccountId) {
+        const srcAcc = activeAccounts.find((a) => a.id === editingTrx.cashSourceAccountId);
+        if (srcAcc) {
+          finalEditPaymentMethod = `Cash - WD: ${srcAcc.name}`;
+        }
+      }
+
       // Buat objek data terbarui
       const updatedData = {
         id: String(targetId),
@@ -1041,7 +1194,7 @@ const downloadFileBlob = async (blob, filename) => {
         category: standardCategory,
         amount: cleanAmount,
         currency: editingTrx.currency || mainCurrency,
-        payment_method: editingTrx.payment_method || 'Cash',
+        payment_method: finalEditPaymentMethod,
         note: editingTrx.note || '',
         date: fullDateTime,
         receipt_image: editingTrx.receipt_image || null,
@@ -1471,15 +1624,21 @@ const downloadFileBlob = async (blob, filename) => {
     }
   };
   // 🟢 RENDER KARTU TRANSAKSI (VERSION COMPACT / LEBIH TIPIS)
-const renderTransactionCard = (trx, index) => {
-  const isIncome = normalizeType(trx.type) === 'income';
-  const baseAmount = Number(trx.amount) || 0;
-  const baseCurr = trx.currency || mainCurrency;
-  const convertedAmount = convertCurrency(baseAmount, baseCurr, mainCurrency);
-    
-  const CategoryIcon = getCategoryIcon(trx.category, trx.type);
-  const translatedCategoryLabel = getTranslatedCategory(trx.category, language);
-  const timeFormatted = formatTimeByLang(trx.date);
+  const renderTransactionCard = (trx, index) => {
+    const CategoryIcon = getCategoryIcon(trx.category, trx.type);
+    const translatedCategoryLabel = getTranslatedCategory(trx.category, language);
+    const timeFormatted = formatTimeByLang(trx.date);
+    const paymentLabel = getPaymentMethodLabel(trx.payment_method, language);
+    const paymentTextSize =
+      paymentLabel.length > 18
+        ? 'text-[7.5px]'
+        : paymentLabel.length > 12
+          ? 'text-[8.5px]'
+          : 'text-[10px]';
+    const isIncome = normalizeType(trx.type) === 'income';
+    const baseAmount = Number(trx.amount) || 0;
+    const baseCurr = trx.currency || mainCurrency;
+    const convertedAmount = convertCurrency(baseAmount, baseCurr, mainCurrency);
 
   return (
     <div key={`${trx.id}-${index}`} className="flex items-start justify-between p-2.5 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-800 gap-2.5">
@@ -1522,21 +1681,24 @@ const renderTransactionCard = (trx, index) => {
             </span>
           </div>
 
-          {/* BARIS 3: TANGGAL, JAM & METODE (DABUNG DALAM 1 BARIS COMPACT) */}
-          <div className="flex items-center gap-1.5 text-[10px] text-gray-500 dark:text-gray-400 font-medium truncate mt-0.5">
-            <span>{formatDateByLang(trx.date)}</span>
+          {/* BARIS 3: TANGGAL, JAM & METODE (AUTO-SMALL > 12 KARAKTER, TANPA KEPOTONG) */}
+          <div className="flex items-center flex-wrap gap-x-1 gap-y-0.5 text-[10px] text-gray-500 dark:text-gray-400 font-medium leading-tight mt-0.5">
+            <span className="whitespace-nowrap">{formatDateByLang(trx.date)}</span>
             {timeFormatted && (
               <>
                 <span>•</span>
-                <span>⏰ {timeFormatted}</span>
+                <span className="whitespace-nowrap">⏰ {timeFormatted}</span>
               </>
             )}
             <span>•</span>
-            <span className={`font-semibold ${isIncome ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
-              {getPaymentMethodLabel(trx.payment_method, language)}
+            <span
+              className={`font-semibold break-words ${paymentTextSize} ${
+                isIncome ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
+              }`}
+            >
+              {paymentLabel}
             </span>
           </div>
-
           {/* BARIS 4: CATATAN (JIKA ADA) */}
           {trx.note && (
             <p className="text-[10px] text-gray-400 italic line-clamp-1 mt-0.5">
@@ -1591,9 +1753,21 @@ const renderTransactionCard = (trx, index) => {
               const presetKeys = ['1', '3', '6', '12', '24', '36'];
               const isCustomMonths = trx.warranty_months && !presetKeys.includes(String(trx.warranty_months));
 
+             const rawPm = String(trx.payment_method || 'Cash');
+              const isWd = rawPm.startsWith('Cash - WD:');
+              const wdBankName = isWd ? rawPm.replace('Cash - WD:', '').trim() : '';
+
+              const matchedAcc = isAccEnabled
+                ? activeAccounts.find((a) => a.name === rawPm)
+                : null;
+              const matchedWdAcc = isAccEnabled && isWd
+                ? activeAccounts.find((a) => a.name.toLowerCase() === wdBankName.toLowerCase())
+                : null;
+
               setEditingTrx({ 
                 ...trx,
                 id: currentId,
+                payment_method: isWd ? 'Cash' : rawPm,
                 expense_nature: nature,
                 category: isStandard ? translatedActiveCat : '',
                 customCategory: isStandard ? '' : trx.category,
@@ -1603,7 +1777,10 @@ const renderTransactionCard = (trx, index) => {
                 has_warranty: trx.has_warranty === 1,
                 warranty_months: isCustomMonths ? '12' : (String(trx.warranty_months) || '12'),
                 isCustomWarrantyMonths: isCustomMonths,
-                customWarrantyInput: isCustomMonths ? String(trx.warranty_months) : ''
+                customWarrantyInput: isCustomMonths ? String(trx.warranty_months) : '',
+                selectedAccountId: matchedAcc ? matchedAcc.id : '',
+                isCashWithdrawal: isWd,
+                cashSourceAccountId: matchedWdAcc ? matchedWdAcc.id : ''
               }); 
             }}
             className="p-1 text-gray-400 hover:text-emerald-500 transition cursor-pointer"
@@ -2410,14 +2587,99 @@ const renderTransactionCard = (trx, index) => {
               )}
 
               <div>
-                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-1 block">{t.payLabel}</label>
-                <select value={editingTrx.payment_method || 'Cash'} onChange={(e) => setEditingTrx({ ...editingTrx, payment_method: e.target.value })} className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none cursor-pointer">
-                  {["Cash", "Credit Card", "Bank Transfer", "E-Wallet"].map(pm => (
-                    <option key={pm} value={pm}>{paymentMethodsMap[language]?.[pm] || pm}</option>
-                  ))}
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-1 block">
+                  {t.payLabel}
+                </label>
+                <select
+                  value={
+                    isAccEnabled && editingTrx.selectedAccountId
+                      ? `acc:${editingTrx.selectedAccountId}`
+                      : (editingTrx.payment_method || 'Cash')
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.startsWith('acc:')) {
+                      const accId = val.replace('acc:', '');
+                      const chosen = activeAccounts.find((a) => a.id === accId);
+                      setEditingTrx({
+                        ...editingTrx,
+                        selectedAccountId: accId,
+                        payment_method: chosen ? chosen.name : 'Bank Transfer',
+                        isCashWithdrawal: false,
+                        cashSourceAccountId: ''
+                      });
+                    } else {
+                      setEditingTrx({
+                        ...editingTrx,
+                        selectedAccountId: '',
+                        payment_method: val,
+                        isCashWithdrawal: val === 'Cash' ? editingTrx.isCashWithdrawal : false,
+                        cashSourceAccountId: val === 'Cash' ? editingTrx.cashSourceAccountId : ''
+                      });
+                    }
+                  }}
+                  className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs font-semibold focus:outline-none cursor-pointer"
+                >
+                  {isAccEnabled && activeAccounts.length > 0 ? (
+                    <>
+                      <option value="Cash">{paymentMethodsMap[language]?.['Cash'] || 'Cash'}</option>
+                      {activeAccounts.map((acc) => (
+                        <option key={acc.id} value={`acc:${acc.id}`}>
+                          {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
+                        </option>
+                      ))}
+                    </>
+                  ) : (
+                    ["Cash", "Credit Card", "Bank Transfer", "E-Wallet"].map((pm) => (
+                      <option key={pm} value={pm}>
+                        {paymentMethodsMap[language]?.[pm] || pm}
+                      </option>
+                    ))
+                  )}
                 </select>
-              </div>
 
+                {/* Opsi Tarik Tunai saat pilih Cash */}
+                {isAccEnabled &&
+                  activeAccounts.length > 0 &&
+                  editingTrx.payment_method === 'Cash' &&
+                  !editingTrx.selectedAccountId && (
+                    <div className="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-800/60 space-y-2">
+                      <label className="flex items-center justify-between cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200">
+                        <span>{t.cashWithdrawLabel}</span>
+                        <input
+                          type="checkbox"
+                          checked={!!editingTrx.isCashWithdrawal}
+                          onChange={(e) =>
+                            setEditingTrx({
+                              ...editingTrx,
+                              isCashWithdrawal: e.target.checked,
+                              cashSourceAccountId: e.target.checked ? editingTrx.cashSourceAccountId : ''
+                            })
+                          }
+                          className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
+                        />
+                      </label>
+
+                      {editingTrx.isCashWithdrawal && (
+                        <select
+                          value={editingTrx.cashSourceAccountId || ''}
+                          onChange={(e) =>
+                            setEditingTrx({ ...editingTrx, cashSourceAccountId: e.target.value })
+                          }
+                          required
+                          className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-semibold focus:outline-none cursor-pointer"
+                        >
+                          <option value="">{t.selectSourceBank}</option>
+                          {activeAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+              </div>
               <div>
                 <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-1 block">{t.note}</label>
                 <input type="text" value={editingTrx.note || ''} onChange={(e) => setEditingTrx({ ...editingTrx, note: e.target.value })} className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs" />

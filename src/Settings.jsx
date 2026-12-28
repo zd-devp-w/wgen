@@ -27,6 +27,7 @@ import {
   Calculator,
   PenLine,
   BadgeCheck,
+  Building2
 } from 'lucide-react';
 import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
 import ServerUidBadge from './ServerUidBadge';
@@ -96,6 +97,16 @@ export default function Settings({
   const [showSplitBill, setShowSplitBill] = useState(() => {
     return localStorage.getItem('wgen_show_split_bill') === 'true';
   });
+  const [showAccountInfo, setShowAccountInfo] = useState(() => {
+  return localStorage.getItem('wgen_show_account_info') === 'true';
+});
+
+const handleToggleAccountInfo = (e) => {
+  const isChecked = e.target.checked;
+  setShowAccountInfo(isChecked);
+  localStorage.setItem('wgen_show_account_info', isChecked ? 'true' : 'false');
+  window.dispatchEvent(new Event('account-info-setting-changed'));
+};
 
   // 🟢 STATE BIOMETRIK
   const [useBiometric, setUseBiometric] = useState(() => {
@@ -884,6 +895,41 @@ export default function Settings({
           </label>
         </div>
       </div>
+      {/* SAKELAR INFO AKUN / BANK */}
+<div className={cardStyles}>
+  <div className="flex items-center justify-between">
+    <div className="flex items-center gap-2.5">
+      <div className={`p-2 rounded-xl bg-gray-300/60 dark:bg-gray-900 ${currentTheme.icon}`}>
+        <Building2 className="w-5 h-5" />
+      </div>
+      <div className="flex flex-col">
+        <span className="text-sm font-bold text-gray-900 dark:text-white">
+          {language === 'jp' ? '口座情報 (Bank / CC / E-Wallet)' :
+           language === 'en' ? 'Account Info (Bank / CC / E-Wallet)' :
+           language === 'ar' ? 'معلومات الحساب (بنك / بطاقة / محفظة)' :
+           language === 'cn' ? '账户信息 (银行 / 信用卡 / 钱包)' :
+           'Info Akun (Bank / CC / E-Wallet)'}
+        </span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">
+          {language === 'jp' ? '有効にすると取引の支払方法が口座と連動します' :
+           language === 'en' ? 'Sync payment methods with your saved accounts' :
+           language === 'ar' ? 'ربط طرق الدفع بالحسابات المحفوظة' :
+           language === 'cn' ? '开启后付款方式将与已保存账户联动' :
+           'Ganti metode bayar transaksi dengan akun bank & potong saldo otomatis'}
+        </span>
+      </div>
+    </div>
+    <label className="relative inline-flex items-center cursor-pointer">
+      <input
+        type="checkbox"
+        checked={showAccountInfo}
+        onChange={handleToggleAccountInfo}
+        className="sr-only peer"
+      />
+      <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-800 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+    </label>
+  </div>
+</div>
 
       {/* CARD PROTECTION BIOMETRIC ANDROID */}
       <div className={cardStyles}>

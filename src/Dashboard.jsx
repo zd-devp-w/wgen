@@ -21,6 +21,7 @@ import {
 } from './categoryHelper';
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
+import AccountBalanceCard from './components/AccountBalanceCard';
 
 // Fast parsing helper agar tidak memicu bottleneck Intl Date Time saat beda jam/zona waktu
 const parsePureDate = (dateStr) => {
@@ -747,55 +748,21 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
           <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="bg-gray-100 dark:bg-gray-900 px-2 py-1 rounded-xl border border-gray-300 dark:border-gray-800 font-semibold focus:outline-none flex-1 text-xs cursor-pointer" />
         </div>
       </div>
+     {/* KARTU SALDO UTAMA + AKUN BANK (1 KARTU, BISA SWAP < >) */}
+      <AccountBalanceCard
+        transactions={allDbTransactions}
+        totalIncome={totalIncome}
+        totalExpense={totalExpense}
+        totalBalance={totalBalance}
+        mainCurrency={mainCurrency}
+        liveRates={liveRates}
+        currentTheme={currentTheme}
+        showBalance={showBalance}
+        onToggleShowBalance={toggleShowBalance}
+        labels={{ balance: t.balance, income: t.income, expense: t.expense }}
+        variant="carousel"
+      />
 
-      {/* KARTU SALDO UTAMA */}
-      <div className={`p-5 rounded-3xl bg-gradient-to-br ${currentTheme.btn} text-white shadow-xl flex flex-col gap-2.5 relative overflow-hidden transition-all duration-300 active:scale-[0.98] cursor-pointer group`}>
-        <div className="absolute inset-0 bg-black/35 dark:bg-black/55 group-hover:bg-black/20 group-active:bg-black/50 transition-colors pointer-events-none" />
-        <div className="absolute -right-6 -bottom-6 opacity-20 group-hover:opacity-35 transition-opacity pointer-events-none">
-          <Wallet className="w-36 h-36 text-white"/>
-        </div>
-          
-        <button 
-          type="button" 
-          onClick={toggleShowBalance}
-          className="absolute top-3.5 right-5 z-20 p-2 rounded-2xl bg-black/20 hover:bg-black/40 text-amber-300 transition cursor-pointer"
-        >
-          {showBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-        </button>
-
-        <div className="flex flex-col gap-2 relative z-10 pr-10">
-          {/* 1. EXPENSE */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-[10px] flex items-center gap-1 font-bold text-rose-400 uppercase tracking-wider">
-              <TrendingDown className="w-3 h-3 shrink-0"/> {t.expense}
-            </span>
-            <span className="text-sm sm:text-base font-black text-rose-400 truncate">
-              {showBalance ? `-${sym} ${totalExpense.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
-            </span>
-          </div>
-
-          {/* 2. INCOME */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-[10px] flex items-center gap-1 font-bold text-emerald-400 uppercase tracking-wider">
-              <TrendingUp className="w-3 h-3 shrink-0"/> {t.income}
-            </span>
-            <span className="text-sm sm:text-base font-black text-emerald-400 truncate">
-              {showBalance ? `+${sym} ${totalIncome.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
-            </span>
-          </div>
-
-          {/* SEPARATING LINE */}
-          <div className="border-b border-white/20 my-0.5" />
-
-          {/* 3. TOTAL BALANCE */}
-          <div className="flex flex-col min-w-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">{t.balance}</span>
-            <h3 className="text-sm sm:text-xl font-black tracking-tight text-amber-300 truncate">
-              {showBalance ? `${sym} ${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '••••••••'}
-            </h3>
-          </div>
-        </div>
-      </div>
       {/* KARTU RASIO ARUS KAS */}
       <div className={cardStyles}>
         <div className="flex justify-between items-center">
