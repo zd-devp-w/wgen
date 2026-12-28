@@ -269,18 +269,22 @@ export function DockAddIcon({ mouseX, onClick, label }) {
 }
 function E2EEStatusBadge() {
   const { isE2EEActive } = useE2EE();
-  if (!isE2EEActive) return null;
   const lang = (typeof window !== 'undefined' && localStorage.getItem('wgen_lang')) || 'id';
   const e2eeT = E2EE_TRANSLATIONS[lang] || E2EE_TRANSLATIONS.id;
 
-return (
-  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-    <ShieldCheck className="w-3.5 h-3.5" />
-    <span>{e2eeT.e2eeBadge}</span>
-  </div>
-);
+  return (
+    <div
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold transition-colors ${
+        isE2EEActive
+          ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+          : 'bg-gray-500/10 border-gray-500/20 text-gray-500 dark:text-gray-400'
+      }`}
+    >
+      <ShieldCheck className="w-3.5 h-3.5" />
+      <span>{e2eeT.e2eeBadge}</span>
+    </div>
+  );
 }
-
 export default function App() {
   const hostname = window.location.hostname.toLowerCase();
   const pathname = window.location.pathname.toLowerCase();

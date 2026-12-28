@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
   generateSalt,
@@ -15,14 +16,31 @@ import {
 const E2EEContext = createContext(null);
 
 const getLocalKeyName = (uid) => `wgen_e2ee_mk_${uid}`;
+
+// Gunakan URL server Vercel jika berjalan di Android (Capacitor)
+const API_BASE = Capacitor.isNativePlatform()
+  ? 'https://wgen-psi.vercel.app'
+  : '';
+
 const getAutoSecret = async (uid) => {
-  const res = await fetch('/api/e2ee-key', {
+  const url = `${API_BASE}/api/e2ee-key`;
+  console.log('[E2EE] Fetching key from:', url);
+
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uid }),
   });
-  if (!res.ok) throw new Error('Gagal mengambil kunci dari server');
-  const data = await res.json();
+
+  const text = await res.text();
+  if (!res.ok || text.trim().startsWith('<')) {
+    throw new Error(`API bukan JSON (status ${res.status}): ${text.slice(0, 80)}`);
+  }
+
+  const data = JSON.parse(text);
+  if (!data?.secret) {
+    throw new Error('Response API tidak mengandung field secret');
+  }
   return data.secret;
 };
 
@@ -97,7 +115,6 @@ export function E2EEProvider({ user, children }) {
         }
 
         // 2. Cek apakah sudah ada key di Turso (misal saat ganti HP / login ulang)
-        // SESUDAHNYA (tambahkan await):
         const autoSecret = await getAutoSecret(user.uid);
         const row = await getUserSecurityRow(user.uid);
 
