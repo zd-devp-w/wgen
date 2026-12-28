@@ -49,7 +49,7 @@ import ServerSwitchBanner from './ServerSwitchBanner';
 import HeaderLogo from './HeaderLogo';
 
 import { E2EEProvider, useE2EE } from './context/E2EEContext';
-import E2EEModal from './E2EEModal';
+import { TRANSLATIONS as E2EE_TRANSLATIONS } from './E2EEModal';
 
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
@@ -270,13 +270,15 @@ export function DockAddIcon({ mouseX, onClick, label }) {
 function E2EEStatusBadge() {
   const { isE2EEActive } = useE2EE();
   if (!isE2EEActive) return null;
+  const lang = (typeof window !== 'undefined' && localStorage.getItem('wgen_lang')) || 'id';
+  const e2eeT = E2EE_TRANSLATIONS[lang] || E2EE_TRANSLATIONS.id;
 
-  return (
-    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-      <ShieldCheck className="w-3.5 h-3.5" />
-      <span>E2EE Active • AES-256</span>
-    </div>
-  );
+return (
+  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+    <ShieldCheck className="w-3.5 h-3.5" />
+    <span>{e2eeT.e2eeBadge}</span>
+  </div>
+);
 }
 
 export default function App() {

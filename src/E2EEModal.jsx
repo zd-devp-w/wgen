@@ -4,7 +4,7 @@ import { ShieldCheck, Lock, KeyRound, Download, Copy, Check, AlertCircle } from 
 import { useE2EE } from './context/E2EEContext';
 import { downloadRecoveryKeyFile } from './utils/e2ee';
 
-const TRANSLATIONS = {
+export const TRANSLATIONS = {
   id: {
     // Recovery after setup
     saveRecoveryTitle: 'Simpan Recovery Key',
