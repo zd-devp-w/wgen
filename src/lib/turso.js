@@ -1,5 +1,75 @@
 import { createClient } from "@libsql/client/web";
+import { encryptField, decryptField } from "../utils/e2ee";
 
+let activeMasterKey = null;
+export function setTursoMasterKey(key) {
+  activeMasterKey = key || null;
+}
+
+const AUTO_ENCRYPT_COLUMNS = [
+  "title",
+  "note",
+  "notes",
+  "description",
+  "account_name",
+  "account_number",
+  "card_number",
+  "holder_name",
+  "bank_name",
+  "wallet_name",
+  "provider",
+];
+
+async function decryptResultRows(result) {
+  if (!activeMasterKey || !result?.rows?.length) return result;
+
+  const decryptedRows = await Promise.all(
+    result.rows.map(async (row) => {
+      const nextRow = { ...row };
+      for (const [key, val] of Object.entries(nextRow)) {
+        if (typeof val === "string" && val.startsWith("enc:v1:")) {
+          try {
+            nextRow[key] = await decryptField(val, activeMasterKey);
+          } catch {
+            // Biarkan apa adanya jika gagal dekripsi
+          }
+        }
+      }
+      return nextRow;
+    })
+  );
+
+  return { ...result, rows: decryptedRows };
+}
+
+async function encryptStatementArgs(stmt) {
+  if (!activeMasterKey || !stmt?.sql || !Array.isArray(stmt.args)) return stmt;
+
+  const sql = stmt.sql;
+  const isInsert = /^\s*INSERT\b/i.test(sql);
+  if (!isInsert) return stmt;
+
+  const match = sql.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+\w+\s*\(([^)]+)\)/i);
+  if (!match) return stmt;
+
+  const columns = match[1]
+    .split(",")
+    .map((c) => c.trim().replace(/["`]/g, "").toLowerCase());
+  const nextArgs = [...stmt.args];
+
+  for (let i = 0; i < columns.length && i < nextArgs.length; i++) {
+    if (
+      AUTO_ENCRYPT_COLUMNS.includes(columns[i]) &&
+      typeof nextArgs[i] === "string" &&
+      nextArgs[i] !== "" &&
+      !nextArgs[i].startsWith("enc:v1:")
+    ) {
+      nextArgs[i] = await encryptField(nextArgs[i], activeMasterKey);
+    }
+  }
+
+  return { ...stmt, args: nextArgs };
+}
 // --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: TIMEZONE > LOCALSTORAGE > URL ?srv=) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
@@ -242,13 +312,16 @@ export const turso = {
   async execute(stmt) {
     const { primaryClient } = getActiveClients();
     if (typeof stmt === "string") {
-      return primaryClient.execute(stmt);
+      const res = await primaryClient.execute(stmt);
+      return decryptResultRows(res);
     }
-    const targetUserId = extractUserIdFromQuery(stmt.sql, stmt.args);
+    const safeStmt = await encryptStatementArgs(stmt);
+    const targetUserId = extractUserIdFromQuery(safeStmt.sql, safeStmt.args);
     const client = await resolveClientForUser(targetUserId);
-    return client.execute(stmt);
+    const res = await client.execute(safeStmt);
+    return decryptResultRows(res);
   },
-
+  
   async batch(stmts, mode) {
     const firstStmt = Array.isArray(stmts) && stmts.length > 0 ? stmts[0] : null;
     const targetUserId =
@@ -321,5 +394,65 @@ export async function addTransaction(transaction) {
       date || new Date().toISOString(),
       user_id || "guest",
     ],
+  });
+}
+// --- 5. E2EE USER SECURITY (AUTO-CREATE & DUAL-SLOT SAFE) ---
+export async function ensureUserSecurityTable(client) {
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS user_security (
+      user_id TEXT PRIMARY KEY,
+      kdf_salt TEXT NOT NULL,
+      wrapped_key_pin TEXT NOT NULL,
+      wrapped_key_recovery TEXT NOT NULL,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
+
+// Ambil baris keamanan milik user sesuai slot (SG1/SG2/JP1/JP2)
+export async function getUserSecurityRow(uid) {
+  const client = await resolveClientForUser(uid);
+  await ensureUserSecurityTable(client);
+  const res = await client.execute({
+    sql: "SELECT * FROM user_security WHERE user_id = ? LIMIT 1",
+    args: [uid],
+  });
+  return res.rows[0] || null;
+}
+
+// Simpan setup E2EE baru untuk user sesuai slot
+export async function saveUserSecurityRow({
+  uid,
+  kdfSalt,
+  wrappedKeyPin,
+  wrappedKeyRecovery,
+}) {
+  const client = await resolveClientForUser(uid);
+  await ensureUserSecurityTable(client);
+  await client.execute({
+    sql: `
+      INSERT INTO user_security (user_id, kdf_salt, wrapped_key_pin, wrapped_key_recovery, updated_at)
+      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(user_id) DO UPDATE SET
+        kdf_salt = excluded.kdf_salt,
+        wrapped_key_pin = excluded.wrapped_key_pin,
+        wrapped_key_recovery = excluded.wrapped_key_recovery,
+        updated_at = CURRENT_TIMESTAMP
+    `,
+    args: [uid, kdfSalt, wrappedKeyPin, wrappedKeyRecovery],
+  });
+}
+
+// Update PIN baru setelah Recovery (wrapped_key_recovery tetap utuh & bisa dipakai terus)
+export async function updateUserWrappedPin({ uid, wrappedKeyPin }) {
+  const client = await resolveClientForUser(uid);
+  await ensureUserSecurityTable(client);
+  await client.execute({
+    sql: `
+      UPDATE user_security
+      SET wrapped_key_pin = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = ?
+    `,
+    args: [wrappedKeyPin, uid],
   });
 }

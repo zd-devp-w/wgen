@@ -48,6 +48,9 @@ import { syncWidgetSettings } from './lib/widgetThemeSync';
 import ServerSwitchBanner from './ServerSwitchBanner';
 import HeaderLogo from './HeaderLogo';
 
+import { E2EEProvider } from './context/E2EEContext';
+import E2EEModal from './E2EEModal';
+
 // Dynamic Import (Lazy Loading)
 const Dashboard = lazy(() => import('./Dashboard'));
 const TransactionList = lazy(() => import('./TransactionList'));
@@ -797,15 +800,15 @@ export default function App() {
     );
   }
 
-  const currentMainIndex = MAIN_TABS.indexOf(activeTab);
+ const currentMainIndex = MAIN_TABS.indexOf(activeTab);
 
   return (
-    <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
-      <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
-        <ServerSwitchBanner currentTheme={currentTheme} language={language} />
-        <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />
-        
-        {/* GLOBAL MANDATORY UPDATE MODAL */}
+    <E2EEProvider user={session}>
+      <WgenNumpadProvider twoToneTheme={twoToneTheme} isDarkMode={isDarkMode}>
+        <div className="min-h-screen flex flex-col font-sans bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pb-28 sm:pb-24 relative transition-colors duration-300 overflow-x-hidden select-none">
+          <E2EEModal user={session} currentTheme={currentTheme} />
+          <ServerSwitchBanner currentTheme={currentTheme} language={language} />
+          <SplitBillFloatingBubble mainCurrency={mainCurrency} language={language} twoToneTheme={twoToneTheme} />       {/* GLOBAL MANDATORY UPDATE MODAL */}
         <AnimatePresence>
           {forcedUpdateInfo && (
             <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
@@ -1247,6 +1250,7 @@ export default function App() {
           </nav>
         </div>
       </div>
-    </WgenNumpadProvider>
+      </WgenNumpadProvider>
+    </E2EEProvider>
   );
 }
