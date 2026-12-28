@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { BANK_LOGOS, COUNTRY_LABELS } from '../data/bankLogos';
 import { turso } from '../lib/turso';
+import { getThemeStyles } from '../Settings';
 
 const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
 const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
@@ -307,11 +308,18 @@ export default function AccountInfo({
   onAccountsChange,
 }) {
   const isDark =
-    currentTheme === 'dark' ||
-    (currentTheme !== 'light' &&
-      typeof document !== 'undefined' &&
-      document.documentElement.classList.contains('dark'));
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('dark');
 
+  // Support baik prop object theme dari Settings.jsx maupun string fallback
+  const theme =
+    currentTheme && typeof currentTheme === 'object' && currentTheme.btn
+      ? currentTheme
+      : getThemeStyles(
+          (typeof currentTheme === 'string' && currentTheme !== 'dark' && currentTheme !== 'light'
+            ? currentTheme
+            : localStorage.getItem('wgen_theme')) || 'emerald'
+        );
   const activeLang = language || lang || 'id';
   const safeLang = TRANSLATIONS[activeLang] ? activeLang : 'id';
   const t = TRANSLATIONS[safeLang];
@@ -649,10 +657,10 @@ export default function AccountInfo({
   const activeCount = accounts.filter((a) => a.active !== false).length;
 
   const getTypeIcon = (type) => {
-    if (type === 'cc') return <CreditCard className={`w-4 h-4 ${isDark ? 'text-cyan-400' : 'text-cyan-600'}`} />;
-    if (type === 'ewallet') return <Wallet className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />;
-    return <Building2 className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />;
-  };
+    if (type === 'cc') return <CreditCard className={`w-4 h-4 ${theme.icon}`} />;
+    if (type === 'ewallet') return <Wallet className={`w-4 h-4 ${theme.icon}`} />;
+    return <Building2 className={`w-4 h-4 ${theme.icon}`} />;
+  };;
 
   const inputClass = `w-full border rounded-xl px-3 py-2 text-xs transition-colors outline-none ${
     isDark
@@ -668,8 +676,10 @@ export default function AccountInfo({
       <div className={`border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-colors ${isDark ? 'bg-slate-900 border-emerald-900/60' : 'bg-white border-gray-200 shadow-sm'}`}>
         <div>
           <h2 className={`text-lg font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>
-            <Building2 className={`w-5 h-5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
-            {t.title}
+            <Building2 className={`w-5 h-5 ${theme.icon}`} />
+            <span className={`bg-gradient-to-r ${theme.gradText} bg-clip-text text-transparent`}>
+              {t.title}
+            </span>
           </h2>
           <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.subtitle}</p>
         </div>
@@ -677,7 +687,7 @@ export default function AccountInfo({
         <button
           type="button"
           onClick={openAddModal}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+          className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r ${theme.btn} text-white transition cursor-pointer shadow-sm`}
         >
           <Plus className="w-4 h-4" />
           {t.addAccount}
@@ -699,7 +709,7 @@ export default function AccountInfo({
               onClick={() => setFilterType(tab.key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
                 filterType === tab.key
-                  ? 'bg-emerald-600 border-emerald-500 text-white'
+                  ? `bg-gradient-to-r ${theme.btn} border-transparent text-white shadow-sm`
                   : isDark
                     ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                     : 'bg-white border-gray-200 text-gray-600 hover:text-gray-900'
@@ -710,8 +720,8 @@ export default function AccountInfo({
           ))}
         </div>
 
-        <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-          {t.totalAccounts}: <strong className={isDark ? 'text-emerald-400' : 'text-emerald-600'}>{activeCount}</strong>
+       <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+          {t.totalAccounts}: <strong className={theme.icon}>{activeCount}</strong>
         </span>
       </div>
 
@@ -731,7 +741,7 @@ export default function AccountInfo({
                   isDark ? 'bg-slate-900' : 'bg-white shadow-sm'
                 } ${
                   isActive
-                    ? isDark ? 'border-emerald-900/70' : 'border-emerald-200'
+                    ? theme.activeRing
                     : isDark ? 'border-slate-800 opacity-60' : 'border-gray-200 opacity-60'
                 }`}
               >
@@ -767,9 +777,7 @@ export default function AccountInfo({
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${
                       isActive
-                        ? isDark
-                          ? 'bg-emerald-950 border-emerald-700 text-emerald-300'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        ? `${theme.activeRing} ${theme.icon}`
                         : isDark
                           ? 'bg-slate-800 border-slate-700 text-slate-400'
                           : 'bg-gray-100 border-gray-200 text-gray-500'
@@ -897,7 +905,7 @@ export default function AccountInfo({
                     onClick={() => handleSelectBank(bank)}
                     className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border text-center transition cursor-pointer ${
                       selectedLogoId === bank.id
-                        ? isDark ? 'bg-emerald-950 border-emerald-500' : 'bg-emerald-50 border-emerald-500'
+                        ? `${theme.activeRing} ring-1`
                         : isDark ? 'bg-slate-900 border-slate-800 hover:border-slate-600' : 'bg-white border-gray-200 hover:border-emerald-400'
                     }`}
                   >
@@ -959,7 +967,7 @@ export default function AccountInfo({
 
             {/* Biaya Admin Bulanan khusus untuk akun ini saja */}
             <div className={`border rounded-xl p-3 space-y-2 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50 border-gray-200'}`}>
-              <span className={`text-[11px] font-semibold block ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+              <span className={`text-[11px] font-semibold block ${theme.icon}`}>
                 {t.adminSection}
               </span>
               <div className="grid grid-cols-2 gap-3">
@@ -999,19 +1007,12 @@ export default function AccountInfo({
 
             <div className="flex justify-end gap-2 pt-1">
               <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-gray-100 text-gray-700'}`}
-              >
-                {t.cancel}
-              </button>
-              <button
                 type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r ${theme.btn} text-white cursor-pointer shadow-sm`}
               >
                 {t.save}
-              </button>
-            </div>
+              </button> 
+           </div>
           </form>
         </div>
       )}

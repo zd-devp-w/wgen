@@ -55,8 +55,8 @@ function BankBadge({ name, bankId, size = 'md' }) {
       className={`${sizeClass} bg-white/15 flex items-center justify-center shrink-0`}
     >
       <Wallet
-        className={size === 'sm' ? 'w-4 h-4 text-amber-300' : 'w-5 h-5 text-amber-300'}
-      />
+        className={size === 'sm' ? 'w-4 h-4 text-white' : 'w-5 h-5 text-white'}
+    />
     </div>
   );
 }
