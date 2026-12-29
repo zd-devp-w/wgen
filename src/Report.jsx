@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   TrendingUp, TrendingDown, Info, ArrowRight, X, 
   Landmark, Banknote, CreditCard, Building2, Wallet, Zap,
@@ -13,7 +13,7 @@ import { getLocalData } from './lib/db';
 import { fetchWithOfflineFallback } from './lib/dbService';
 
 import { getThemeStyles } from './Settings';
-// Import helper AccountInfo (tambahkan di bawah import currencyService)
+// Import helper AccountInfo
 import { isAccountFeatureEnabled, getActiveAccounts } from './components/AccountInfo';
 
 // Import Helper Kategori Terpusat
@@ -26,29 +26,239 @@ import {
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 
-// Preset Kategori Non-Operasional & Non-Rutin - SINKRON DENGAN TRANSACTIONFORM
-const NON_OPERATIONAL_CATEGORIES = {
-  id: ['Properti', 'Elektronik', 'Saham', 'Gold', 'Bisnis', 'Traveling', 'Kendaraan'],
-  jp: ['不動産', '電子機器', '株式', '金・ゴールド', 'ビジネス', '旅行', '乗り物'],
-  en: ['Property', 'Electronics', 'Stocks', 'Gold', 'Business', 'Traveling', 'Vehicles'],
-  ar: ['عقارات', 'إلكترونيات', 'أسهم', 'ذهب', 'أعمال', 'سفر', 'مركبات'],
-  cn: ['房产', '电子产品', '股票', '黄金', '商业', '旅游', '车辆']
-};
-
-const NON_ROUTINE_INCOME_CATEGORIES = {
-  id: ['Bonus', 'Freelance', 'Investasi', 'Gold', 'Hutang', 'Hadiah'],
-  jp: ['ボーナス', 'フリーランス', '投資', '金・ゴールド', '借入', 'ギフト'],
-  en: ['Bonus', 'Freelance', 'Investment', 'Gold', 'Loan', 'Gift'],
-  ar: ['مكافأة', 'عمل حر', 'استثمار', 'ذهب', 'قرض', 'هدية'],
-  cn: ['奖金', '自由职业', '投资', '黄金', '借款', '礼物']
-};
-
 // 🟢 HELPER KHUSUS: MENENTUKAN UKURAN FONT DINAMIS BERDASARKAN PANJANG NOMINAL
 const getDynamicFontSize = (textLength) => {
   if (textLength > 16) return 'text-[8px] sm:text-[9px]';
   if (textLength > 13) return 'text-[9px] sm:text-[10px]';
   if (textLength > 10) return 'text-[10px] sm:text-xs';
   return 'text-xs sm:text-sm';
+};
+
+// Kamus terjemahan UI Report (di luar komponen agar tidak dibuat ulang setiap render)
+const tReport = {
+  id: {
+    title: 'Laporan', 
+    modeOperational: 'Operasional Bulanan',
+    modeAsset: 'Aset / Non-Operasional',
+    monthly: 'Pemasukan vs Pengeluaran', 
+    expCat: 'Pengeluaran — Kategori', 
+    incCat: 'Pemasukan — Kategori', 
+    savMonth: 'Arus Kas — Bulanan', 
+    savYear: 'Ringkasan Sisa Saldo', 
+    totalExp: 'Total Pengeluaran', 
+    totalInc: 'Total Pemasukan', 
+    noExp: 'Belum ada pengeluaran.', 
+    noInc: 'Belum ada pemasukan.', 
+    income: 'Pemasukan', 
+    expense: 'Pengeluaran', 
+    from: 'Dari', 
+    to: 'Sampai', 
+    clickDetail: 'Klik bar untuk detail', 
+    clickCat: 'Klik kategori untuk detail', 
+    seeAll: 'Lihat Semua', 
+    currentYearMonths: 'Riwayat Arus Kas Tahun Ini',
+    paymentExpenseSummary: 'Metode Pembayaran — Pengeluaran',
+    paymentIncomeSummary: 'Metode Pembayaran — Pemasukan',
+    payMethods: { Cash: 'Cash (Tunai)', CreditCard: 'Credit Card', BankTransfer: 'Bank Transfer', EWallet: 'E-Wallet' },
+    wdLabel: 'Tarik Tunai',
+    depLabel: 'Setor Tunai',
+    billText: 'Tagihan',
+    floatingBtnText: '1 Tahun',
+    fullReportTitle: 'Laporan Tahunan Lengkap (Tanpa Pemisahan)',
+    fullReportSub: 'Gabungan Transaksi Operasional & Aset Selama 1 Tahun',
+    totalNetSavings: 'Total Sisa Saldo Bersih',
+    status: { 
+      luarBiasa: 'Luar Biasa 🚀', 
+      sangatBaik: 'Sangat Baik ✨', 
+      hemat: 'Hemat 💡', 
+      cukupHemat: 'Cukup Hemat 👍', 
+      boros: 'Boros ⚠️', 
+      sangatBoros: 'Sangat Boros 🚨', 
+      defisit: 'Defisit ❌' 
+    }
+  },
+  jp: {
+    title: 'レポート', 
+    modeOperational: '月間運用費（日常）',
+    modeAsset: '資産・非運用費',
+    monthly: '収入対支出', 
+    expCat: '支出 — カテゴリ別', 
+    incCat: '収入 — カテゴリ別', 
+    savMonth: 'キャッシュフロー — 月別', 
+    savYear: '残高サマリー', 
+    totalExp: '総支出', 
+    totalInc: '総収入', 
+    noExp: '支出の記録がありません。', 
+    noInc: '収入の記録がありません。', 
+    income: '収入', 
+    expense: '支出', 
+    from: '開始', 
+    to: '終了', 
+    clickDetail: 'バーをクリックして詳細表示', 
+    clickCat: 'カテゴリをクリックして詳細表示', 
+    seeAll: 'すべて見る', 
+    currentYearMonths: '今年のキャッシュフロー履歴',
+    paymentExpenseSummary: '支払い方法別 — 支出',
+    paymentIncomeSummary: '支払い方法別 — 収入',
+    payMethods: { Cash: '現金', CreditCard: 'クレジットカード', BankTransfer: '銀行振込', EWallet: '電子マネー' },
+    wdLabel: '現金引出',
+    depLabel: '現金預入',
+    billText: '請求書',
+    floatingBtnText: '1年間',
+    fullReportTitle: '年間全取引総合レポート（無分離）',
+    fullReportSub: '運用費および資産の1年間すべての統合データ',
+    totalNetSavings: '年間純残高合計',
+    status: { 
+      luarBiasa: '素晴らしい 🚀', 
+      sangatBaik: 'とても良い ✨', 
+      hemat: '節約 💡', 
+      cukupHemat: 'まあまあ節約 👍', 
+      boros: 'やや浪費 ⚠️', 
+      sangatBoros: 'かなりの浪費 🚨', 
+      defisit: '赤字 ❌' 
+    }
+  },
+  en: {
+    title: 'Reports', 
+    modeOperational: 'Monthly Operational',
+    modeAsset: 'Asset / Non-Operational',
+    monthly: 'Income vs Expense', 
+    expCat: 'Expense — By category', 
+    incCat: 'Income — By category', 
+    savMonth: 'Cash Flow — Monthly', 
+    savYear: 'Net Balance Summary', 
+    totalExp: 'Total Exp', 
+    totalInc: 'Total Inc', 
+    noExp: 'No expenses recorded.', 
+    noInc: 'No income recorded.', 
+    income: 'Income', 
+    expense: 'Expense', 
+    from: 'From', 
+    to: 'To', 
+    clickDetail: 'Click bar for detail', 
+    clickCat: 'Click category for detail', 
+    seeAll: 'See All', 
+    currentYearMonths: 'Cash Flow History This Year',
+    paymentExpenseSummary: 'Payment Methods — Expense',
+    paymentIncomeSummary: 'Payment Methods — Income',
+    payMethods: { Cash: 'Cash', CreditCard: 'Credit Card', BankTransfer: 'Bank Transfer', EWallet: 'E-Wallet' },
+    wdLabel: 'WD',
+    depLabel: 'DEP',
+    billText: 'Bill',
+    floatingBtnText: '1 Year',
+    fullReportTitle: 'Full 1-Year Unfiltered Report',
+    fullReportSub: 'Combined Operational & Asset Data for 1 Full Year',
+    totalNetSavings: 'Total Net Annual Balance',
+    status: { 
+      luarBiasa: 'Excellent 🚀', 
+      sangatBaik: 'Very Good ✨', 
+      hemat: 'Thrifty 💡', 
+      cukupHemat: 'Moderate 👍', 
+      boros: 'High Spending ⚠️', 
+      sangatBoros: 'Critical 🚨', 
+      defisit: 'Deficit ❌' 
+    }
+  },
+  ar: {
+    title: 'التقارير', 
+    modeOperational: 'التشغيلي الشهري',
+    modeAsset: 'الأصول / غير تشغيلي',
+    monthly: 'الدخل مقابل المصروفات', 
+    expCat: 'المصروفات — حسب الفئة', 
+    incCat: 'الدخل — حسب الفئة', 
+    savMonth: 'التدفق النقدي — شهرياً', 
+    savYear: 'ملخص صافي الرصيد', 
+    totalExp: 'إجمالي المصروف', 
+    totalInc: 'إجمالي الدخل', 
+    noExp: 'لا توجد مصروفات مسجلة.', 
+    noInc: 'لا يوجد دخل مسجل.', 
+    income: 'الدخل', 
+    expense: 'المصروفات', 
+    from: 'من', 
+    to: 'إلى', 
+    clickDetail: 'انقر على العمود للتفاصيل', 
+    clickCat: 'انقر على الفئة للتفاصيل', 
+    seeAll: 'عرض الكل', 
+    currentYearMonths: 'سجل التدفق النقدي لهذا العام',
+    paymentExpenseSummary: 'طرق الدفع — المصروفات',
+    paymentIncomeSummary: 'طرق الدفع — الدخل',
+    payMethods: { Cash: 'نقداً', CreditCard: 'بطاقة ائتمان', BankTransfer: 'تحويل بنكي', EWallet: 'محفظة إلكترونية' },
+    wdLabel: 'سحب نقدي',
+    depLabel: 'إيداع نقدي',
+    billText: 'فاتورة',
+    floatingBtnText: 'سنة واحدة',
+    fullReportTitle: 'تقرير سنوي شامل (بدون فصل)',
+    fullReportSub: 'دمج المعاملات التشغيلية والأصول لمدة سنة كاملة',
+    totalNetSavings: 'إجمالي صافي الرصيد السنوي',
+    status: { 
+      luarBiasa: 'ممتاز جداً 🚀', 
+      sangatBaik: 'جيد جداً ✨', 
+      hemat: 'مقتصد 💡', 
+      cukupHemat: 'معتدل 👍', 
+      boros: 'إنفاق مرتفع ⚠️', 
+      sangatBoros: 'إنفاق حرج 🚨', 
+      defisit: 'عجز ❌' 
+    }
+  },
+  cn: {
+    title: '报告', 
+    modeOperational: '每月运营支出',
+    modeAsset: '资产 / 非运营',
+    monthly: '收入与支出', 
+    expCat: '支出 — 按类别', 
+    incCat: '收入 — 按类别', 
+    savMonth: '现金流 — 每月', 
+    savYear: '净余额汇总', 
+    totalExp: '总支出', 
+    totalInc: '总收入', 
+    noExp: '暂无支出记录。', 
+    noInc: '暂无收入记录。', 
+    income: '收入', 
+    expense: '支出', 
+    from: '从', 
+    to: '至', 
+    clickDetail: '点击柱状图查看详情', 
+    clickCat: '点击类别查看详情', 
+    seeAll: '查看所有', 
+    currentYearMonths: '今年现金流历史',
+    paymentExpenseSummary: '支付方式 — 支出',
+    paymentIncomeSummary: '支付方式 — 收入',
+    payMethods: { Cash: '现金', CreditCard: '信用卡', BankTransfer: '银行转账', EWallet: '电子钱包' },
+    wdLabel: '取现',
+    depLabel: '存现',
+    billText: '账单',
+    floatingBtnText: '1年',
+    fullReportTitle: '年度全额综合报告（无拆分）',
+    fullReportSub: '包含1年内运营与资产的所有交易数据',
+    totalNetSavings: '年度净余额总计',
+    status: { 
+      luarBiasa: '极佳 🚀', 
+      sangatBaik: '很好 ✨', 
+      hemat: '节约 💡', 
+      cukupHemat: '适度 👍', 
+      boros: '开支偏高 ⚠️', 
+      sangatBoros: '严重超支 🚨', 
+      defisit: '赤字 ❌' 
+    }
+  }
+};
+
+const billKeys = ['listrik', 'air', 'gas', 'internet', 'electricity', 'water'];
+const expenseColors = ['#f43f5e', '#e11d48', '#f97316', '#d97706', '#a855f7', '#ec4899', '#fb923c', '#8b5cf6'];
+const incomeColors = ['#10b981', '#059669', '#06b6d4', '#0284c7', '#14b8a6', '#3b82f6', '#10b981', '#0d9488'];
+const localeMap = { id: 'id-ID', jp: 'ja-JP', en: 'en-US', ar: 'ar-SA', cn: 'zh-CN' };
+
+const isTransactionAsset = (trx) => {
+  const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
+  if (isIncome && trx.income_nature) {
+    return trx.income_nature === 'asset' || trx.income_nature === 'non_routine';
+  }
+  if (!isIncome && trx.expense_nature) {
+    return trx.expense_nature === 'asset' || trx.expense_nature === 'non_routine';
+  }
+  if (trx.is_asset === 1) return true;
+  const stdKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
+  return isAssetCategory(stdKey) || isAssetCategory(trx.category);
 };
 
 export default function Report({ mainCurrency, language, twoToneTheme }) {
@@ -63,9 +273,13 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
   // SWITCH MODE REPORT: 'operational' (Rutin) | 'asset' (Aset / Non-Operasional)
   const [reportNature, setReportNature] = useState('operational');
-  // State slide metode pembayaran (klik < >)
+  // State slide metode pembayaran & net balance per akun (klik < >)
   const [expPayPage, setExpPayPage] = useState(0);
   const [incPayPage, setIncPayPage] = useState(0);
+  const [fullExpPayPage, setFullExpPayPage] = useState(0);
+  const [fullIncPayPage, setFullIncPayPage] = useState(0);
+  const [netPayPage, setNetPayPage] = useState(0);
+  const [fullNetPayPage, setFullNetPayPage] = useState(0);
   // Filter tanggal default KOSONG agar tidak membatasi data
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -93,252 +307,36 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
   const rafIdRef = useRef(null);
 
   const activeThemeId = twoToneTheme || 'emerald';
-  const currentTheme = getThemeStyles(activeThemeId);
-
-  // Kamus terjemahan UI Report & Switch Bahasa Dinamis Terlengkap
-  const tReport = {
-    id: {
-      title: 'Laporan', 
-      modeOperational: 'Operasional Bulanan',
-      modeAsset: 'Aset / Non-Operasional',
-      monthly: 'Pemasukan vs Pengeluaran', 
-      expCat: 'Pengeluaran — Kategori', 
-      incCat: 'Pemasukan — Kategori', 
-      savMonth: 'Arus Kas — Bulanan', 
-      savYear: 'Ringkasan Sisa Saldo', 
-      totalExp: 'Total Pengeluaran', 
-      totalInc: 'Total Pemasukan', 
-      noExp: 'Belum ada pengeluaran.', 
-      noInc: 'Belum ada pemasukan.', 
-      income: 'Pemasukan', 
-      expense: 'Pengeluaran', 
-      from: 'Dari', 
-      to: 'Sampai', 
-      clickDetail: 'Klik bar untuk detail', 
-      clickCat: 'Klik kategori untuk detail', 
-      seeAll: 'Lihat Semua', 
-      currentYearMonths: 'Riwayat Arus Kas Tahun Ini',
-      paymentExpenseSummary: 'Metode Pembayaran — Pengeluaran',
-      paymentIncomeSummary: 'Metode Pembayaran — Pemasukan',
-      payMethods: { Cash: 'Cash (Tunai)', CreditCard: 'Credit Card', BankTransfer: 'Bank Transfer', EWallet: 'E-Wallet' },
-      billText: 'Tagihan',
-      floatingBtnText: '1 Tahun',
-      fullReportTitle: 'Laporan Tahunan Lengkap (Tanpa Pemisahan)',
-      fullReportSub: 'Gabungan Transaksi Operasional & Aset Selama 1 Tahun',
-      totalNetSavings: 'Total Sisa Saldo Bersih',
-      status: { 
-        luarBiasa: 'Luar Biasa 🚀', 
-        sangatBaik: 'Sangat Baik ✨', 
-        hemat: 'Hemat 💡', 
-        cukupHemat: 'Cukup Hemat 👍', 
-        boros: 'Boros ⚠️', 
-        sangatBoros: 'Sangat Boros 🚨', 
-        defisit: 'Defisit ❌' 
-      }
-    },
-    jp: {
-      title: 'レポート', 
-      modeOperational: '月間運用費（日常）',
-      modeAsset: '資産・非運用費',
-      monthly: '収入対支出', 
-      expCat: '支出 — カテゴリ別', 
-      incCat: '収入 — カテゴリ別', 
-      savMonth: 'キャッシュフロー — 月別', 
-      savYear: '残高サマリー', 
-      totalExp: '総支出', 
-      totalInc: '総収入', 
-      noExp: '支出の記録がありません。', 
-      noInc: '収入の記録がありません。', 
-      income: '収入', 
-      expense: '支出', 
-      from: '開始', 
-      to: '終了', 
-      clickDetail: 'バーをクリックして詳細表示', 
-      clickCat: 'カテゴリをクリックして詳細表示', 
-      seeAll: 'すべて見る', 
-      currentYearMonths: '今年のキャッシュフロー履歴',
-      paymentExpenseSummary: '支払い方法別 — 支出',
-      paymentIncomeSummary: '支払い方法別 — 収入',
-      payMethods: { Cash: '現金', CreditCard: 'クレジットカード', BankTransfer: '銀行振込', EWallet: '電子マネー' },
-      billText: '請求書',
-      floatingBtnText: '1年間',
-      fullReportTitle: '年間全取引総合レポート（無分離）',
-      fullReportSub: '運用費および資産の1年間すべての統合データ',
-      totalNetSavings: '年間純残高合計',
-      status: { 
-        luarBiasa: '素晴らしい 🚀', 
-        sangatBaik: 'とても良い ✨', 
-        hemat: '節約 💡', 
-        cukupHemat: 'まあまあ節約 👍', 
-        boros: 'やや浪費 ⚠️', 
-        sangatBoros: 'かなりの浪費 🚨', 
-        defisit: '赤字 ❌' 
-      }
-    },
-    en: {
-      title: 'Reports', 
-      modeOperational: 'Monthly Operational',
-      modeAsset: 'Asset / Non-Operational',
-      monthly: 'Income vs Expense', 
-      expCat: 'Expense — By category', 
-      incCat: 'Income — By category', 
-      savMonth: 'Cash Flow — Monthly', 
-      savYear: 'Net Balance Summary', 
-      totalExp: 'Total Exp', 
-      totalInc: 'Total Inc', 
-      noExp: 'No expenses recorded.', 
-      noInc: 'No income recorded.', 
-      income: 'Income', 
-      expense: 'Expense', 
-      from: 'From', 
-      to: 'To', 
-      clickDetail: 'Click bar for detail', 
-      clickCat: 'Click category for detail', 
-      seeAll: 'See All', 
-      currentYearMonths: 'Cash Flow History This Year',
-      paymentExpenseSummary: 'Payment Methods — Expense',
-      paymentIncomeSummary: 'Payment Methods — Income',
-      payMethods: { Cash: 'Cash', CreditCard: 'Credit Card', BankTransfer: 'Bank Transfer', EWallet: 'E-Wallet' },
-      billText: 'Bill',
-      floatingBtnText: '1 Year',
-      fullReportTitle: 'Full 1-Year Unfiltered Report',
-      fullReportSub: 'Combined Operational & Asset Data for 1 Full Year',
-      totalNetSavings: 'Total Net Annual Balance',
-      status: { 
-        luarBiasa: 'Excellent 🚀', 
-        sangatBaik: 'Very Good ✨', 
-        hemat: 'Thrifty 💡', 
-        cukupHemat: 'Moderate 👍', 
-        boros: 'High Spending ⚠️', 
-        sangatBoros: 'Critical 🚨', 
-        defisit: 'Deficit ❌' 
-      }
-    },
-    ar: {
-      title: 'التقارير', 
-      modeOperational: 'التشغيلي الشهري',
-      modeAsset: 'الأصول / غير تشغيلي',
-      monthly: 'الدخل مقابل المصروفات', 
-      expCat: 'المصروفات — حسب الفئة', 
-      incCat: 'الدخل — حسب الفئة', 
-      savMonth: 'الحديث النقدي — شهرياً', 
-      savYear: 'ملخص صافي الرصيد', 
-      totalExp: 'إجمالي المصروف', 
-      totalInc: 'إجمالي الدخل', 
-      noExp: 'لا توجد مصروفات مسجلة.', 
-      noInc: 'لا يوجد دخل مسجل.', 
-      income: 'الدخل', 
-      expense: 'المصروفات', 
-      from: 'من', 
-      to: 'إلى', 
-      clickDetail: 'انقر على العمود للتفاصيل', 
-      clickCat: 'انقر على الفئة للتفاصيل', 
-      seeAll: 'عرض الكل', 
-      currentYearMonths: 'سجل التدفق النقدي لهذا العام',
-      paymentExpenseSummary: 'طرق الدفع — المصروفات',
-      paymentIncomeSummary: 'طرق الدفع — الدخل',
-      payMethods: { Cash: 'نقداً', CreditCard: 'بطاقة ائتمان', BankTransfer: 'تحويل بنكي', EWallet: 'محفظة إلكترونية' },
-      billText: 'فاتورة',
-      floatingBtnText: 'سنة واحدة',
-      fullReportTitle: 'تقرير سنوي شامل (بدون فصل)',
-      fullReportSub: 'دمج المعاملات التشغيلية والأصول لمدة سنة كاملة',
-      totalNetSavings: 'إجمالي صافي الرصيد السنوي',
-      status: { 
-        luarBiasa: 'ممتاز جداً 🚀', 
-        sangatBaik: 'جيد جداً ✨', 
-        hemat: 'مقتصد 💡', 
-        cukupHemat: 'معتدل 👍', 
-        boros: 'إنفاق مرتفع ⚠️', 
-        sangatBoros: 'إنفاق حرج 🚨', 
-        defisit: 'عجز ❌' 
-      }
-    },
-    cn: {
-      title: '报告', 
-      modeOperational: '每月运营支出',
-      modeAsset: '资产 / 非运营',
-      monthly: '收入与支出', 
-      expCat: '支出 — 按类别', 
-      incCat: '收入 — 按类别', 
-      savMonth: '现金流 — 每月', 
-      savYear: '净余额汇总', 
-      totalExp: '总支出', 
-      totalInc: '总收入', 
-      noExp: '暂无支出记录。', 
-      noInc: '暂无收入记录。', 
-      income: '收入', 
-      expense: '支出', 
-      from: '从', 
-      to: '至', 
-      clickDetail: '点击柱状图查看详情', 
-      clickCat: '点击类别查看详情', 
-      seeAll: '查看所有', 
-      currentYearMonths: '今年现金流历史',
-      paymentExpenseSummary: '支付方式 — 支出',
-      paymentIncomeSummary: '支付方式 — 收入',
-      payMethods: { Cash: '现金', CreditCard: '信用卡', BankTransfer: '银行转账', EWallet: '电子钱包' },
-      billText: '账单',
-      floatingBtnText: '1年',
-      fullReportTitle: '年度全额综合报告（无拆分）',
-      fullReportSub: '包含1年内运营与资产的所有交易数据',
-      totalNetSavings: '年度净余额总计',
-      status: { 
-        luarBiasa: '极佳 🚀', 
-        sangatBaik: '很好 ✨', 
-        hemat: '节约 💡', 
-        cukupHemat: '适度 👍', 
-        boros: '开支偏高 ⚠️', 
-        sangatBoros: '严重超支 🚨', 
-        defisit: '赤字 ❌' 
-      }
-    }
-  };
+  const currentTheme = useMemo(() => getThemeStyles(activeThemeId), [activeThemeId]);
   const t = tReport[language] || tReport['id'];
+  const currencySymbol = useMemo(() => getCurrencySymbolDynamic(mainCurrency), [mainCurrency]);
+  const currentYear = useMemo(() => new Date().getFullYear(), []);
 
-  const billKeys = ['listrik', 'air', 'gas', 'internet', 'electricity', 'water'];
-  
-  // Penerjemah Kategori Dinamis menggunakan Helper Terpusat
-  const translateCategoryForList = (catVal, typeTrx) => {
-    if (!catVal) return '';
-    const translated = getTranslatedCategory(catVal, language);
-    const expectedType = (typeTrx === 'income' || typeTrx === 'pemasukan') ? 'income' : 'expense';
-    const stdKey = normalizeCategoryString(getStandardCategoryValue(catVal, expectedType));
-
-    if (expectedType === 'expense' && billKeys.includes(stdKey)) {
-      const cleanBase = translated.replace(/\s*-\s*(Bill|Tagihan|請求書|账单|فاتورة)/gi, '').trim();
-      return `${cleanBase} - ${t.billText}`;
-    }
-    return translated;
-  };
+  // Cache Intl.DateTimeFormat agar tidak dibuat ulang di dalam loop
+  const formatters = useMemo(() => {
+    const locale = localeMap[language] || 'id-ID';
+    return {
+      date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }),
+      monthYear: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short' }),
+      year: new Intl.DateTimeFormat(locale, { year: 'numeric' })
+    };
+  }, [language]);
 
   const formatDateByLang = (dateStr) => {
     if (!dateStr) return '';
     const [y, m, d] = dateStr.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, d);
-    const localeMap = { id: 'id-ID', jp: 'ja-JP', en: 'en-US', ar: 'ar-SA', cn: 'zh-CN' };
-    const locale = localeMap[language] || 'id-ID';
-    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(dateObj);
+    return formatters.date.format(new Date(y, m - 1, d));
   };
 
   const formatMonthYearByLang = (monthKey) => {
     if (!monthKey) return '';
     const [y, m] = monthKey.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, 1);
-    const localeMap = { id: 'id-ID', jp: 'ja-JP', en: 'en-US', ar: 'ar-SA', cn: 'zh-CN' };
-    const locale = localeMap[language] || 'id-ID';
-    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short' }).format(dateObj);
+    return formatters.monthYear.format(new Date(y, m - 1, 1));
   };
 
   const formatYearByLang = (yearVal) => {
     if (!yearVal) return '';
-    const dateObj = new Date(Number(yearVal), 0, 1);
-    const localeMap = { id: 'id-ID', jp: 'ja-JP', en: 'en-US', ar: 'ar-SA', cn: 'zh-CN' };
-    const locale = localeMap[language] || 'id-ID';
-    return new Intl.DateTimeFormat(locale, { year: 'numeric' }).format(dateObj);
-  };
-
-  const convertCurrency = (amount, fromCurr, toCurr) => {
-    return convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates);
+    return formatters.year.format(new Date(Number(yearVal), 0, 1));
   };
 
   const mapTransactionRows = (rows) => {
@@ -430,23 +428,6 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     startHideTimer();
   };
 
-  const currencySymbol = getCurrencySymbolDynamic(mainCurrency);
-
-  const isTransactionAsset = (trx) => {
-    const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
-
-    if (isIncome && trx.income_nature) {
-      return trx.income_nature === 'asset' || trx.income_nature === 'non_routine';
-    }
-    if (!isIncome && trx.expense_nature) {
-      return trx.expense_nature === 'asset' || trx.expense_nature === 'non_routine';
-    }
-    if (trx.is_asset === 1) return true;
-
-    const stdKey = getStandardCategoryValue(trx.category, isIncome ? 'income' : 'expense');
-    return isAssetCategory(stdKey) || isAssetCategory(trx.category);
-  };
-
   const handleTouchStart = (e) => {
     handleInteractionStart();
     isDraggingRef.current = true;
@@ -527,174 +508,169 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     };
   }, []);
 
-  const filteredTransactions = transactions.filter(trx => {
-    if (!trx.date) return false;
-    const pureDate = trx.date.split(' ')[0];
-    if (startDate && pureDate < startDate) return false;
-    if (endDate && pureDate > endDate) return false;
+  // Cache daftar akun aktif & metode pembayaran
+  const { isAccEnabled, activeAccounts, paymentMethodsList } = useMemo(() => {
+    const enabled = isAccountFeatureEnabled();
+    const accounts = enabled ? getActiveAccounts() : [];
+    const list = enabled && accounts.length > 0
+      ? [
+          { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
+          ...accounts
+            .filter((acc) => {
+              const n = String(acc.name || '').trim().toLowerCase();
+              return n !== 'cash' && n !== 'tunai' && n !== 'cash (tunai)';
+            })
+            .map((acc) => ({
+              key: acc.name,
+              label: acc.name,
+              icon: Building2
+            }))
+        ]
+      : [
+          { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
+          { key: 'Credit Card', label: t.payMethods.CreditCard, icon: CreditCard },
+          { key: 'Bank Transfer', label: t.payMethods.BankTransfer, icon: Building2 },
+          { key: 'E-Wallet', label: t.payMethods.EWallet, icon: Wallet }
+        ];
+    return { isAccEnabled: enabled, activeAccounts: accounts, paymentMethodsList: list };
+  }, [t.payMethods, transactions]);
 
-    const trxIsAsset = isTransactionAsset(trx);
-    if (reportNature === 'asset') {
-      return trxIsAsset;
-    } else {
-      return !trxIsAsset;
-    }
-  });
+  // Helper agregasi transaksi (dipakai bersama oleh laporan utama & 1 tahun full)
+  const aggregateTransactions = (trxList) => {
+    let incTotal = 0;
+    let expTotal = 0;
+    const mData = {};
+    const expCat = {};
+    const incCat = {};
+    const payExp = {};
+    const payInc = {};
 
-  let totalIncome = 0;
-  let totalExpense = 0;
-  const monthlyData = {};
-  const expenseByCategory = {};
-  const incomeByCategory = {};
+    paymentMethodsList.forEach((pm) => {
+      payExp[pm.key] = 0;
+      payInc[pm.key] = 0;
+    });
 
-  const isAccEnabled = isAccountFeatureEnabled();
-  const activeAccounts = isAccEnabled ? getActiveAccounts() : [];
-
-  // Daftar metode pembayaran dinamis (Sinkron dengan TransactionForm & TransactionList)
-  const paymentMethodsList = isAccEnabled && activeAccounts.length > 0
-    ? [
-        { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
-        ...activeAccounts
-          .filter((acc) => {
-            const n = String(acc.name || '').trim().toLowerCase();
-            return n !== 'cash' && n !== 'tunai' && n !== 'cash (tunai)';
-          })
-          .map((acc) => ({
-            key: acc.name,
-            label: acc.name,
-            icon: Building2
-          }))
-      ]
-    : [
-        { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
-        { key: 'Credit Card', label: t.payMethods.CreditCard, icon: CreditCard },
-        { key: 'Bank Transfer', label: t.payMethods.BankTransfer, icon: Building2 },
-        { key: 'E-Wallet', label: t.payMethods.EWallet, icon: Wallet }
-      ];
-
-  const paymentExpenseSummary = {};
-  const paymentIncomeSummary = {};
-  paymentMethodsList.forEach((pm) => {
-    paymentExpenseSummary[pm.key] = 0;
-    paymentIncomeSummary[pm.key] = 0;
-  });
-
-  const currentYear = new Date().getFullYear();
-
-  for (let i = 1; i <= 12; i++) {
-    const mStr = String(i).padStart(2, '0');
-    const key = `${currentYear}-${mStr}`;
-    monthlyData[key] = { income: 0, expense: 0, rawMonth: mStr, hasTransaction: false };
-  }
-
-  filteredTransactions.forEach(trx => {
-    const amount = Number(trx.amount) || 0;
-    const trxCurr = trx.currency || mainCurrency;
-    const converted = convertCurrency(amount, trxCurr, mainCurrency);
-    const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
-    const pureDate = trx.date ? trx.date.split(' ')[0] : '';
-    const monthKey = pureDate ? pureDate.slice(0, 7) : '';
-    
-    const translatedCat = translateCategoryForList(trx.category, trx.type);
-
-    const rawPm = String(trx.payment_method || trx.paymentMethod || 'Cash').trim();
-    const pmLower = rawPm.toLowerCase();
-
-    let pmKey = 'Cash';
-    if (rawPm.startsWith('Cash - WD:') || rawPm.startsWith('Cash - DEP:')) {
-      // Tetap misah sebagai kartu khusus "Cash - WD: ..." / "Cash - DEP: ..."
-      pmKey = rawPm;
-    } else if (
-      pmLower === 'cash' ||
-      pmLower === 'tunai' ||
-      pmLower === 'cash (tunai)'
-    ) {
-      pmKey = 'Cash';
-    } else if (isAccEnabled && activeAccounts.length > 0) {
-      const matchedAcc = activeAccounts.find(
-        (acc) => String(acc.name).trim().toLowerCase() === pmLower
-      );
-      pmKey = matchedAcc ? matchedAcc.name : rawPm;
-    } else {
-      if (pmLower.includes('credit') || pmLower.includes('kartu kredit')) pmKey = 'Credit Card';
-      else if (pmLower.includes('bank') || pmLower.includes('transfer')) pmKey = 'Bank Transfer';
-      else if (pmLower.includes('e-wallet') || pmLower.includes('ewallet') || pmLower.includes('dompet')) pmKey = 'E-Wallet';
-    }
-    if (monthKey && monthlyData[monthKey]) {
-      monthlyData[monthKey].hasTransaction = true;
+    for (let i = 1; i <= 12; i++) {
+      const mStr = String(i).padStart(2, '0');
+      mData[`${currentYear}-${mStr}`] = { income: 0, expense: 0, rawMonth: mStr, hasTransaction: false };
     }
 
-    if (isIncome) {
-      totalIncome += converted;
-      if (monthKey && monthlyData[monthKey]) monthlyData[monthKey].income += converted;
-      incomeByCategory[translatedCat] = (incomeByCategory[translatedCat] || 0) + converted;
-      paymentIncomeSummary[pmKey] = (paymentIncomeSummary[pmKey] || 0) + converted;
-    } else {
-      totalExpense += converted;
-      if (monthKey && monthlyData[monthKey]) monthlyData[monthKey].expense += converted;
-      expenseByCategory[translatedCat] = (expenseByCategory[translatedCat] || 0) + converted;
-      paymentExpenseSummary[pmKey] = (paymentExpenseSummary[pmKey] || 0) + converted;
+    const translateCat = (catVal, typeTrx) => {
+      if (!catVal) return '';
+      const translated = getTranslatedCategory(catVal, language);
+      const expectedType = (typeTrx === 'income' || typeTrx === 'pemasukan') ? 'income' : 'expense';
+      const stdKey = normalizeCategoryString(getStandardCategoryValue(catVal, expectedType));
+      if (expectedType === 'expense' && billKeys.includes(stdKey)) {
+        const cleanBase = translated.replace(/\s*-\s*(Bill|Tagihan|請求書|账单|فاتورة)/gi, '').trim();
+        return `${cleanBase} - ${t.billText}`;
+      }
+      return translated;
+    };
+
+    for (let i = 0; i < trxList.length; i++) {
+      const trx = trxList[i];
+      const amount = Number(trx.amount) || 0;
+      const trxCurr = trx.currency || mainCurrency;
+      const converted = convertCurrencyDynamic(amount, trxCurr, mainCurrency, liveRates);
+      const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
+      const pureDate = trx.date ? trx.date.split(' ')[0] : '';
+      const monthKey = pureDate ? pureDate.slice(0, 7) : '';
+      const translatedCat = translateCat(trx.category, trx.type);
+
+      const rawPm = String(trx.payment_method || trx.paymentMethod || 'Cash').trim();
+      const pmLower = rawPm.toLowerCase();
+
+      let pmKey = 'Cash';
+      if (rawPm.startsWith('Cash - WD:') || rawPm.startsWith('Cash - DEP:')) {
+        pmKey = rawPm;
+      } else if (pmLower === 'cash' || pmLower === 'tunai' || pmLower === 'cash (tunai)') {
+        pmKey = 'Cash';
+      } else if (isAccEnabled && activeAccounts.length > 0) {
+        const matchedAcc = activeAccounts.find(
+          (acc) => String(acc.name).trim().toLowerCase() === pmLower
+        );
+        pmKey = matchedAcc ? matchedAcc.name : rawPm;
+      } else {
+        if (pmLower.includes('credit') || pmLower.includes('kartu kredit')) pmKey = 'Credit Card';
+        else if (pmLower.includes('bank') || pmLower.includes('transfer')) pmKey = 'Bank Transfer';
+        else if (pmLower.includes('e-wallet') || pmLower.includes('ewallet') || pmLower.includes('dompet')) pmKey = 'E-Wallet';
+      }
+
+      if (monthKey && mData[monthKey]) {
+        mData[monthKey].hasTransaction = true;
+      }
+
+      if (isIncome) {
+        incTotal += converted;
+        if (monthKey && mData[monthKey]) mData[monthKey].income += converted;
+        incCat[translatedCat] = (incCat[translatedCat] || 0) + converted;
+        payInc[pmKey] = (payInc[pmKey] || 0) + converted;
+      } else {
+        expTotal += converted;
+        if (monthKey && mData[monthKey]) mData[monthKey].expense += converted;
+        expCat[translatedCat] = (expCat[translatedCat] || 0) + converted;
+        payExp[pmKey] = (payExp[pmKey] || 0) + converted;
+      }
     }
-  });
 
-  const totalSavings = totalIncome - totalExpense;
+    const activeMonths = Object.entries(mData)
+      .filter(([_, data]) => data.hasTransaction)
+      .reverse();
 
-  const fullYearTransactions = transactions.filter(trx => {
-    if (!trx.date) return false;
-    const pureDate = trx.date.split(' ')[0];
-    return pureDate.startsWith(String(currentYear));
-  });
+    const maxVal = Math.max(...Object.values(mData).map(d => Math.max(d.income, d.expense)), 1000);
 
-  let fullYearIncome = 0;
-  let fullYearExpense = 0;
-  const fullYearMonthlyData = {};
-  const fullYearExpenseCat = {};
-  const fullYearIncomeCat = {};
+    return {
+      totalIncome: incTotal,
+      totalExpense: expTotal,
+      totalSavings: incTotal - expTotal,
+      monthlyData: mData,
+      expenseByCategory: expCat,
+      incomeByCategory: incCat,
+      paymentExpenseSummary: payExp,
+      paymentIncomeSummary: payInc,
+      activeMonthsList: activeMonths,
+      maxVal
+    };
+  };
 
-  for (let i = 1; i <= 12; i++) {
-    const mStr = String(i).padStart(2, '0');
-    const key = `${currentYear}-${mStr}`;
-    fullYearMonthlyData[key] = { income: 0, expense: 0, rawMonth: mStr, hasTransaction: false };
-  }
+  // ✅ 1. Perhitungan Laporan Utama — HANYA dijalankan saat data/filter berubah
+  const mainReport = useMemo(() => {
+    const filtered = transactions.filter(trx => {
+      if (!trx.date) return false;
+      const pureDate = trx.date.split(' ')[0];
+      if (startDate && pureDate < startDate) return false;
+      if (endDate && pureDate > endDate) return false;
+      const trxIsAsset = isTransactionAsset(trx);
+      return reportNature === 'asset' ? trxIsAsset : !trxIsAsset;
+    });
+    return aggregateTransactions(filtered);
+  }, [transactions, startDate, endDate, reportNature, mainCurrency, liveRates, language, paymentMethodsList, isAccEnabled, activeAccounts, currentYear]);
 
-  fullYearTransactions.forEach(trx => {
-    const amount = Number(trx.amount) || 0;
-    const trxCurr = trx.currency || mainCurrency;
-    const converted = convertCurrency(amount, trxCurr, mainCurrency);
-    const isIncome = trx.type === 'income' || trx.type === 'pemasukan';
-    const pureDate = trx.date ? trx.date.split(' ')[0] : '';
-    const monthKey = pureDate ? pureDate.slice(0, 7) : '';
-    const translatedCat = translateCategoryForList(trx.category, trx.type);
-
-    if (monthKey && fullYearMonthlyData[monthKey]) {
-      fullYearMonthlyData[monthKey].hasTransaction = true;
-    }
-
-    if (isIncome) {
-      fullYearIncome += converted;
-      if (monthKey && fullYearMonthlyData[monthKey]) fullYearMonthlyData[monthKey].income += converted;
-      fullYearIncomeCat[translatedCat] = (fullYearIncomeCat[translatedCat] || 0) + converted;
-    } else {
-      fullYearExpense += converted;
-      if (monthKey && fullYearMonthlyData[monthKey]) fullYearMonthlyData[monthKey].expense += converted;
-      fullYearExpenseCat[translatedCat] = (fullYearExpenseCat[translatedCat] || 0) + converted;
-    }
-  });
-
-  const fullYearSavings = fullYearIncome - fullYearExpense;
-  
-  const expenseColors = ['#f43f5e', '#e11d48', '#f97316', '#d97706', '#a855f7', '#ec4899', '#fb923c', '#8b5cf6'];
-  const incomeColors = ['#10b981', '#059669', '#06b6d4', '#0284c7', '#14b8a6', '#3b82f6', '#10b981', '#0d9488'];
-
-  const activeMonthsList = Object.entries(monthlyData)
-    .filter(([_, data]) => data.hasTransaction)
-    .reverse();
+  const {
+    totalIncome,
+    totalExpense,
+    totalSavings,
+    monthlyData,
+    expenseByCategory,
+    incomeByCategory,
+    paymentExpenseSummary,
+    paymentIncomeSummary,
+    activeMonthsList,
+    maxVal: mainMaxVal
+  } = mainReport;
 
   const recentFourMonths = activeMonthsList.slice(0, 4);
 
-  const fullYearActiveMonthsList = Object.entries(fullYearMonthlyData)
-    .filter(([_, data]) => data.hasTransaction)
-    .reverse();
+  // ✅ 2. Perhitungan Laporan 1 Tahun Full — HANYA dihitung saat modal dibuka!
+  const fullYearReport = useMemo(() => {
+    if (!showFullYearModal) return null;
+    const yearStr = String(currentYear);
+    const fullYearTrx = transactions.filter(trx => {
+      if (!trx.date) return false;
+      return trx.date.split(' ')[0].startsWith(yearStr);
+    });
+    return aggregateTransactions(fullYearTrx);
+  }, [showFullYearModal, transactions, currentYear, mainCurrency, liveRates, language, paymentMethodsList, isAccEnabled, activeAccounts]);
 
   // MENGHITUNG STRINGS LENGKAP PADA DONUT UNTUK SKALA OTOMATIS
   const totalExpFormatted = `-${currencySymbol}${totalExpense.toLocaleString()}`;
@@ -748,6 +724,258 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
             {statusText}
           </span>
         </div>
+      </div>
+    );
+  };
+
+  const renderPaymentSection = (title, summaryObj, isExpense, pageIndex, setPageIndex) => {
+    const sectionKeys = Array.from(
+      new Set([
+        ...paymentMethodsList.map((p) => p.key),
+        ...Object.keys(summaryObj).filter((k) => (summaryObj[k] || 0) > 0)
+      ])
+    );
+
+    const sectionItems = sectionKeys.map((key) => {
+      const preset = paymentMethodsList.find((p) => p.key === key);
+      if (preset) return preset;
+
+      const strKey = String(key);
+      if (strKey.startsWith('Cash - WD:')) {
+        const bankName = strKey.replace('Cash - WD:', '').trim();
+        return { key, label: `${t.wdLabel}: ${bankName}`, icon: Banknote };
+      }
+      if (strKey.startsWith('Cash - DEP:')) {
+        const bankName = strKey.replace('Cash - DEP:', '').trim();
+        return { key, label: `${t.depLabel}: ${bankName}`, icon: Banknote };
+      }
+
+      return { key, label: strKey, icon: CreditCard };
+    });
+
+    const perPage = 4;
+    const pages = [];
+    for (let i = 0; i < sectionItems.length; i += perPage) {
+      pages.push(sectionItems.slice(i, i + perPage));
+    }
+
+    const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
+    const canPrev = safeIdx > 0;
+    const canNext = safeIdx < pages.length - 1;
+
+    return (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+            {title}
+          </h3>
+
+          {pages.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
+                disabled={!canPrev}
+                className={`p-1 rounded-full border transition cursor-pointer ${
+                  canPrev
+                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                }`}
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
+                disabled={!canNext}
+                className={`p-1 rounded-full border transition cursor-pointer ${
+                  canNext
+                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                }`}
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-hidden">
+          <div
+            className="flex transition-transform duration-300 ease-out"
+            style={{ transform: `translateX(-${safeIdx * 100}%)` }}
+          >
+            {pages.map((pageItems, pIdx) => (
+              <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
+                {pageItems.map(({ key, label, icon: IconComp }) => {
+                  const val = summaryObj[key] || 0;
+                  const colorClass = isExpense ? 'text-rose-500' : 'text-emerald-500';
+                  const sign = isExpense ? '-' : '+';
+                  const valStr = `${sign}${currencySymbol}${val.toLocaleString()}`;
+
+                  return (
+                    <div
+                      key={key}
+                      className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5 min-w-0"
+                    >
+                      <div className={`flex items-center gap-1.5 ${colorClass}`}>
+                        <IconComp className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">
+                          {label}
+                        </span>
+                      </div>
+                      <span className={`font-extrabold leading-tight break-all ${getDynamicFontSize(valStr.length)} ${colorClass}`}>
+                        {valStr}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {pages.length > 1 && (
+          <div className="flex items-center justify-center gap-1.5 pt-0.5">
+            {pages.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setPageIndex(idx)}
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                  idx === safeIdx ? `w-4 bg-gradient-to-r ${currentTheme.btn}` : 'w-1.5 bg-gray-300 dark:bg-gray-700'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderNetBalanceByAccount = (title, incSummary, expSummary, pageIndex, setPageIndex) => {
+    const allKeys = Array.from(
+      new Set([
+        ...paymentMethodsList.map((p) => p.key),
+        ...Object.keys(incSummary).filter((k) => (incSummary[k] || 0) > 0),
+        ...Object.keys(expSummary).filter((k) => (expSummary[k] || 0) > 0)
+      ])
+    );
+
+    const items = allKeys.map((key) => {
+      const preset = paymentMethodsList.find((p) => p.key === key);
+      let label = preset ? preset.label : String(key);
+      let icon = preset ? preset.icon : CreditCard;
+
+      if (!preset) {
+        if (label.startsWith('Cash - WD:')) {
+          label = `${t.wdLabel}: ${label.replace('Cash - WD:', '').trim()}`;
+          icon = Banknote;
+        } else if (label.startsWith('Cash - DEP:')) {
+          label = `${t.depLabel}: ${label.replace('Cash - DEP:', '').trim()}`;
+          icon = Banknote;
+        }
+      }
+
+      const inc = incSummary[key] || 0;
+      const exp = expSummary[key] || 0;
+      return { key, label, icon, inc, exp, net: inc - exp };
+    });
+
+    const perPage = 4;
+    const pages = [];
+    for (let i = 0; i < items.length; i += perPage) {
+      pages.push(items.slice(i, i + perPage));
+    }
+
+    const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
+    const canPrev = safeIdx > 0;
+    const canNext = safeIdx < pages.length - 1;
+
+    return (
+      <div className="flex flex-col gap-2.5 pt-3 border-t border-gray-200 dark:border-gray-800 mt-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className={`text-[11px] font-extrabold bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+            {title}
+          </span>
+          {pages.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
+                disabled={!canPrev}
+                className={`p-1 rounded-full border transition cursor-pointer ${
+                  canPrev
+                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                }`}
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
+                disabled={!canNext}
+                className={`p-1 rounded-full border transition cursor-pointer ${
+                  canNext
+                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
+                }`}
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-hidden">
+          <div
+            className="flex transition-transform duration-300 ease-out"
+            style={{ transform: `translateX(-${safeIdx * 100}%)` }}
+          >
+            {pages.map((pageItems, pIdx) => (
+              <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
+                {pageItems.map(({ key, label, icon: IconComp, inc, exp, net }) => {
+                  const netStr = `${net >= 0 ? '+' : '-'}${currencySymbol}${Math.abs(net).toLocaleString()}`;
+                  const detailStr = `+${currencySymbol}${inc.toLocaleString()} · -${currencySymbol}${exp.toLocaleString()}`;
+
+                  return (
+                    <div
+                      key={key}
+                      className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1 min-w-0"
+                    >
+                      <div className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
+                        <IconComp className={`w-3.5 h-3.5 shrink-0 ${currentTheme.icon}`} />
+                        <span className="text-[10px] font-bold truncate">{label}</span>
+                      </div>
+                      <span className={`font-extrabold leading-tight break-all ${getDynamicFontSize(netStr.length)} ${net >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {netStr}
+                      </span>
+                      <span className={`text-gray-400 leading-tight truncate ${detailStr.length > 26 ? 'text-[8px]' : 'text-[9px]'}`}>
+                        {detailStr}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {pages.length > 1 && (
+          <div className="flex items-center justify-center gap-1.5 pt-0.5">
+            {pages.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setPageIndex(idx)}
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                  idx === safeIdx ? `w-4 bg-gradient-to-r ${currentTheme.btn}` : 'w-1.5 bg-gray-300 dark:bg-gray-700'
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -846,163 +1074,11 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
       {/* METODE PEMBAYARAN (4 KARTU / HALAMAN + SWIPE & KLIK < >) */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-5">
-        {(() => {
-          const renderPaymentSection = (title, summaryObj, isExpense, pageIndex, setPageIndex) => {
-            // 1. Default methods + key dinamis yang HANYA punya nilai > 0 di section ini
-            const sectionKeys = Array.from(
-              new Set([
-                ...paymentMethodsList.map((p) => p.key),
-                ...Object.keys(summaryObj).filter((k) => (summaryObj[k] || 0) > 0)
-              ])
-            );
-
-            const wdLabelMap = {
-              id: 'Tarik Tunai',
-              en: 'WD',
-              jp: '現金引出',
-              ar: 'سحب نقدي',
-              cn: '取现'
-            };
-            const depLabelMap = {
-              id: 'Setor Tunai',
-              en: 'DEP',
-              jp: '現金預入',
-              ar: 'إيداع نقدي',
-              cn: '存现'
-            };
-
-            const sectionItems = sectionKeys.map((key) => {
-              const preset = paymentMethodsList.find((p) => p.key === key);
-              if (preset) return preset;
-
-              const strKey = String(key);
-              if (strKey.startsWith('Cash - WD:')) {
-                const bankName = strKey.replace('Cash - WD:', '').trim();
-                const wdLabel = wdLabelMap[language] || wdLabelMap['en'];
-                return { key, label: `${wdLabel}: ${bankName}`, icon: Banknote };
-              }
-              if (strKey.startsWith('Cash - DEP:')) {
-                const bankName = strKey.replace('Cash - DEP:', '').trim();
-                const depLabel = depLabelMap[language] || depLabelMap['en'];
-                return { key, label: `${depLabel}: ${bankName}`, icon: Banknote };
-              }
-
-              return { key, label: strKey, icon: CreditCard };
-            });
-
-            // 2. 4 kartu per halaman (grid 2x2)
-            const perPage = 4;
-            const pages = [];
-            for (let i = 0; i < sectionItems.length; i += perPage) {
-              pages.push(sectionItems.slice(i, i + perPage));
-            }
-
-            const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
-            const canPrev = safeIdx > 0;
-            const canNext = safeIdx < pages.length - 1;
-
-            return (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-                    {title}
-                  </h3>
-
-                  {pages.length > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
-                        disabled={!canPrev}
-                        className={`p-1 rounded-full border transition cursor-pointer ${
-                          canPrev
-                            ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                            : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                        }`}
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
-                        disabled={!canNext}
-                        className={`p-1 rounded-full border transition cursor-pointer ${
-                          canNext
-                            ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                            : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                        }`}
-                      >
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Container Swipe / Slide 4 kartu */}
-                <div className="overflow-hidden">
-                  <div
-                    className="flex transition-transform duration-300 ease-out"
-                    style={{ transform: `translateX(-${safeIdx * 100}%)` }}
-                  >
-                    {pages.map((pageItems, pIdx) => (
-                      <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
-                        {pageItems.map(({ key, label, icon: IconComp }) => {
-                          const val = summaryObj[key] || 0;
-                          const colorClass = isExpense ? 'text-rose-500' : 'text-emerald-500';
-                          const sign = isExpense ? '-' : '+';
-
-                          return (
-                            <div
-                              key={key}
-                              className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5"
-                            >
-                              <div className={`flex items-center gap-1.5 ${colorClass}`}>
-                                <IconComp className="w-3.5 h-3.5 shrink-0" />
-                                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">
-                                  {label}
-                                </span>
-                              </div>
-                              <span className={`text-xs font-extrabold ${colorClass} truncate`}>
-                                {sign}{currencySymbol}{val.toLocaleString()}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Indikator titik halaman */}
-                {pages.length > 1 && (
-                  <div className="flex items-center justify-center gap-1.5 pt-0.5">
-                    {pages.map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setPageIndex(idx)}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          idx === safeIdx
-                            ? 'w-4 bg-emerald-500'
-                            : 'w-1.5 bg-gray-300 dark:bg-gray-700'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          };
-
-          return (
-            <>
-              {renderPaymentSection(t.paymentExpenseSummary, paymentExpenseSummary, true, expPayPage, setExpPayPage)}
-              <div className="border-t border-gray-200 dark:border-gray-800"></div>
-              {renderPaymentSection(t.paymentIncomeSummary, paymentIncomeSummary, false, incPayPage, setIncPayPage)}
-            </>
-          );
-        })()}
+        {renderPaymentSection(t.paymentExpenseSummary, paymentExpenseSummary, true, expPayPage, setExpPayPage)}
+        <div className="border-t border-gray-200 dark:border-gray-800"></div>
+        {renderPaymentSection(t.paymentIncomeSummary, paymentIncomeSummary, false, incPayPage, setIncPayPage)}
       </div>
+
       {/* DIAGRAM BATANG PEMASUKAN VS PENGELUARAN */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-4">
         <div className="flex justify-between items-center min-h-[32px]">
@@ -1026,9 +1102,8 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
         <div className="h-32 flex items-end justify-between gap-1.5 pt-4 px-2 border-b border-gray-200 dark:border-gray-800 pb-2">
           {Object.entries(monthlyData).map(([mKey, data]) => {
-            const maxVal = Math.max(...Object.values(monthlyData).map(d => Math.max(d.income, d.expense)), 1000);
-            const incHeight = Math.min(Math.round((data.income / maxVal) * 100), 100);
-            const expHeight = Math.min(Math.round((data.expense / maxVal) * 100), 100);
+            const incHeight = Math.min(Math.round((data.income / mainMaxVal) * 100), 100);
+            const expHeight = Math.min(Math.round((data.expense / mainMaxVal) * 100), 100);
             const isSelected = activeMonth && activeMonth.mKey === mKey;
 
             return (
@@ -1096,7 +1171,6 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
               })()}
             </svg>
             
-            {/* 🟢 TEKS DINAMIS SESUAI PANJANG ANGKA NOMINAL */}
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
               <span className="text-[10px] text-gray-400">{t.totalExp}</span>
               <span className={`font-bold text-rose-500 tracking-tight block max-w-full truncate ${getDynamicFontSize(totalExpFormatted.length)}`}>
@@ -1180,7 +1254,6 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
               })()}
             </svg>
 
-            {/* 🟢 TEKS DINAMIS SESUAI PANJANG ANGKA NOMINAL */}
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
               <span className="text-[10px] text-gray-400">{t.totalInc}</span>
               <span className={`font-bold text-emerald-500 tracking-tight block max-w-full truncate ${getDynamicFontSize(totalIncFormatted.length)}`}>
@@ -1255,11 +1328,19 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
               : formatYearByLang(currentYear)}
           </span>
           
-          <span className={`text-xl font-extrabold bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+          <span className={`text-xl font-extrabold break-all bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
             {currencySymbol}{totalSavings.toLocaleString()}
           </span>
           <span className="text-[11px] text-gray-500 pt-1">{t.income} {currencySymbol}{totalIncome.toLocaleString()} · {t.expense} {currencySymbol}{totalExpense.toLocaleString()}</span>
         </div>
+
+        {renderNetBalanceByAccount(
+          `${t.savYear} (${reportNature === 'operational' ? t.modeOperational : t.modeAsset})`,
+          paymentIncomeSummary,
+          paymentExpenseSummary,
+          netPayPage,
+          setNetPayPage
+        )}
       </div>
 
       {/* POP-UP FULL SCREEN ARUS KAS TAHUN INI */}
@@ -1290,7 +1371,7 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
       )}
 
       {/* POP-UP LAPORAN 1 TAHUN FULL */}
-      {showFullYearModal && (
+      {showFullYearModal && fullYearReport && (
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-xs flex flex-col justify-end touch-none overscroll-none">
           <div className="w-full max-w-2xl mx-auto bg-white dark:bg-gray-950 rounded-t-2xl flex flex-col overflow-hidden shadow-2xl h-[calc(100vh-3.5rem)] mt-auto text-gray-800 dark:text-gray-200 touch-auto">
             
@@ -1319,22 +1400,48 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                 
                 <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-2">
                   <span className="text-xs font-extrabold text-gray-400">{t.totalNetSavings} ({formatYearByLang(currentYear)})</span>
-                  <span className={`text-2xl sm:text-3xl font-black bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
-                    {currencySymbol}{fullYearSavings.toLocaleString()}
+                  <span className={`text-2xl sm:text-3xl font-black break-all bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
+                    {currencySymbol}{fullYearReport.totalSavings.toLocaleString()}
                   </span>
                   <div className="flex items-center gap-4 text-xs font-bold pt-2 border-t border-gray-100 dark:border-gray-800 mt-2">
-                    <span className="text-emerald-500">{t.income}: +{currencySymbol}{fullYearIncome.toLocaleString()}</span>
-                    <span className="text-rose-500">{t.expense}: -{currencySymbol}{fullYearExpense.toLocaleString()}</span>
+                    <span className="text-emerald-500">{t.income}: +{currencySymbol}{fullYearReport.totalIncome.toLocaleString()}</span>
+                    <span className="text-rose-500">{t.expense}: -{currencySymbol}{fullYearReport.totalExpense.toLocaleString()}</span>
                   </div>
+
+                  {renderNetBalanceByAccount(
+                    `${t.savYear} (${formatYearByLang(currentYear)})`,
+                    fullYearReport.paymentIncomeSummary,
+                    fullYearReport.paymentExpenseSummary,
+                    fullNetPayPage,
+                    setFullNetPayPage
+                  )}
+                </div>
+
+                {/* METODE PEMBAYARAN 1 TAHUN FULL */}
+                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-5">
+                  {renderPaymentSection(
+                    `${t.paymentExpenseSummary} (${formatYearByLang(currentYear)})`,
+                    fullYearReport.paymentExpenseSummary,
+                    true,
+                    fullExpPayPage,
+                    setFullExpPayPage
+                  )}
+                  <div className="border-t border-gray-200 dark:border-gray-800"></div>
+                  {renderPaymentSection(
+                    `${t.paymentIncomeSummary} (${formatYearByLang(currentYear)})`,
+                    fullYearReport.paymentIncomeSummary,
+                    false,
+                    fullIncPayPage,
+                    setFullIncPayPage
+                  )}
                 </div>
 
                 <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-4">
                   <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.monthly} ({formatYearByLang(currentYear)})</h3>
                   <div className="h-32 flex items-end justify-between gap-1.5 pt-4 px-2 border-b border-gray-200 dark:border-gray-800 pb-2">
-                    {Object.entries(fullYearMonthlyData).map(([mKey, data]) => {
-                      const maxVal = Math.max(...Object.values(fullYearMonthlyData).map(d => Math.max(d.income, d.expense)), 1000);
-                      const incHeight = Math.min(Math.round((data.income / maxVal) * 100), 100);
-                      const expHeight = Math.min(Math.round((data.expense / maxVal) * 100), 100);
+                    {Object.entries(fullYearReport.monthlyData).map(([mKey, data]) => {
+                      const incHeight = Math.min(Math.round((data.income / fullYearReport.maxVal) * 100), 100);
+                      const expHeight = Math.min(Math.round((data.expense / fullYearReport.maxVal) * 100), 100);
 
                       return (
                         <div key={mKey} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
@@ -1352,11 +1459,11 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                 <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-3">
                   <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.expCat} ({formatYearByLang(currentYear)})</h3>
                   <div className="space-y-2">
-                    {Object.keys(fullYearExpenseCat).length === 0 ? (
+                    {Object.keys(fullYearReport.expenseByCategory).length === 0 ? (
                       <p className="text-xs text-gray-500 py-2">{t.noExp}</p>
                     ) : (
-                      Object.entries(fullYearExpenseCat).map(([cat, amt], idx) => {
-                        const pct = Math.round((amt / (fullYearExpense || 1)) * 100);
+                      Object.entries(fullYearReport.expenseByCategory).map(([cat, amt], idx) => {
+                        const pct = Math.round((amt / (fullYearReport.totalExpense || 1)) * 100);
                         return (
                           <div key={cat} className="flex items-center justify-between bg-gray-50 dark:bg-gray-800/60 p-2.5 px-3 rounded-2xl text-xs border border-gray-100 dark:border-gray-800">
                             <div className="flex items-center gap-2">
@@ -1374,11 +1481,11 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                 <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-3">
                   <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.incCat} ({formatYearByLang(currentYear)})</h3>
                   <div className="space-y-2">
-                    {Object.keys(fullYearIncomeCat).length === 0 ? (
+                    {Object.keys(fullYearReport.incomeByCategory).length === 0 ? (
                       <p className="text-xs text-gray-500 py-2">{t.noInc}</p>
                     ) : (
-                      Object.entries(fullYearIncomeCat).map(([cat, amt], idx) => {
-                        const pct = Math.round((amt / (fullYearIncome || 1)) * 100);
+                      Object.entries(fullYearReport.incomeByCategory).map(([cat, amt], idx) => {
+                        const pct = Math.round((amt / (fullYearReport.totalIncome || 1)) * 100);
                         return (
                           <div key={cat} className="flex items-center justify-between bg-gray-50 dark:bg-gray-800/60 p-2.5 px-3 rounded-2xl text-xs border border-gray-100 dark:border-gray-800">
                             <div className="flex items-center gap-2">
@@ -1396,10 +1503,10 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                 <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-3">
                   <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>{t.savMonth} ({formatYearByLang(currentYear)})</h3>
                   <div className="space-y-2">
-                    {fullYearActiveMonthsList.length === 0 ? (
+                    {fullYearReport.activeMonthsList.length === 0 ? (
                       <p className="text-xs text-gray-500 text-center py-4">{t.noExp}</p>
                     ) : (
-                      fullYearActiveMonthsList.map(renderSavingsRow)
+                      fullYearReport.activeMonthsList.map(renderSavingsRow)
                     )}
                   </div>
                 </div>

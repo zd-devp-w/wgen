@@ -12,13 +12,16 @@ import {
   Cloud,
   Calendar,
   X,
+  Eye, EyeOff
 } from 'lucide-react';
 import { turso } from '../lib/turso';
 import {
   getCurrencySymbolDynamic,
   convertCurrencyDynamic,
 } from '../lib/currencyService';
-
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { getTranslatedCategory } from '../categoryHelper';
 const LABELS = {
   id: {
     title: 'Riwayat Mutasi Akun',
@@ -273,6 +276,26 @@ export default function AccountHistory({
   const [syncing, setSyncing] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
 
+  const [hideHistoryBalance, setHideHistoryBalance] = useState(() => {
+    try {
+      return localStorage.getItem('wgen_hide_history_balance') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHideHistory = (e) => {
+    e?.stopPropagation();
+    setHideHistoryBalance((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('wgen_hide_history_balance', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const maskMoney = (text) => (hideHistoryBalance ? '••••••' : text);
   const safeEnc = useCallback(
     (val) => {
       const str = String(val ?? '');
@@ -302,14 +325,33 @@ export default function AccountHistory({
   );
 
   // Sync dua arah log biaya admin ke Turso (dengan enkripsi E2EE)
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active !== false),
+    [accounts]
+  );
   const syncAdminLogsWithTurso = useCallback(async () => {
     if (!turso || !userId) return;
     setSyncing(true);
     try {
       await ensureAdminLogsTable();
 
+      const validAccIds = new Set(activeAccounts.map((a) => a.id));
+
+      // 1. Pisahkan log yang masih valid vs yatim (akun sudah dihapus)
+      const validLocalLogs = [];
+      const orphanIds = [];
+
       for (const log of adminLogs) {
         if (!log?.id) continue;
+        if (validAccIds.has(log.accountId)) {
+          validLocalLogs.push(log);
+        } else {
+          orphanIds.push(log.id);
+        }
+      }
+
+      // 2. Upload hanya log yang akunnya masih aktif
+      for (const log of validLocalLogs) {
         await turso.execute({
           sql: `INSERT OR REPLACE INTO wgen_admin_fee_logs (
             id, user_id, account_id, account_name, amount, currency, fee_date, created_at
@@ -327,51 +369,66 @@ export default function AccountHistory({
         });
       }
 
+      // 3. Tarik semua log dari Turso & tandai juga log yatim yang ada di server
       const res = await turso.execute({
         sql: `SELECT * FROM wgen_admin_fee_logs WHERE user_id = ? ORDER BY fee_date DESC`,
         args: [userId],
       });
 
-      if (res?.rows && onAdminLogsSynced) {
-        const cloudLogs = res.rows.map((r) => ({
-          id: r.id,
-          accountId: r.account_id,
-          accountName: safeDec(r.account_name),
-          amount: Number(String(safeDec(r.amount)).replace(/[^\d.-]/g, '')) || 0,
-          currency: r.currency || 'IDR',
-          date: r.fee_date || '',
-          createdAt: r.created_at || '',
-        }));
+      const cloudLogs = [];
+      if (res?.rows) {
+        for (const r of res.rows) {
+          if (!validAccIds.has(r.account_id)) {
+            orphanIds.push(r.id);
+            continue;
+          }
+          cloudLogs.push({
+            id: r.id,
+            accountId: r.account_id,
+            accountName: safeDec(r.account_name),
+            amount: Number(String(safeDec(r.amount)).replace(/[^\d.-]/g, '')) || 0,
+            currency: r.currency || 'IDR',
+            date: r.fee_date || '',
+            createdAt: r.created_at || '',
+          });
+        }
+      }
 
+      // 4. Hapus permanen semua log yatim dari Turso
+      const uniqueOrphanIds = [...new Set(orphanIds)];
+      for (const id of uniqueOrphanIds) {
+        await turso.execute({
+          sql: `DELETE FROM wgen_admin_fee_logs WHERE id = ? AND user_id = ?`,
+          args: [id, userId],
+        });
+      }
+
+      // 5. Update state lokal agar UI langsung bersih
+      if (onAdminLogsSynced) {
         const map = new Map();
-        [...cloudLogs, ...adminLogs].forEach((item) => {
+        [...cloudLogs, ...validLocalLogs].forEach((item) => {
           if (item?.id) map.set(item.id, item);
         });
         const merged = Array.from(map.values()).sort((a, b) =>
           String(b.date || '').localeCompare(String(a.date || ''))
         );
-        if (merged.length !== adminLogs.length || cloudLogs.length > 0) {
+        if (merged.length !== adminLogs.length || uniqueOrphanIds.length > 0) {
           onAdminLogsSynced(merged);
         }
       }
+
       setCloudSynced(true);
     } catch (err) {
       console.warn('Turso syncAdminLogs failed:', err?.message || err);
     } finally {
       setSyncing(false);
     }
-  }, [userId, adminLogs, safeEnc, safeDec, onAdminLogsSynced]);
-
+  }, [userId, adminLogs, activeAccounts, safeEnc, safeDec, onAdminLogsSynced]);
   useEffect(() => {
     if (turso && userId) {
       syncAdminLogsWithTurso();
     }
   }, [userId, adminLogs.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const activeAccounts = useMemo(
-    () => accounts.filter((a) => a.active !== false),
-    [accounts]
-  );
 
   // Gabungkan transaksi bank + log biaya admin ke 1 timeline mutasi + filter bank, jenis, tanggal
   const mutations = useMemo(() => {
@@ -424,8 +481,9 @@ export default function AccountHistory({
       txList.push({
         id: tx.id || `tx_${idx}`,
         kind: isIncome ? 'income' : 'expense',
-        title: tx.category || tx.payment_method || 'Transaction',
-        subtitle: tx.payment_method || '',
+        title: tx.category
+          ? getTranslatedCategory(tx.category, lang)
+          : tx.payment_method || 'Transaction',        subtitle: tx.payment_method || '',
         note: tx.note || '',
         amount: amt,
         currency: displayCurr,
@@ -433,10 +491,15 @@ export default function AccountHistory({
       });
     });
 
+    const validAccIds = new Set(activeAccounts.map((a) => a.id));
+
     const feeList = adminLogs
-      .filter((log) => (targetAcc ? log.accountId === targetAcc.id : true))
+      .filter((log) => {
+        if (!validAccIds.has(log.accountId)) return false;
+        return targetAcc ? log.accountId === targetAcc.id : true;
+      })
       .map((log) => {
-        const origCurr = log.currency || 'IDR';
+       const origCurr = log.currency || 'IDR';
         const displayCurr = multiCurrencyEnabled ? baseCurrency : origCurr;
         const amt = multiCurrencyEnabled
           ? convertCurrencyDynamic(
@@ -481,6 +544,7 @@ export default function AccountHistory({
     baseCurrency,
     liveRates,
     t.adminFee,
+    lang
   ]);
 
   // Ringkasan Total Masuk & Keluar sesuai hasil filter
@@ -510,8 +574,8 @@ export default function AccountHistory({
   };
 
   // Download PDF E-Statement ala rekening koran bank asli
-  const handleDownloadPDF = () => {
-    const targetAcc =
+ const handleDownloadPDF = async () => {
+      const targetAcc =
       selectedAccId === 'all'
         ? null
         : activeAccounts.find((a) => a.id === selectedAccId);
@@ -616,16 +680,50 @@ export default function AccountHistory({
       </html>
     `;
 
-    const win = window.open('', '_blank', 'width=820,height=680');
-    if (!win) {
-      alert(t.popupBlocked); // otomatis muncul pakai popup custom di App.jsx
-      return;
+    const safeAccName = (targetAcc?.name || 'All_Accounts').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `WGen_Statement_${safeAccName}_${new Date().toISOString().slice(0, 10)}.html`;
+
+    try {
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+
+      if (Capacitor.isNativePlatform()) {
+        const base64data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const result = reader.result;
+            resolve(
+              typeof result === 'string' && result.includes(',')
+                ? result.split(',')[1]
+                : result
+            );
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+
+        await Filesystem.writeFile({
+          path: `Download/WGen Note/${filename}`,
+          data: base64data,
+          directory: Directory.ExternalStorage,
+          recursive: true,
+        });
+        alert(`✅ Berhasil diunduh ke Download/WGen Note/${filename}`);
+      } else {
+        // Di Web: langsung download file (tidak diblokir popup blocker)
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+      }
+    } catch (err) {
+      console.error('Download statement gagal:', err);
+      alert(`Gagal menyimpan file: ${err?.message || err}`);
     }
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 300);
   };
 
   const inputClass = `border rounded-lg px-2 py-1 text-[10px] outline-none ${
@@ -670,6 +768,22 @@ export default function AccountHistory({
           {cloudSynced && (
             <Cloud className="w-3 h-3 text-emerald-500 shrink-0" title={t.synced} />
           )}
+          <button
+            type="button"
+            onClick={toggleHideHistory}
+            className={`p-1 rounded-lg transition cursor-pointer ${
+              isDark
+                ? 'text-slate-400 hover:text-white hover:bg-slate-800'
+                : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
+            }`}
+            title={hideHistoryBalance ? 'Tampilkan' : 'Sembunyikan'}
+          >
+            {hideHistoryBalance ? (
+              <EyeOff className="w-3.5 h-3.5" />
+            ) : (
+              <Eye className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
         <span
           className={`flex items-center gap-1 text-[11px] font-medium shrink-0 ${
@@ -823,8 +937,8 @@ export default function AccountHistory({
               >
                 <span>{t.totalIn}</span>
                 <span className="font-mono font-bold">
-                  +{refSym} {formatNum(totals.totalIn, refDecimals)}
-                </span>
+                  {maskMoney(`+${refSym} ${formatNum(totals.totalIn, refDecimals)}`)}
+               </span>
               </div>
               <div
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-[10px] ${
@@ -835,7 +949,7 @@ export default function AccountHistory({
               >
                 <span>{t.totalOut}</span>
                 <span className="font-mono font-bold">
-                  -{refSym} {formatNum(totals.totalOut, refDecimals)}
+                  {maskMoney(`-${refSym} ${formatNum(totals.totalOut, refDecimals)}`)}
                 </span>
               </div>
             </div>
@@ -917,15 +1031,16 @@ export default function AccountHistory({
                               : 'text-rose-600'
                       }`}
                     >
-                      {isInc ? '+' : '-'}
-                      {getCurrencySymbolDynamic(itemCurr)} {formatNum(m.amount, itemDecimals)}
+                      {maskMoney(
+                        `${isInc ? '+' : '-'}${getCurrencySymbolDynamic(itemCurr)} ${formatNum(m.amount, itemDecimals)}`
+                      )}
                     </span>
                   </div>
                 );
               })}
             </div>
           )}
-        </>
+      </>
       )}
     </div>
   );

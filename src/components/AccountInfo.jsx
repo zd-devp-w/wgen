@@ -23,6 +23,8 @@ import {
   ChevronDown,
   ChevronUp,
   Receipt,
+  Eye, EyeOff,
+  AlertCircle,
 } from 'lucide-react';
 import { BANK_LOGOS, COUNTRY_LABELS } from '../data/bankLogos';
 import { turso } from '../lib/turso';
@@ -57,6 +59,24 @@ const formatNumberWithSeparator = (value, maxDecimals = 0) => {
   }
   const cleanValue = String(value).replace(/\D/g, '');
   return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+};
+// Auto-kecilkan ukuran font kalau nominal panjang supaya tidak kepotong
+const getAmountSizeClass = (text, variant = 'card') => {
+  const len = String(text || '').length;
+  if (variant === 'hero') {
+    if (len > 20) return 'text-xs sm:text-sm';
+    if (len > 16) return 'text-sm sm:text-base';
+    return 'text-base sm:text-lg';
+  }
+  if (variant === 'sub') {
+    if (len > 18) return 'text-[9px]';
+    if (len > 14) return 'text-[10px]';
+    return 'text-xs';
+  }
+  // default: 'card' (saldo di tiap kartu akun)
+  if (len > 20) return 'text-xs';
+  if (len > 15) return 'text-sm';
+  return 'text-base';
 };
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 const getCurrentTime = () => {
@@ -440,6 +460,27 @@ export default function AccountInfo({
 
   const [accounts, setAccounts] = useState(getStoredAccounts);
   const [showCards, setShowCards] = useState(true);
+
+  // <-- taruh di sini
+  const [hideAccountBalance, setHideAccountBalance] = useState(() => {
+    try {
+      return localStorage.getItem('wgen_hide_account_balance') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHideAccount = () => {
+    setHideAccountBalance((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('wgen_hide_account_balance', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const maskMoney = (text) => (hideAccountBalance ? '••••••' : text);
   const [adminLogs, setAdminLogs] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_ADMIN_LOGS);
@@ -524,6 +565,13 @@ export default function AccountInfo({
   const [inputDate, setInputDate] = useState(getTodayDate());
   const [inputTime, setInputTime] = useState(getCurrentTime());
   const [errorMsg, setErrorMsg] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [toast, setToast] = useState(null); // { msg, type: 'success' | 'error' }
+
+  const showToast = useCallback((msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 2600);
+  }, []);
 
   useEffect(() => {
   let mounted = true;
@@ -672,19 +720,6 @@ export default function AccountInfo({
           last_admin_fee_month: currentMonth,
           updated_at: now.toISOString(),
         };
-      }
-
-      // Kasus 2 (BACKFILL): Saldo bulan ini/sebelumnya sudah terpotong, tapi log-nya belum ada
-      if (acc.last_admin_fee_month) {
-        newLogs.push({
-          id: `fee_${acc.id}_${acc.last_admin_fee_month}`,
-          accountId: acc.id,
-          accountName: acc.name,
-          amount: fee,
-          currency: acc.currency || 'IDR',
-          date: `${acc.last_admin_fee_month}-${String(day).padStart(2, '0')}`,
-          createdAt: acc.updated_at || now.toISOString(),
-        });
       }
 
       return acc;
@@ -957,6 +992,11 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     const cleanAdminFee = Number(String(adminFee).replace(/\D/g, '')) || 0;
     const cleanAdminDay = Math.min(31, Math.max(0, Number(String(adminFeeDay).replace(/\D/g, '')) || 0));
 
+    // Skip bulan ini jika akun baru & tanggal potong sudah lewat/sama dengan hari ini
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const shouldSkipThisMonth = !editingId && cleanAdminDay > 0 && now.getDate() >= cleanAdminDay;
+
     const payload = {
       id: editingId || `acc_${Date.now()}`,
       logoId: selectedLogoId || null,
@@ -971,12 +1011,13 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       currency,
       admin_fee: cleanAdminFee,
       admin_fee_day: cleanAdminDay,
-      last_admin_fee_month: existing?.last_admin_fee_month || '',
+      last_admin_fee_month: existing
+        ? (existing.last_admin_fee_month || '')
+        : (shouldSkipThisMonth ? currentMonth : ''),
       active: existing ? existing.active !== false : true,
       created_at: createdAtIso,
       updated_at: nowIso,
     };
-
     const nextList = editingId
       ? accounts.map((a) => (a.id === editingId ? payload : a))
       : [payload, ...accounts];
@@ -1038,14 +1079,21 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     }
   };
 
-  const deleteAccount = async (id) => {
-    if (!window.confirm(t.deleteConfirm)) return;
+  const deleteAccount = (id) => {
+    setConfirmDeleteId(id);
+  };
+
+  const confirmDeleteAccount = async () => {
+    const id = confirmDeleteId;
+    if (!id) return;
+    setConfirmDeleteId(null);
     setAccounts((prev) => prev.filter((a) => a.id !== id));
     if (turso && userId) {
       await turso
         .execute({ sql: `DELETE FROM wgen_accounts WHERE id = ? AND user_id = ?`, args: [id, userId] })
         .catch(() => {});
     }
+    showToast(t.deleteConfirm.replace('?', '') + ' ✓', 'success');
   };
 
   const handleCopy = (id, num) => {
@@ -1113,81 +1161,85 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       : 'bg-white border-emerald-200 shadow-sm'
   }`}
 >
-  {/* Baris Atas: Total Saldo */}
+ {/* Baris Atas: Total Saldo */}
   <div className="flex items-center justify-between gap-2">
     <div className="min-w-0">
       <span className={`text-[10px] font-semibold uppercase tracking-wide ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
         {t.summaryTotalBalance}
       </span>
-      <div className={`text-lg font-bold font-mono truncate ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
-        {getCurrencySymbolDynamic(baseCurrency)}{' '}
-        {formatNumberWithSeparator(accountSummary.totalBalance, summaryDecimals)}
+      {(() => {
+        const heroText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
+          accountSummary.totalBalance,
+          summaryDecimals
+        )}`;
+        const shownHero = maskMoney(heroText);
+        return (
+          <div className={`${getAmountSizeClass(shownHero, 'hero')} font-bold font-mono truncate ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
+            {shownHero}
+          </div>
+        );
+      })()}
+    </div>
+
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        type="button"
+        onClick={toggleHideAccount}
+        className={`p-2 rounded-xl transition cursor-pointer ${
+          isDark
+            ? 'bg-slate-800 text-slate-300 hover:text-white'
+            : 'bg-gray-100 text-gray-500 hover:text-gray-900'
+        }`}
+        title={hideAccountBalance ? 'Tampilkan Saldo' : 'Sembunyikan Saldo'}
+      >
+        {hideAccountBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+      <div className={`p-2 rounded-xl ${isDark ? 'bg-emerald-950/60' : 'bg-emerald-50'}`}>
+        <Landmark className={`w-4 h-4 ${theme.icon}`} />
       </div>
     </div>
-    <div className={`p-2 rounded-xl shrink-0 ${isDark ? 'bg-emerald-950/60' : 'bg-emerald-50'}`}>
-      <Landmark className={`w-4 h-4 ${theme.icon}`} />
-    </div>
   </div>
-
   {/* Baris Bawah: Income & Expense berdampingan */}
   <div className={`grid grid-cols-2 gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-emerald-100'}`}>
     <div className="flex items-center gap-1.5 min-w-0">
       <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
       <div className="min-w-0">
-        <span className={`text-[9px] block leading-none ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-          {t.summaryIncome}
-        </span>
-        <span className={`text-xs font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
-          +{getCurrencySymbolDynamic(baseCurrency)}{' '}
-          {formatNumberWithSeparator(accountSummary.totalIncome, summaryDecimals)}
-        </span>
+       {/* Income */}
+        {(() => {
+          const incText = `+${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
+            accountSummary.totalIncome,
+            summaryDecimals
+          )}`;
+          const shownInc = maskMoney(incText);
+          return (
+            <span className={`${getAmountSizeClass(shownInc, 'sub')} font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
+              {shownInc}
+            </span>
+          );
+        })()}
       </div>
     </div>
 
     <div className="flex items-center gap-1.5 min-w-0">
       <TrendingDown className="w-3.5 h-3.5 text-rose-500 shrink-0" />
       <div className="min-w-0">
-        <span className={`text-[9px] block leading-none ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-          {t.summaryExpense}
-        </span>
-        <span className={`text-xs font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-rose-400' : 'text-rose-600'}`}>
-          -{getCurrencySymbolDynamic(baseCurrency)}{' '}
-          {formatNumberWithSeparator(accountSummary.totalExpense, summaryDecimals)}
-        </span>
+        {/* Expense */}
+        {(() => {
+          const expText = `-${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
+            accountSummary.totalExpense,
+            summaryDecimals
+          )}`;
+          const shownExp = maskMoney(expText);
+          return (
+            <span className={`${getAmountSizeClass(shownExp, 'sub')} font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-rose-400' : 'text-rose-600'}`}>
+              {shownExp}
+            </span>
+          );
+        })()}
       </div>
     </div>
   </div>
 </div>
-{/* 1 Baris Ringkas Riwayat Pemotongan Admin Fee */}
-  {adminLogs.length > 0 && (
-    <div className={`pt-2 border-t space-y-1 ${isDark ? 'border-slate-800' : 'border-emerald-100'}`}>
-      {adminLogs.map((log) => (
-        <div
-          key={log.id}
-          className={`flex items-center justify-between gap-2 text-[10px] px-2 py-1 rounded-lg ${
-            isDark ? 'bg-amber-950/30 text-amber-300' : 'bg-amber-50 text-amber-700'
-          }`}
-        >
-          <span className="flex items-center gap-1.5 min-w-0 truncate">
-            <Receipt className="w-3 h-3 shrink-0" />
-            <span className="truncate font-semibold">{log.accountName}</span>
-            <span className="opacity-75 shrink-0">• {log.date}</span>
-            <span className="font-mono font-bold shrink-0">
-              -{log.currency} {formatNumberWithSeparator(log.amount)}
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => deleteAdminLog(log.id)}
-            className="text-rose-500 hover:text-rose-400 cursor-pointer shrink-0 p-0.5"
-            title="Hapus & kembalikan saldo"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        </div>
-      ))}
-    </div>
-  )}
       {/* Panel Toggle Live Currency & Multi Currency */}
       <div className={`border rounded-2xl p-3.5 space-y-3 transition-colors ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-gray-200 shadow-sm'}`}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1281,13 +1333,28 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             </div>
 
             {multiCurrencyEnabled && (
-              <div className="text-right">
-                <span className={`text-[10px] block ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.totalBalance}</span>
-                <span className={`text-sm font-bold font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                  {getCurrencySymbolDynamic(baseCurrency)} {formatNumberWithSeparator(totalConvertedBalance, baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2)}
+              <div className="text-right min-w-0">
+                <span className={`text-[10px] block ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                  {t.totalBalance}
                 </span>
+                {(() => {
+                  const totalText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
+                    totalConvertedBalance,
+                    baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2
+                  )}`;
+                  const shown = maskMoney(totalText);
+                  return (
+                    <span
+                      className={`${getAmountSizeClass(shown, 'card')} font-bold font-mono whitespace-nowrap ${
+                        isDark ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}
+                    >
+                      {shown}
+                    </span>
+                  );
+                })()}
               </div>
-            )}
+            )}        
           </div>
         )}
       </div>
@@ -1438,20 +1505,41 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
                   )}
                 </div>
 
-                <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-slate-800' : 'border-gray-100'}`}>
-                  <div>
-                    <span className={`text-[10px] uppercase tracking-wider block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>{t.balance}</span>
-                    <span className={`text-base font-bold font-mono block ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
-                      {acc.currency} {formatNumberWithSeparator(acc.balance || 0)}
+                <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-gray-100'}`}>
+                  <div className="min-w-0 flex-1">
+                    <span className={`text-[10px] uppercase tracking-wider block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>
+                      {t.balance}
                     </span>
-                    {showConverted && (
-                      <span className={`text-[10px] font-mono block ${isDark ? 'text-emerald-400/90' : 'text-emerald-600'}`}>
-                        ≈ {t.convertedEst} {getCurrencySymbolDynamic(baseCurrency)}{' '}
-                        {formatNumberWithSeparator(convertedVal, baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2)}
-                      </span>
-                    )}
+                    {(() => {
+                      const balText = `${acc.currency} ${formatNumberWithSeparator(acc.balance || 0)}`;
+                      const shownBal = maskMoney(balText);
+                      const convText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
+                        convertedVal,
+                        baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2
+                      )}`;
+                      const shownConv = maskMoney(`≈ ${t.convertedEst} ${convText}`);
+                      return (
+                        <>
+                          <span
+                            className={`${getAmountSizeClass(shownBal, 'card')} font-bold font-mono block leading-tight break-all sm:break-normal ${
+                              isDark ? 'text-cyan-300' : 'text-cyan-700'
+                            }`}
+                          >
+                            {shownBal}
+                          </span>
+                          {showConverted && (
+                            <span
+                              className={`${getAmountSizeClass(shownConv, 'sub')} font-mono block truncate ${
+                                isDark ? 'text-emerald-400/90' : 'text-emerald-600'
+                              }`}
+                            >
+                              {shownConv}
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
-
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -1492,16 +1580,10 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             }`}
           >
             <div className="flex items-center justify-between">
-              <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{editingId ? t.editAccount : t.addAccount}</h3>
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className={`cursor-pointer ${isDark ? 'text-slate-400 hover:text-white' : 'text-gray-400 hover:text-gray-700'}`}
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                {editingId ? t.editAccount : t.addAccount}
+              </h3>
             </div>
-
             {errorMsg && (
               <div className={`text-xs border rounded-lg px-3 py-2 ${isDark ? 'text-red-300 bg-red-950/60 border-red-800' : 'text-red-700 bg-red-50 border-red-200'}`}>
                 {errorMsg}
@@ -1677,7 +1759,61 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             </div>
           </form>
         </div>
+        
       )}
-    </div>
+      {/* Custom Confirm Delete Modal (sesuai desain App.jsx) */}
+      {confirmDeleteId && (
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-5">
+          <div
+            className={`w-full max-w-[310px] rounded-[28px] px-6 py-7 text-center shadow-2xl transition-colors ${
+              isDark
+                ? 'bg-slate-900 border border-slate-800 text-slate-100'
+                : 'bg-white text-gray-900'
+            }`}
+          >
+            {/* Ikon (!) tengah */}
+            <div
+              className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center mb-4 ${
+                isDark ? 'bg-rose-500/15 text-rose-400' : 'bg-rose-50 text-rose-500'
+              }`}
+            >
+              <AlertCircle className="w-7 h-7 stroke-[2.2]" />
+            </div>
+
+            {/* Judul */}
+            <h4 className={`text-base font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-gray-900'}`}>
+              WGen Note
+            </h4>
+
+            {/* Pesan */}
+            <p className={`text-xs mt-1.5 leading-relaxed ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+              {t.deleteConfirm}
+            </p>
+
+            {/* Tombol 2 kolom 50:50 */}
+            <div className="grid grid-cols-2 gap-3 mt-6">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className={`py-3 rounded-2xl text-xs font-bold transition cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteAccount}
+                className="py-3 rounded-2xl text-xs font-bold bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white shadow-md shadow-rose-500/25 transition cursor-pointer"
+              >
+                {safeLang === 'id' ? 'Oke' : 'OK'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}   
+      </div>
   );
 }

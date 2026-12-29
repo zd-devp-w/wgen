@@ -2,12 +2,84 @@ import { createClient } from "@libsql/client/web";
 import { encryptField, decryptField } from "../utils/e2ee";
 
 let activeMasterKey = null;
+let resolveKeyReady = null;
+const keyReadyPromise = new Promise((resolve) => {
+  resolveKeyReady = resolve;
+});
+
 export function setTursoMasterKey(key) {
   activeMasterKey = key || null;
+  if (activeMasterKey) {
+    if (resolveKeyReady) {
+      resolveKeyReady(activeMasterKey);
+      resolveKeyReady = null;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("wgen-e2ee-ready"));
+    }
+  }
+}
+
+// Otomatis tunggu max 5 detik sampai kunci E2EE siap
+async function waitForMasterKey(timeoutMs = 5000) {
+  if (activeMasterKey) return activeMasterKey;
+  return Promise.race([
+    keyReadyPromise,
+    new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
+// Helper Deterministic Hash SHA-256 untuk menyamarkan Firebase UID di Turso
+const UID_SALT = import.meta.env.VITE_UID_SALT || "wgen_default_salt_v1";
+
+async function hashUidForDb(val) {
+  if (typeof val !== "string" || val === "guest" || val === "wgen_user") return val;
+  if (val.startsWith("u_")) return val; // Cegah double-hash
+  if (!/^[A-Za-z0-9]{20,36}$/.test(val)) return val; // Hanya hash pola Firebase UID
+
+  const data = new TextEncoder().encode(`${UID_SALT}:${val}`);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hashHex = Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  return `u_${hashHex.slice(0, 32)}`;
+}
+
+// Auto-migrasi sekali jalan: ubah user_id lama (j2x...) jadi hashed (u_...) otomatis!
+const migratedUidSet = new Set();
+async function ensureUidMigrated(rawUid, client) {
+  if (!rawUid || rawUid === "guest" || rawUid.startsWith("u_")) return;
+  if (migratedUidSet.has(rawUid)) return;
+
+  const doneKey = `wgen_uid_hashed_${rawUid}`;
+  if (typeof localStorage !== "undefined" && localStorage.getItem(doneKey) === "1") {
+    migratedUidSet.add(rawUid);
+    return;
+  }
+
+  migratedUidSet.add(rawUid);
+  const hashedUid = await hashUidForDb(rawUid);
+  const tables = ["transactions", "wgen_accounts", "savings_goals", "budgets", "debts"];
+
+  for (const table of tables) {
+    try {
+      await client.execute({
+        sql: `UPDATE ${table} SET user_id = ? WHERE user_id = ?`,
+        args: [hashedUid, rawUid],
+      });
+    } catch {
+      // Abaikan jika tabel belum ada
+    }
+  }
+
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(doneKey, "1");
+  }
+  console.log(`[UID Migration] Selesai! Data lama otomatis berubah jadi ${hashedUid} ✅`);
 }
 
 // 1. BLACKLIST: Kolom yang TIDAK BOLEH di-enkripsi (cuma ID, relasi, tanggal, & flag sistem)
-// Selain yang ada di daftar ini, SEMUA kolom otomatis di-enkripsi!
 const SKIP_ENCRYPT_COLUMNS = new Set([
   "id",
   "user_id",
@@ -48,20 +120,25 @@ const NUMERIC_COLUMNS = new Set([
 
 // 2. OTOMATIS DEKRIPSI SEMUA BARIS SAAT SELECT
 async function decryptResultRows(result) {
-  if (!activeMasterKey || !result?.rows?.length) return result;
+  if (!result?.rows?.length) return result;
+  const key = await waitForMasterKey();
+  if (!key) {
+    console.warn("[E2EE] activeMasterKey timeout / belum siap saat SELECT, data masih terenkripsi!");
+    return result;
+  }
 
   const decryptedRows = await Promise.all(
     result.rows.map(async (row) => {
       const nextRow = { ...row };
-      for (const [key, val] of Object.entries(nextRow)) {
+      for (const [k, val] of Object.entries(nextRow)) {
         if (typeof val === "string" && val.startsWith("enc:v1:")) {
           try {
-            const plain = await decryptField(val, activeMasterKey);
-            nextRow[key] = NUMERIC_COLUMNS.has(key.toLowerCase())
+            const plain = await decryptField(val, key);
+            nextRow[k] = NUMERIC_COLUMNS.has(k.toLowerCase())
               ? Number(plain)
               : plain;
-          } catch {
-            // Biarkan apa adanya jika gagal dekripsi
+          } catch (err) {
+            console.warn(`[E2EE] Gagal dekripsi kolom "${k}":`, err.message);
           }
         }
       }
@@ -74,7 +151,10 @@ async function decryptResultRows(result) {
 
 // 3. OTOMATIS ENKRIPSI SEMUA KOLOM (KECUALI BLACKLIST) SAAT INSERT
 async function encryptStatementArgs(stmt) {
-  if (!activeMasterKey || !stmt?.sql || !Array.isArray(stmt.args)) return stmt;
+  if (!stmt?.sql || !Array.isArray(stmt.args)) return stmt;
+
+  const key = await waitForMasterKey();
+  if (!key) return stmt;
 
   const sql = stmt.sql;
   const isInsert = /^\s*INSERT\b/i.test(sql);
@@ -107,7 +187,7 @@ async function encryptStatementArgs(stmt) {
       continue;
     }
 
-    nextArgs[i] = await encryptField(String(val), activeMasterKey);
+    nextArgs[i] = await encryptField(String(val), key);
   }
 
   return { ...stmt, args: nextArgs };
@@ -132,14 +212,12 @@ function getLiveRegion() {
     ).toUpperCase();
   }
 
-  // Deteksi region asli dari perangkat (Timezone / Locale / UTC+9)
   const isJapanByDevice =
     userTimezone === "Asia/Tokyo" ||
     userLocale.includes("jp") ||
     userLocale.includes("ja") ||
     isUTC9;
 
-  // Prioritas: hasil switch manual (localStorage) -> deteksi perangkat (timezone) -> URL ?srv= hanya sebagai fallback
   let isJapan;
   let effectiveSrv = "";
 
@@ -164,7 +242,6 @@ function getLiveRegion() {
   return { userTimezone, userLocale, isUTC9, isJapan, forcedSrv: effectiveSrv };
 }
 
-// Helper baru: panggil ini saat user/banner ganti server
 export function setTursoServerOverride(srvCode) {
   const clean = String(srvCode || "").toUpperCase();
   if (clean !== "SG1" && clean !== "JP1") return;
@@ -173,7 +250,6 @@ export function setTursoServerOverride(srvCode) {
   localStorage.setItem("turso_preferred_server", clean);
   localStorage.setItem("wgen_turso_server", clean);
 
-  // Perbarui ?srv= di URL tanpa reload halaman penuh
   if (typeof window !== "undefined") {
     const url = new URL(window.location.href);
     url.searchParams.set("srv", clean);
@@ -182,7 +258,8 @@ export function setTursoServerOverride(srvCode) {
       new CustomEvent("turso-server-changed", { detail: { server: clean } })
     );
   }
-}// Ambil bahasa aktif aplikasi untuk kata "Server"
+}
+
 const getServerWord = () => {
   const lang = localStorage.getItem("wgen_lang") || "id";
   const words = {
@@ -203,7 +280,6 @@ function getLabels(isJapan) {
   };
 }
 
-// Sensor UID
 function maskUid(uid) {
   if (!uid || uid === "guest") return uid || "guest";
   const maskLen = Math.min(38, Math.max(28, Math.floor(uid.length * 0.5)));
@@ -238,7 +314,6 @@ const jpSecondary =
       })
     : null;
 
-// Ambil pasangan client aktif saat ini
 function getActiveClients() {
   const region = getLiveRegion();
   const primaryClient = region.isJapan ? jpPrimary : sgPrimary;
@@ -247,7 +322,6 @@ function getActiveClients() {
   return { ...region, primaryClient, secondaryClient, slot1Label, slot2Label };
 }
 
-// Log awal saat startup
 const initInfo = getActiveClients();
 console.log(`[Turso DB] Timezone: "${initInfo.userTimezone}" | Locale: "${initInfo.userLocale}" | IsUTC+9: ${initInfo.isUTC9}`);
 console.log(
@@ -275,7 +349,6 @@ function logRoutingOnce(key, message) {
   }
 }
 
-// Menentukan client mana yang dipakai secara dinamis
 async function resolveClientForUser(userId) {
   const { isJapan, primaryClient, secondaryClient, slot1Label, slot2Label } = getActiveClients();
   const safeUid = maskUid(userId);
@@ -301,12 +374,13 @@ async function resolveClientForUser(userId) {
   }
 
   try {
+    const hashedId = await hashUidForDb(userId);
     const checkOld = await primaryClient.execute({
-      sql: `SELECT 1 FROM transactions WHERE user_id = ? 
-            UNION SELECT 1 FROM debts WHERE user_id = ? 
-            UNION SELECT 1 FROM savings_goals WHERE user_id = ? 
-            UNION SELECT 1 FROM budgets WHERE user_id = ? LIMIT 1`,
-      args: [userId, userId, userId, userId],
+      sql: `SELECT 1 FROM transactions WHERE user_id IN (?, ?)
+            UNION SELECT 1 FROM debts WHERE user_id IN (?, ?)
+            UNION SELECT 1 FROM savings_goals WHERE user_id IN (?, ?)
+            UNION SELECT 1 FROM budgets WHERE user_id IN (?, ?) LIMIT 1`,
+      args: [userId, hashedId, userId, hashedId, userId, hashedId, userId, hashedId],
     });
 
     if (checkOld.rows.length > 0) {
@@ -358,10 +432,23 @@ export const turso = {
       const res = await primaryClient.execute(stmt);
       return decryptResultRows(res);
     }
-    const safeStmt = await encryptStatementArgs(stmt);
-    const targetUserId = extractUserIdFromQuery(safeStmt.sql, safeStmt.args);
+
+    // 1. Routing tetap pakai UID asli agar slot SG1/SG2/JP1/JP2 tidak berubah
+    const targetUserId = extractUserIdFromQuery(stmt.sql, stmt.args);
     const client = await resolveClientForUser(targetUserId);
-    const res = await client.execute(safeStmt);
+
+    // 2. Auto-migrasi sekali jalan (ubah j2x... lama jadi u_... otomatis!)
+    await ensureUidMigrated(targetUserId, client);
+
+    // 3. Enkripsi E2EE untuk kolom data
+    const encryptedStmt = await encryptStatementArgs(stmt);
+
+    // 4. Hash UID otomatis sebelum dikirim ke Turso!
+    const safeArgs = Array.isArray(encryptedStmt.args)
+      ? await Promise.all(encryptedStmt.args.map(hashUidForDb))
+      : encryptedStmt.args;
+
+    const res = await client.execute({ ...encryptedStmt, args: safeArgs });
     return decryptResultRows(res);
   },
 
@@ -372,7 +459,21 @@ export const turso = {
         ? extractUserIdFromQuery(firstStmt.sql, firstStmt.args)
         : null;
     const client = await resolveClientForUser(targetUserId);
-    return client.batch(stmts, mode);
+
+    await ensureUidMigrated(targetUserId, client);
+
+    const safeStmts = await Promise.all(
+      (stmts || []).map(async (s) => {
+        if (typeof s === "string") return s;
+        const encrypted = await encryptStatementArgs(s);
+        const safeArgs = Array.isArray(encrypted.args)
+          ? await Promise.all(encrypted.args.map(hashUidForDb))
+          : encrypted.args;
+        return { ...encrypted, args: safeArgs };
+      })
+    );
+
+    return client.batch(safeStmts, mode);
   },
 
   async transaction(mode) {
@@ -439,6 +540,7 @@ export async function addTransaction(transaction) {
     ],
   });
 }
+
 // --- 5. E2EE USER SECURITY (AUTO-CREATE & DUAL-SLOT SAFE) ---
 export async function ensureUserSecurityTable(client) {
   await client.execute(`
@@ -451,9 +553,11 @@ export async function ensureUserSecurityTable(client) {
     )
   `);
 }
+
 // --- 6. MIGRASI ENKRIPSI DATA LAMA (SEKALI JALAN) ---
 export async function migrateLegacyDataToE2EE(uid) {
-  if (!activeMasterKey || !uid || uid === "guest") return;
+  const key = await waitForMasterKey();
+  if (!key || !uid || uid === "guest") return;
 
   const tables = ["transactions", "savings_goals", "budgets", "debts"];
   const client = await resolveClientForUser(uid);
@@ -482,7 +586,7 @@ export async function migrateLegacyDataToE2EE(uid) {
               continue;
             }
 
-            const encrypted = await encryptField(String(val), activeMasterKey);
+            const encrypted = await encryptField(String(val), key);
             updates.push(`${col} = ?`);
             args.push(encrypted);
           }
@@ -504,7 +608,7 @@ export async function migrateLegacyDataToE2EE(uid) {
     }
   }
 }
-// Ambil baris keamanan milik user sesuai slot (SG1/SG2/JP1/JP2)
+
 export async function getUserSecurityRow(uid) {
   const client = await resolveClientForUser(uid);
   await ensureUserSecurityTable(client);
@@ -515,7 +619,6 @@ export async function getUserSecurityRow(uid) {
   return res.rows[0] || null;
 }
 
-// Simpan setup E2EE baru untuk user sesuai slot
 export async function saveUserSecurityRow({
   uid,
   kdfSalt,
@@ -538,7 +641,6 @@ export async function saveUserSecurityRow({
   });
 }
 
-// Update PIN baru setelah Recovery (wrapped_key_recovery tetap utuh & bisa dipakai terus)
 export async function updateUserWrappedPin({ uid, wrappedKeyPin }) {
   const client = await resolveClientForUser(uid);
   await ensureUserSecurityTable(client);

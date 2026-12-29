@@ -1172,6 +1172,19 @@ const findLinkedAccount = (pmStr) => {
     ) || null
   );
 };
+// Helper untuk mengembalikan saldo rekening saat transaksi dihapus
+const reverseTransactionBalance = async (trx, userId) => {
+  if (!isAccEnabled || !trx) return;
+  const linkedAcc = findLinkedAccount(trx.payment_method);
+  if (!linkedAcc) return;
+
+  const isInc = normalizeType(trx.type) === 'income';
+  const amt = parseFloat(trx.amount) || 0;
+  const converted = convertCurrency(amt, trx.currency || mainCurrency, linkedAcc.currency || 'IDR');
+  // Jika income dihapus -> saldo dikurangi. Jika expense dihapus -> saldo ditambah (dikembalikan).
+  const reverseDelta = isInc ? -converted : converted;
+  await adjustAccountBalance(linkedAcc.id, reverseDelta, userId);
+};
 
   const handleSaveEdit = async () => {
     if (!editingTrx) return;
@@ -1304,19 +1317,7 @@ const findLinkedAccount = (pmStr) => {
         if (oldTrx) {
           const oldAcc = findLinkedAccount(oldTrx.payment_method);
           const newAcc = findLinkedAccount(updatedData.payment_method);
-          // Helper untuk mengembalikan saldo rekening saat transaksi dihapus
-const reverseTransactionBalance = async (trx, userId) => {
-  if (!isAccEnabled || !trx) return;
-  const linkedAcc = findLinkedAccount(trx.payment_method);
-  if (!linkedAcc) return;
-
-  const isInc = normalizeType(trx.type) === 'income';
-  const amt = parseFloat(trx.amount) || 0;
-  const converted = convertCurrency(amt, trx.currency || mainCurrency, linkedAcc.currency || 'IDR');
-  // Jika income dihapus -> saldo dikurangi. Jika expense dihapus -> saldo ditambah (dikembalikan).
-  const reverseDelta = isInc ? -converted : converted;
-  await adjustAccountBalance(linkedAcc.id, reverseDelta, userId);
-};
+          
           const oldIsInc = normalizeType(oldTrx.type) === 'income';
           const newIsInc = normalizeType(updatedData.type) === 'income';
 
