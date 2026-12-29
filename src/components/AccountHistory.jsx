@@ -741,10 +741,17 @@ export default function AccountHistory({
           : 'bg-white border-gray-200 shadow-sm'
       }`}
     >
-      {/* Header collapsible */}
-      <button
-        type="button"
+     {/* Header collapsible */}
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => setExpanded((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setExpanded((v) => !v);
+          }
+        }}
         className="w-full flex items-center justify-between gap-2 cursor-pointer"
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -776,7 +783,7 @@ export default function AccountHistory({
                 ? 'text-slate-400 hover:text-white hover:bg-slate-800'
                 : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
             }`}
-            title={hideHistoryBalance ? 'Tampilkan' : 'Sembunyikan'}
+            title={hideHistoryBalance ? t.show : t.hide}
           >
             {hideHistoryBalance ? (
               <EyeOff className="w-3.5 h-3.5" />
@@ -797,8 +804,7 @@ export default function AccountHistory({
             <ChevronDown className="w-3.5 h-3.5" />
           )}
         </span>
-      </button>
-
+      </div>
       {expanded && (
         <>
           {/* Filter per bank + Tombol Sync & Download PDF */}
