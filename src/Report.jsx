@@ -554,11 +554,16 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
   const paymentMethodsList = isAccEnabled && activeAccounts.length > 0
     ? [
         { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
-        ...activeAccounts.map((acc) => ({
-          key: acc.name,
-          label: acc.name,
-          icon: Building2
-        }))
+        ...activeAccounts
+          .filter((acc) => {
+            const n = String(acc.name || '').trim().toLowerCase();
+            return n !== 'cash' && n !== 'tunai' && n !== 'cash (tunai)';
+          })
+          .map((acc) => ({
+            key: acc.name,
+            label: acc.name,
+            icon: Building2
+          }))
       ]
     : [
         { key: 'Cash', label: t.payMethods.Cash, icon: Banknote },
@@ -596,24 +601,25 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     const pmLower = rawPm.toLowerCase();
 
     let pmKey = 'Cash';
-    if (rawPm.startsWith('Cash - WD:')) {
-      // Tetap misah sebagai kartu khusus "Cash - WD: Bank Mandiri"
+    if (rawPm.startsWith('Cash - WD:') || rawPm.startsWith('Cash - DEP:')) {
+      // Tetap misah sebagai kartu khusus "Cash - WD: ..." / "Cash - DEP: ..."
       pmKey = rawPm;
+    } else if (
+      pmLower === 'cash' ||
+      pmLower === 'tunai' ||
+      pmLower === 'cash (tunai)'
+    ) {
+      pmKey = 'Cash';
     } else if (isAccEnabled && activeAccounts.length > 0) {
       const matchedAcc = activeAccounts.find(
         (acc) => String(acc.name).trim().toLowerCase() === pmLower
       );
-      if (matchedAcc) {
-        pmKey = matchedAcc.name;
-      } else if (pmLower !== 'cash' && pmLower !== 'tunai') {
-        pmKey = rawPm;
-      }
+      pmKey = matchedAcc ? matchedAcc.name : rawPm;
     } else {
       if (pmLower.includes('credit') || pmLower.includes('kartu kredit')) pmKey = 'Credit Card';
       else if (pmLower.includes('bank') || pmLower.includes('transfer')) pmKey = 'Bank Transfer';
       else if (pmLower.includes('e-wallet') || pmLower.includes('ewallet') || pmLower.includes('dompet')) pmKey = 'E-Wallet';
     }
-
     if (monthKey && monthlyData[monthKey]) {
       monthlyData[monthKey].hasTransaction = true;
     }
@@ -850,9 +856,38 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
               ])
             );
 
+            const wdLabelMap = {
+              id: 'Tarik Tunai',
+              en: 'WD',
+              jp: '現金引出',
+              ar: 'سحب نقدي',
+              cn: '取现'
+            };
+            const depLabelMap = {
+              id: 'Setor Tunai',
+              en: 'DEP',
+              jp: '現金預入',
+              ar: 'إيداع نقدي',
+              cn: '存现'
+            };
+
             const sectionItems = sectionKeys.map((key) => {
               const preset = paymentMethodsList.find((p) => p.key === key);
-              return preset || { key, label: key, icon: CreditCard };
+              if (preset) return preset;
+
+              const strKey = String(key);
+              if (strKey.startsWith('Cash - WD:')) {
+                const bankName = strKey.replace('Cash - WD:', '').trim();
+                const wdLabel = wdLabelMap[language] || wdLabelMap['en'];
+                return { key, label: `${wdLabel}: ${bankName}`, icon: Banknote };
+              }
+              if (strKey.startsWith('Cash - DEP:')) {
+                const bankName = strKey.replace('Cash - DEP:', '').trim();
+                const depLabel = depLabelMap[language] || depLabelMap['en'];
+                return { key, label: `${depLabel}: ${bankName}`, icon: Banknote };
+              }
+
+              return { key, label: strKey, icon: CreditCard };
             });
 
             // 2. 4 kartu per halaman (grid 2x2)

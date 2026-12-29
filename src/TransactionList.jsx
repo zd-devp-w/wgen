@@ -33,7 +33,7 @@ import {
 
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
-import { isAccountFeatureEnabled, getActiveAccounts } from './components/AccountInfo';
+import { isAccountFeatureEnabled, getActiveAccounts, adjustAccountBalance } from './components/AccountInfo';
 
 export default function TransactionList({ allowEdit, mainCurrency, language, twoToneTheme }) {
   const [transactions, setTransactions] = useState([]);
@@ -372,7 +372,9 @@ const downloadFileBlob = async (blob, filename) => {
       failDocs: 'Terjadi kesalahan saat mengunduh dokumen Word.',
       failExcel: 'Terjadi kesalahan saat mengunduh Spreadsheet.',
       cashWithdrawLabel: 'Ditarik tunai dari bank?',
-      selectSourceBank: '-- Pilih bank sumber --'
+      selectSourceBank: '-- Pilih bank sumber --',
+      cashDepositLabel: 'Disetor tunai ke bank?',
+      selectDestBank: '-- Pilih bank tujuan --',
     },
     jp: { 
       title: '取引履歴', subtitle: '記録を管理します。', empty: '取引がありません。', confirmDel: '削除しますか？', editTitle: '取引の編集', saveBtn: '保存', cancelBtn: 'キャンセル', note: 'メモ', nominalLabel: '金額', payLabel: '支払い', catLabel: 'カテゴリーを選択', customToggle: '+ カスタム入力', selectToggle: '« リストから選択', customPlaceholder: '新しいカテゴリー名...', warningMsg: '⚠️ カテゴリーを選択または入力してください。', addBtn: '新規', btnReceipt: 'レシート', filterAllType: 'すべてのタイプ', filterInc: '収入', filterExp: '支出', filterAllCat: 'すべてのカテゴリー', selectedCats: '件選択中', labelFrom: '開始', labelTo: '終了', dateLabel: '日付', timeLabel: '時間', seeAll: 'すべて見る', allTxTitle: '全取引', uploadReceipt: ' ', removeReceipt: '削除', receipt: 'レシート', recent: '最新', billText: '請求書',
@@ -417,7 +419,9 @@ const downloadFileBlob = async (blob, filename) => {
       failDocs: 'Wordドキュメントのダウンロード中にエラーが発生しました。',
       failExcel: 'スプレッドシートのダウンロード中にエラーが発生しました。',
       cashWithdrawLabel: '銀行から引き出した現金？',
-      selectSourceBank: '-- 引き落とし口座を選択 --'
+      selectSourceBank: '-- 引き落とし口座を選択 --',
+      cashDepositLabel: '銀行へ預け入れた現金？',
+      selectDestBank: '-- 入金先口座を選択 --',
     },
     en: { 
       title: 'Transaction History', subtitle: 'Manage your records.', empty: 'No transactions yet.', confirmDel: 'Delete this transaction?', editTitle: 'Edit Transaction', saveBtn: 'Save', cancelBtn: 'Cancel', note: 'Note', nominalLabel: 'Amount', payLabel: 'Payment', catLabel: 'Select Category', customToggle: '+ Custom Category', selectToggle: '« Select from list', customPlaceholder: 'New category name...', warningMsg: '⚠️ Select or type a category first.', addBtn: 'New', btnReceipt: 'Receipt', filterAllType: 'All Types', filterInc: 'Income', filterExp: 'Expense', filterAllCat: 'All Categories', selectedCats: 'categories selected', labelFrom: 'From', labelTo: 'To', dateLabel: 'Date', timeLabel: 'Time', seeAll: 'See All', allTxTitle: 'All Transactions', uploadReceipt: ' ', removeReceipt: 'Remove Receipt', receipt: 'Receipt', recent: 'Recent', billText: 'Bill',
@@ -462,7 +466,9 @@ const downloadFileBlob = async (blob, filename) => {
       failDocs: 'An error occurred while downloading the Word document.',
       failExcel: 'An error occurred while downloading the Spreadsheet.',
       cashWithdrawLabel: 'Withdrawn from a bank account?',
-      selectSourceBank: '-- Select source bank --'
+      selectSourceBank: '-- Select source bank --',
+      cashDepositLabel: 'Deposited into a bank account?',
+      selectDestBank: '-- Select destination bank --',
     },
     ar: { 
       title: 'سجل المعاملات', subtitle: 'إدارة سجلاتك.', empty: 'لا توجد معاملات.', confirmDel: 'حذف هذه المعاملة؟', editTitle: 'تعديل المعاملة', saveBtn: 'حفظ', cancelBtn: 'إلغاء', note: 'ملاحظة', nominalLabel: 'المبلغ', payLabel: 'الدفع', catLabel: 'اختر الفئة', customToggle: '+ فئة مخصصة', selectToggle: '« اختر من القائمة', customPlaceholder: 'اسم الفئة الجديدة...', warningMsg: '⚠️ اختر أو اكتب الفئة أولاً.', addBtn: 'جديد', btnReceipt: 'إيصال', filterAllType: 'كل الأنواع', filterInc: 'دخل', filterExp: 'مصروف', filterAllCat: 'جميع الفئات', selectedCats: 'فئات محددة', labelFrom: 'من', labelTo: 'إلى', dateLabel: 'التاريخ', timeLabel: 'الوقت', seeAll: 'عرض الكل', allTxTitle: 'كل المعاملات', uploadReceipt: ' ', removeReceipt: 'حذف', receipt: 'إيصال', recent: 'الأخيرة', billText: 'فاتورة',
@@ -507,7 +513,9 @@ const downloadFileBlob = async (blob, filename) => {
       failDocs: 'حدث خطأ أثناء تنزيل مستند Word.',
       failExcel: 'حدث خطأ أثناء تنزيل جدول البيانات.',
       cashWithdrawLabel: 'هل تم سحبها نقداً من البنك؟',
-      selectSourceBank: '-- اختر البنك المصدر --'
+      selectSourceBank: '-- اختر البنك المصدر --',
+      cashDepositLabel: 'هل تم إيداعها نقداً في البنك؟',
+      selectDestBank: '-- اختر البنك الوجهة --',
     },
     cn: { 
       title: '交易记录', subtitle: '管理您的记录。', empty: '暂无交易。', confirmDel: '确定删除？', editTitle: '编辑交易', saveBtn: '保存', cancelBtn: '取消', note: '备注', nominalLabel: '金额', payLabel: '支付方式', catLabel: '选择类别', customToggle: '+ 自定义类别', selectToggle: '« 从列表中选择', customPlaceholder: '新类别名称...', warningMsg: '⚠️ 请先选择或输入类别。', addBtn: '新增', btnReceipt: '收据', filterAllType: '所有类型', filterInc: '收入', filterExp: '支出', filterAllCat: '所有类别', selectedCats: '个已选择类别', labelFrom: '开始', labelTo: '结束', dateLabel: '日期', timeLabel: '时间', seeAll: '查看所有', allTxTitle: '所有交易', uploadReceipt: ' ', removeReceipt: '删除收据', receipt: '收据', recent: '最新', billText: '账单',
@@ -552,7 +560,9 @@ const downloadFileBlob = async (blob, filename) => {
       failDocs: '下载 Word 文档时发生错误。',
       failExcel: '下载电子表格时发生错误。',
       cashWithdrawLabel: '是从银行取出的现金吗？',
-      selectSourceBank: '-- 选择扣款银行 --'
+      selectSourceBank: '-- 选择扣款银行 --',
+      cashDepositLabel: '是存入银行的现金吗？',
+      selectDestBank: '-- 选择收款银行 --',
     }
   };
   const t = tList[language] || tList['id'];
@@ -581,20 +591,32 @@ const wdLabelMap = {
     ar: 'سحب نقدي',
     cn: '取现'
   };
+const depLabelMap = {
+  id: 'Setor Tunai',
+  en: 'DEP',
+  jp: '現金預入',
+  ar: 'إيداع نقدي',
+  cn: '存现'
+};
 
-  const getPaymentMethodLabel = (pmKey, lang) => {
-    const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
-    if (!pmKey) return pmMap['Cash'] || 'Cash';
+const getPaymentMethodLabel = (pmKey, lang) => {
+  const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
+  if (!pmKey) return pmMap['Cash'] || 'Cash';
 
-    const strKey = String(pmKey);
-    if (strKey.startsWith('Cash - WD:')) {
-      const bankName = strKey.replace('Cash - WD:', '').trim();
-      const wdLabel = wdLabelMap[lang] || wdLabelMap['en'];
-      return `${wdLabel}: ${bankName}`;
-    }
+  const strKey = String(pmKey);
+  if (strKey.startsWith('Cash - WD:')) {
+    const bankName = strKey.replace('Cash - WD:', '').trim();
+    const wdLabel = wdLabelMap[lang] || wdLabelMap['en'];
+    return `${wdLabel}: ${bankName}`;
+  }
+  if (strKey.startsWith('Cash - DEP:')) {
+    const bankName = strKey.replace('Cash - DEP:', '').trim();
+    const depLabel = depLabelMap[lang] || depLabelMap['en'];
+    return `${depLabel}: ${bankName}`;
+  }
 
-    return pmMap[strKey] || strKey;
-  };
+  return pmMap[strKey] || strKey;
+};
     const tExportMap = {
   id: { 
     reportTitle: 'Laporan Transaksi', 
@@ -904,7 +926,8 @@ const wdLabelMap = {
         alert(t.successDelete);
         return;
       }
-
+      const trxToDelete = transactions.find((tr) => String(tr.id) === String(targetId));
+      await reverseTransactionBalance(trxToDelete, currentUser.uid);
       // 🚀 1. HAPUS DARI DATABASE LOKAL DULU (IndexedDB)
       const db = await initDB();
       await db.delete('transactions', targetId);
@@ -954,7 +977,11 @@ const wdLabelMap = {
       if (!activeUid) return;
 
       const idsToDelete = transactions.map(tr => String(tr.id)).filter(Boolean);
-
+      if (isAccEnabled) {
+        for (const tr of transactions) {
+          await reverseTransactionBalance(tr, currentUser?.uid);
+        }
+      }
       // 1. Hapus dari IndexedDB lokal dulu
       const db = await initDB();
       const tx = db.transaction('transactions', 'readwrite');
@@ -1028,7 +1055,11 @@ const wdLabelMap = {
     try {
       const currentUser = auth.currentUser;
       const idsToDelete = filteredTransactions.map(tr => String(tr.id)).filter(Boolean);
-
+      if (isAccEnabled) {
+        for (const tr of filteredTransactions) {
+          await reverseTransactionBalance(tr, currentUser?.uid);
+        }
+      }
       // 1. Hapus dari IndexedDB lokal dulu
       const db = await initDB();
       const tx = db.transaction('transactions', 'readwrite');
@@ -1122,7 +1153,26 @@ const wdLabelMap = {
       editFileInputRef.current.value = '';
     }
   };
-    
+    // Helper untuk mencocokkan payment_method ("BCA", "Cash - WD: Bank Mandiri", "Cash - DEP: BCA") ke objek akun
+const findLinkedAccount = (pmStr) => {
+  if (!isAccEnabled || !pmStr) return null;
+  const raw = String(pmStr).trim();
+  if (raw.toLowerCase() === 'cash') return null;
+
+  let targetName = raw;
+  if (raw.startsWith('Cash - WD:')) {
+    targetName = raw.replace('Cash - WD:', '').trim();
+  } else if (raw.startsWith('Cash - DEP:')) {
+    targetName = raw.replace('Cash - DEP:', '').trim();
+  }
+
+  return (
+    activeAccounts.find(
+      (a) => a.name.toLowerCase() === targetName.toLowerCase()
+    ) || null
+  );
+};
+
   const handleSaveEdit = async () => {
     if (!editingTrx) return;
 
@@ -1176,14 +1226,16 @@ const wdLabelMap = {
         return;
       }
 
-      // Tentukan payment_method (pakai kunci netral jika tarik tunai dari bank)
-      let finalEditPaymentMethod = editingTrx.payment_method || 'Cash';
-      if (isAccEnabled && editingTrx.payment_method === 'Cash' && editingTrx.isCashWithdrawal && editingTrx.cashSourceAccountId) {
-        const srcAcc = activeAccounts.find((a) => a.id === editingTrx.cashSourceAccountId);
-        if (srcAcc) {
-          finalEditPaymentMethod = `Cash - WD: ${srcAcc.name}`;
+      // Tentukan label payment_method otomatis jika tarik/setor tunai ke/dari bank
+        let finalEditPaymentMethod = editingTrx.payment_method || 'Cash';
+        if (isAccEnabled && editingTrx.payment_method === 'Cash' && editingTrx.isCashWithdrawal && editingTrx.cashSourceAccountId) {
+          const srcAcc = activeAccounts.find((a) => a.id === editingTrx.cashSourceAccountId);
+          if (srcAcc) {
+            finalEditPaymentMethod = normalizeType(editingTrx.type) === 'income'
+              ? `Cash - DEP: ${srcAcc.name}`
+              : `Cash - WD: ${srcAcc.name}`;
+          }
         }
-      }
 
       // Buat objek data terbarui
       const updatedData = {
@@ -1245,7 +1297,47 @@ const wdLabelMap = {
           console.warn('📱 Turso edit gagal / koneksi terputus. Masukkan ke Sync Queue:', tursoErr.message);
         }
       }
+      // === SINKRONISASI SALDO REKENING SAAT EDIT TRANSAKSI ===
+      if (isAccEnabled) {
+        const oldTrx = transactions.find((tr) => String(tr.id) === String(targetId));
 
+        if (oldTrx) {
+          const oldAcc = findLinkedAccount(oldTrx.payment_method);
+          const newAcc = findLinkedAccount(updatedData.payment_method);
+          // Helper untuk mengembalikan saldo rekening saat transaksi dihapus
+const reverseTransactionBalance = async (trx, userId) => {
+  if (!isAccEnabled || !trx) return;
+  const linkedAcc = findLinkedAccount(trx.payment_method);
+  if (!linkedAcc) return;
+
+  const isInc = normalizeType(trx.type) === 'income';
+  const amt = parseFloat(trx.amount) || 0;
+  const converted = convertCurrency(amt, trx.currency || mainCurrency, linkedAcc.currency || 'IDR');
+  // Jika income dihapus -> saldo dikurangi. Jika expense dihapus -> saldo ditambah (dikembalikan).
+  const reverseDelta = isInc ? -converted : converted;
+  await adjustAccountBalance(linkedAcc.id, reverseDelta, userId);
+};
+          const oldIsInc = normalizeType(oldTrx.type) === 'income';
+          const newIsInc = normalizeType(updatedData.type) === 'income';
+
+          const oldAmt = parseFloat(oldTrx.amount) || 0;
+          const newAmt = parseFloat(updatedData.amount) || 0;
+
+          // 1. Batalkan (reverse) efek transaksi LAMA ke rekening LAMA
+          if (oldAcc) {
+            const oldConverted = convertCurrency(oldAmt, oldTrx.currency || mainCurrency, oldAcc.currency || 'IDR');
+            const reverseDelta = oldIsInc ? -oldConverted : oldConverted;
+            await adjustAccountBalance(oldAcc.id, reverseDelta, currentUser.uid);
+          }
+
+          // 2. Terapkan efek transaksi BARU ke rekening BARU
+          if (newAcc) {
+            const newConverted = convertCurrency(newAmt, updatedData.currency || mainCurrency, newAcc.currency || 'IDR');
+            const applyDelta = newIsInc ? newConverted : -newConverted;
+            await adjustAccountBalance(newAcc.id, applyDelta, currentUser.uid);
+          }
+        }
+      }
       // 🚀 3. JIKA OFFLINE ATAU TURSO GAGAL -> MASUKKAN KE QUEUE
       if (!isSyncedToTurso) {
         await addToSyncQueue('UPDATE', 'transactions', updatedData);
@@ -1754,20 +1846,26 @@ const wdLabelMap = {
               const isCustomMonths = trx.warranty_months && !presetKeys.includes(String(trx.warranty_months));
 
              const rawPm = String(trx.payment_method || 'Cash');
-              const isWd = rawPm.startsWith('Cash - WD:');
-              const wdBankName = isWd ? rawPm.replace('Cash - WD:', '').trim() : '';
+const isWd = rawPm.startsWith('Cash - WD:');
+const isDep = rawPm.startsWith('Cash - DEP:');
+const isCashBank = isWd || isDep;
+const cashBankName = isWd
+  ? rawPm.replace('Cash - WD:', '').trim()
+  : isDep
+    ? rawPm.replace('Cash - DEP:', '').trim()
+    : '';
 
-              const matchedAcc = isAccEnabled
-                ? activeAccounts.find((a) => a.name === rawPm)
-                : null;
-              const matchedWdAcc = isAccEnabled && isWd
-                ? activeAccounts.find((a) => a.name.toLowerCase() === wdBankName.toLowerCase())
-                : null;
+const matchedAcc = isAccEnabled
+  ? activeAccounts.find((a) => a.name === rawPm)
+  : null;
+const matchedWdAcc = isAccEnabled && isCashBank
+  ? activeAccounts.find((a) => a.name.toLowerCase() === cashBankName.toLowerCase())
+  : null;
 
-              setEditingTrx({ 
+              setEditingTrx({
                 ...trx,
                 id: currentId,
-                payment_method: isWd ? 'Cash' : rawPm,
+                payment_method: isCashBank ? 'Cash' : rawPm,
                 expense_nature: nature,
                 category: isStandard ? translatedActiveCat : '',
                 customCategory: isStandard ? '' : trx.category,
@@ -1779,7 +1877,7 @@ const wdLabelMap = {
                 isCustomWarrantyMonths: isCustomMonths,
                 customWarrantyInput: isCustomMonths ? String(trx.warranty_months) : '',
                 selectedAccountId: matchedAcc ? matchedAcc.id : '',
-                isCashWithdrawal: isWd,
+                isCashWithdrawal: isCashBank,
                 cashSourceAccountId: matchedWdAcc ? matchedWdAcc.id : ''
               }); 
             }}
@@ -2638,14 +2736,14 @@ const wdLabelMap = {
                   )}
                 </select>
 
-                {/* Opsi Tarik Tunai saat pilih Cash */}
+                {/* Opsi Tarik/Setor Tunai saat pilih Cash */}
                 {isAccEnabled &&
                   activeAccounts.length > 0 &&
                   editingTrx.payment_method === 'Cash' &&
                   !editingTrx.selectedAccountId && (
                     <div className="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-800/60 space-y-2">
                       <label className="flex items-center justify-between cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200">
-                        <span>{t.cashWithdrawLabel}</span>
+                        <span>{isIncome ? t.cashDepositLabel : t.cashWithdrawLabel}</span>
                         <input
                           type="checkbox"
                           checked={!!editingTrx.isCashWithdrawal}
@@ -2664,12 +2762,15 @@ const wdLabelMap = {
                         <select
                           value={editingTrx.cashSourceAccountId || ''}
                           onChange={(e) =>
-                            setEditingTrx({ ...editingTrx, cashSourceAccountId: e.target.value })
+                            setEditingTrx({
+                              ...editingTrx,
+                              cashSourceAccountId: e.target.value
+                            })
                           }
                           required
                           className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-semibold focus:outline-none cursor-pointer"
                         >
-                          <option value="">{t.selectSourceBank}</option>
+                          <option value="">{isIncome ? t.selectDestBank : t.selectSourceBank}</option>
                           {activeAccounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
@@ -2679,7 +2780,7 @@ const wdLabelMap = {
                       )}
                     </div>
                   )}
-              </div>
+                </div>
               <div>
                 <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-1 block">{t.note}</label>
                 <input type="text" value={editingTrx.note || ''} onChange={(e) => setEditingTrx({ ...editingTrx, note: e.target.value })} className="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-xs" />

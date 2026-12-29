@@ -37,7 +37,7 @@ function BankBadge({ name, bankId, size = 'md' }) {
     return found?.logo || null;
   }, [name, bankId]);
 
- const sizeClass =
+  const sizeClass =
     size === 'sm' ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
 
   if (logo) {
@@ -56,10 +56,11 @@ function BankBadge({ name, bankId, size = 'md' }) {
     >
       <Wallet
         className={size === 'sm' ? 'w-4 h-4 text-white' : 'w-5 h-5 text-white'}
-    />
+      />
     </div>
   );
 }
+
 export default function AccountBalanceCard({
   transactions = [],
   totalIncome = 0,
@@ -113,7 +114,8 @@ export default function AccountBalanceCard({
     const allSlide = {
       id: 'all',
       title: labels.balance,
-      subtitle: null,
+      ownerName: '',
+      bankId: null,
       currency: mainCurrency,
       income: totalIncome,
       expense: totalExpense,
@@ -145,10 +147,12 @@ export default function AccountBalanceCard({
           else accExp += converted;
         }
       });
+
       return {
         id: acc.id,
         title: acc.name,
-        subtitle: acc.number || '',
+        ownerName: acc.ownerName || acc.owner_name || '',
+        bankId: acc.logoId || null,
         currency: acc.currency || mainCurrency,
         income: accInc,
         expense: accExp,
@@ -184,28 +188,34 @@ export default function AccountBalanceCard({
               className="p-3.5 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex flex-col gap-2 shadow-sm"
             >
               <div className="flex items-center gap-2.5">
-                <BankBadge name={acc.title} size="sm" />
+                <BankBadge name={acc.title} bankId={acc.bankId} size="sm" />
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-xs font-extrabold text-gray-800 dark:text-gray-100 truncate">
                     {acc.title}
                   </span>
-                  {acc.subtitle && (
+                  {acc.ownerName && (
                     <span className="text-[10px] font-semibold text-gray-400 truncate">
-                      {acc.subtitle}
+                      {showBalance ? acc.ownerName : '••••••'}
                     </span>
                   )}
                 </div>
               </div>
               <div className="flex items-center justify-between text-[11px] font-bold">
                 <span className="text-rose-500">
-                  -{sym} {acc.expense.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {showBalance
+                    ? `-${sym} ${acc.expense.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                    : '••••••••'}
                 </span>
                 <span className="text-emerald-500">
-                  +{sym} {acc.income.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {showBalance
+                    ? `+${sym} ${acc.income.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                    : '••••••••'}
                 </span>
               </div>
               <div className="border-t border-gray-100 dark:border-gray-800 pt-1 text-xs font-black text-amber-500">
-                {sym} {acc.balance.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                {showBalance
+                  ? `${sym} ${acc.balance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                  : '••••••••'}
               </div>
             </div>
           );
@@ -298,13 +308,15 @@ export default function AccountBalanceCard({
 
         <div className="border-b border-white/20 my-0.5" />
 
-        {/* 3. TOTAL BALANCE / NAMA AKUN + LOGO BANK */}
+        {/* 3. TOTAL BALANCE / NAMA AKUN + NAMA PEMILIK + LOGO BANK */}
         <div className="flex items-center gap-3 min-w-0">
-          {!currentCard.isAll && <BankBadge name={currentCard.title} size="md" />}
+          {!currentCard.isAll && <BankBadge name={currentCard.title} bankId={currentCard.bankId} size="md" />}
           <div className="flex flex-col min-w-0">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 truncate">
               {currentCard.title}
-              {!currentCard.isAll && currentCard.subtitle ? ` • ${currentCard.subtitle}` : ''}
+              {!currentCard.isAll && currentCard.ownerName
+                ? ` • ${showBalance ? currentCard.ownerName : '••••••'}`
+                : ''}
             </span>
             <h3 className="text-sm sm:text-xl font-black tracking-tight text-amber-300 truncate">
               {showBalance

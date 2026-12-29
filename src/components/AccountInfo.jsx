@@ -13,21 +13,51 @@ import {
   X,
   Copy,
   CalendarClock,
+  RefreshCw,
+  User,
+  Globe,
+  Coins,
+  TrendingUp,
+  TrendingDown,
+  Landmark,
+  ChevronDown,
+  ChevronUp,
+  Receipt,
 } from 'lucide-react';
 import { BANK_LOGOS, COUNTRY_LABELS } from '../data/bankLogos';
 import { turso } from '../lib/turso';
+import { initDB } from '../lib/db';
 import { getThemeStyles } from '../Settings';
+import {
+  fetchLiveExchangeRates,
+  convertCurrencyDynamic,
+  getCurrencySymbolDynamic,
+} from '../lib/currencyService';
+import AccountHistory from './AccountHistory';
 
 const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
 const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
+const STORAGE_KEY_LIVE_CURRENCY = 'wgen_acc_live_currency';
+const STORAGE_KEY_MULTI_CURRENCY = 'wgen_acc_multi_currency';
+const STORAGE_KEY_BASE_CURRENCY = 'wgen_acc_base_currency';
+const STORAGE_KEY_ADMIN_LOGS = 'wgen_admin_fee_logs_v1';
 
-// Helper format angka dengan titik ribuan
-const formatNumberWithSeparator = (value) => {
+const CURRENCY_OPTIONS = ['IDR', 'JPY', 'USD', 'CNY', 'KRW', 'SGD', 'MYR', 'EUR', 'GBP', 'AUD', 'SAR'];
+
+// Helper format angka dengan titik ribuan (bisa support desimal ringan untuk mata uang asing)
+const formatNumberWithSeparator = (value, maxDecimals = 0) => {
   if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'number' || maxDecimals > 0) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '';
+    return num.toLocaleString('id-ID', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: maxDecimals,
+    });
+  }
   const cleanValue = String(value).replace(/\D/g, '');
   return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 };
-
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 const getCurrentTime = () => {
   const now = new Date();
@@ -56,12 +86,13 @@ export const getActiveAccounts = () => {
   if (!isAccountFeatureEnabled()) return [];
   return getStoredAccounts().filter((acc) => acc.active !== false);
 };
+
 export const getAccountById = (id) => {
   if (!id) return null;
   return getStoredAccounts().find((acc) => acc.id === id) || null;
 };
 
-// Auto-create table di Turso (aman dipanggil berulang / pas switch server SG1 <-> JP1)
+// Auto-create table di Turso + auto-migrate kolom owner_name (aman dipanggil berulang)
 export const ensureAccountsTable = async () => {
   if (!turso) return;
   try {
@@ -74,6 +105,7 @@ export const ensureAccountsTable = async () => {
         country TEXT,
         type TEXT,
         name TEXT,
+        owner_name TEXT DEFAULT '',
         number TEXT,
         balance REAL DEFAULT 0,
         currency TEXT DEFAULT 'IDR',
@@ -85,6 +117,12 @@ export const ensureAccountsTable = async () => {
         updated_at TEXT
       )
     `);
+    // Migrasi aman untuk tabel yang sudah terlanjur dibuat tanpa kolom owner_name
+    try {
+      await turso.execute(`ALTER TABLE wgen_accounts ADD COLUMN owner_name TEXT DEFAULT ''`);
+    } catch {
+      // Abaikan jika kolom sudah ada
+    }
   } catch (err) {
     console.warn('Turso ensureAccountsTable skipped:', err?.message || err);
   }
@@ -137,6 +175,8 @@ const TRANSLATIONS = {
     selectProvider: 'Pilih Bank / Provider',
     searchBank: 'Cari bank atau e-wallet...',
     accountName: 'Nama Akun / Bank',
+    ownerName: 'Nama Pemilik Rekening',
+    ownerPlaceholder: '...',
     accountNumber: 'No. Rekening / Kartu / HP',
     balance: 'Nominal / Saldo Awal',
     currency: 'Mata Uang',
@@ -155,6 +195,19 @@ const TRANSLATIONS = {
     inputTime: 'Waktu',
     adminBadge: 'Admin',
     dayPrefix: 'Tgl',
+    liveCurrency: 'Live Currency',
+    liveCurrencyDesc: 'Kurs otomatis real-time',
+    multiCurrency: 'Multi Currency',
+    multiCurrencyDesc: 'Konversi & total gabungan',
+    baseCurrency: 'Mata Uang Utama',
+    syncRates: 'Sinkron Kurs',
+    totalBalance: 'Estimasi Total Saldo Aktif',
+    summaryTotalBalance: 'Total Saldo Akun',
+    summaryIncome: 'Total Pemasukan',
+    summaryExpense: 'Total Pengeluaran',
+    convertedEst: 'Setara',
+    rateSynced: 'Kurs tersinkron',
+    rateOffline: 'Pakai kurs tersimpan',
   },
   jp: {
     title: '口座情報',
@@ -172,6 +225,8 @@ const TRANSLATIONS = {
     selectProvider: '銀行・サービスを選択',
     searchBank: '銀行・決済を検索...',
     accountName: '口座名 / 銀行名',
+    ownerName: '口座名義人',
+    ownerPlaceholder: '...',
     accountNumber: '口座番号 / カード番号 / 電話',
     balance: '初期残高',
     currency: '通貨',
@@ -190,6 +245,19 @@ const TRANSLATIONS = {
     inputTime: '時間',
     adminBadge: '手数料',
     dayPrefix: '日',
+    liveCurrency: 'ライブ為替',
+    liveCurrencyDesc: 'リアルタイム為替レート',
+    multiCurrency: 'マルチ通貨',
+    multiCurrencyDesc: '通貨換算・合計残高表示',
+    baseCurrency: '基準通貨',
+    syncRates: 'レート更新',
+    totalBalance: '有効口座の合計残高（換算）',
+    summaryTotalBalance: '口座合計残高',
+    summaryIncome: '総収入',
+    summaryExpense: '総支出',
+    convertedEst: '換算額',
+    rateSynced: '同期済み',
+    rateOffline: '保存済みレート使用',
   },
   en: {
     title: 'Account Info',
@@ -207,6 +275,8 @@ const TRANSLATIONS = {
     selectProvider: 'Select Bank / Provider',
     searchBank: 'Search bank or e-wallet...',
     accountName: 'Account / Bank Name',
+    ownerName: 'Account Holder Name',
+    ownerPlaceholder: '....',
     accountNumber: 'Account / Card / Phone No.',
     balance: 'Initial Balance',
     currency: 'Currency',
@@ -225,6 +295,19 @@ const TRANSLATIONS = {
     inputTime: 'Time',
     adminBadge: 'Fee',
     dayPrefix: 'Day',
+    liveCurrency: 'Live Currency',
+    liveCurrencyDesc: 'Real-time exchange rates',
+    multiCurrency: 'Multi Currency',
+    multiCurrencyDesc: 'Convert & combined total',
+    baseCurrency: 'Base Currency',
+    syncRates: 'Sync Rates',
+    totalBalance: 'Estimated Active Total',
+    summaryTotalBalance: 'Total Account Balance',
+    summaryIncome: 'Total Income',
+    summaryExpense: 'Total Expense',
+    convertedEst: 'Approx.',
+    rateSynced: 'Rates synced',
+    rateOffline: 'Using cached rates',
   },
   ar: {
     title: 'معلومات الحساب',
@@ -242,6 +325,8 @@ const TRANSLATIONS = {
     selectProvider: 'اختر البنك / المزود',
     searchBank: 'ابحث عن بنك أو محفظة...',
     accountName: 'اسم الحساب / البنك',
+    ownerName: 'اسم صاحب الحساب',
+    ownerPlaceholder: '...',
     accountNumber: 'رقم الحساب / البطاقة / الهاتف',
     balance: 'الرصيد الأولي',
     currency: 'العملة',
@@ -260,6 +345,19 @@ const TRANSLATIONS = {
     inputTime: 'الوقت',
     adminBadge: 'رسوم',
     dayPrefix: 'يوم',
+    liveCurrency: 'أسعار الصرف المباشرة',
+    liveCurrencyDesc: 'تحديث تلقائي للعملات',
+    multiCurrency: 'متعدد العملات',
+    multiCurrencyDesc: 'تحويل وعرض الإجمالي',
+    baseCurrency: 'العملة الأساسية',
+    syncRates: 'تحديث الأسعار',
+    totalBalance: 'إجمالي الرصيد النشط التقديري',
+    summaryTotalBalance: 'إجمالي رصيد الحسابات',
+    summaryIncome: 'إجمالي الدخل',
+    summaryExpense: 'إجمالي المصروفات',
+    convertedEst: 'يعادل',
+    rateSynced: 'تم التحديث',
+    rateOffline: 'استخدام الأسعار المحفوظة',
   },
   cn: {
     title: '账户信息',
@@ -277,6 +375,8 @@ const TRANSLATIONS = {
     selectProvider: '选择银行 / 服务商',
     searchBank: '搜索银行或钱包...',
     accountName: '账户 / 银行名称',
+    ownerName: '账户持有人姓名',
+    ownerPlaceholder: '...',
     accountNumber: '账号 / 卡号 / 手机号',
     balance: '初始余额',
     currency: '货币',
@@ -295,6 +395,19 @@ const TRANSLATIONS = {
     inputTime: '时间',
     adminBadge: '管理费',
     dayPrefix: '日',
+    liveCurrency: '实时汇率',
+    liveCurrencyDesc: '自动同步实时汇率',
+    multiCurrency: '多币种',
+    multiCurrencyDesc: '换算与合并总余额',
+    baseCurrency: '基础货币',
+    syncRates: '同步汇率',
+    totalBalance: '有效账户预计总余额',
+    summaryTotalBalance: '账户总余额',
+    summaryIncome: '总收入',
+    summaryExpense: '总支出',
+    convertedEst: '约合',
+    rateSynced: '汇率已同步',
+    rateOffline: '使用缓存汇率',
   },
 };
 
@@ -306,12 +419,12 @@ export default function AccountInfo({
   encryptFn = null,
   decryptFn = null,
   onAccountsChange,
+  transactions = null,
 }) {
   const isDark =
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark');
 
-  // Support baik prop object theme dari Settings.jsx maupun string fallback
   const theme =
     currentTheme && typeof currentTheme === 'object' && currentTheme.btn
       ? currentTheme
@@ -326,10 +439,75 @@ export default function AccountInfo({
   const isRTL = safeLang === 'ar';
 
   const [accounts, setAccounts] = useState(getStoredAccounts);
+  const [showCards, setShowCards] = useState(true);
+  const [adminLogs, setAdminLogs] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_ADMIN_LOGS);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ADMIN_LOGS, JSON.stringify(adminLogs));
+    } catch {}
+  }, [adminLogs]);
+
+  // Hapus 1 log potongan admin & kembalikan saldonya ke akun terkait
+  const deleteAdminLog = async (logId) => {
+    const target = adminLogs.find((l) => l.id === logId);
+    if (!target) return;
+    setAdminLogs((prev) => prev.filter((l) => l.id !== logId));
+    await adjustAccountBalance(target.accountId, Number(target.amount || 0), userId);
+    if (turso && userId) {
+      await turso
+        .execute({
+          sql: `DELETE FROM wgen_admin_fee_logs WHERE id = ? AND user_id = ?`,
+          args: [logId, userId],
+        })
+        .catch(() => {});
+    }
+  };
+  const [dbTransactions, setDbTransactions] = useState([]);
   const [filterType, setFilterType] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
+  // Toggle Live Currency & Multi Currency
+  const [liveCurrencyEnabled, setLiveCurrencyEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_LIVE_CURRENCY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [multiCurrencyEnabled, setMultiCurrencyEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_MULTI_CURRENCY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [baseCurrency, setBaseCurrency] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_BASE_CURRENCY) || 'IDR';
+    } catch {
+      return 'IDR';
+    }
+  });
+  const [liveRates, setLiveRates] = useState(() => {
+    try {
+      const raw = localStorage.getItem('wgen_cached_rates');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [syncingRates, setSyncingRates] = useState(false);
+  const [rateStatus, setRateStatus] = useState('');
 
   // Form state
   const [country, setCountry] = useState('ID');
@@ -337,6 +515,7 @@ export default function AccountInfo({
   const [selectedLogoId, setSelectedLogoId] = useState('');
   const [formType, setFormType] = useState('bank');
   const [name, setName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
   const [number, setNumber] = useState('');
   const [balance, setBalance] = useState('');
   const [currency, setCurrency] = useState('IDR');
@@ -346,25 +525,147 @@ export default function AccountInfo({
   const [inputTime, setInputTime] = useState(getCurrentTime());
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+  let mounted = true;
+
+  const loadTx = async () => {
+    let rows = [];
+
+    // 1. Coba ambil langsung dari Turso dulu
+    if (turso && userId) {
+      try {
+        const res = await turso.execute({
+          sql: `SELECT * FROM transactions WHERE user_id = ?`,
+          args: [userId],
+        })
+        if (res?.rows?.length) {
+          rows = res.rows;
+        }
+      } catch (err) {
+        console.warn('AccountInfo Turso tx failed:', err?.message || err);
+      }
+    }
+
+    // 2. Fallback ke IndexedDB kalau offline / Turso kosong
+    if (rows.length === 0) {
+      try {
+        const db = await initDB();
+        const all = await db.getAll('transactions');
+        if (Array.isArray(all)) {
+          rows = userId ? all.filter((tx) => !tx.user_id || tx.user_id === userId) : all;
+        }
+      } catch (err) {
+        console.warn('AccountInfo IndexedDB tx failed:', err?.message || err);
+      }
+    }
+
+    // 3. Decrypt jika terenkripsi E2EE (Enc:V1:...)
+    const decoded = rows.map((tx) => {
+      const safeDec = (v) => {
+        if (typeof v === 'string' && v.startsWith('Enc:V1:') && decryptFn) {
+          try { return decryptFn(v); } catch { return v; }
+        }
+        return v;
+      };
+      return {
+        ...tx,
+        id: tx.id,
+        type: safeDec(tx.type),
+        amount: Number(String(safeDec(tx.amount) ?? 0).replace(/[^\d.-]/g, '')) || 0,
+        currency: safeDec(tx.currency) || 'IDR',
+        payment_method: safeDec(tx.payment_method) || '',
+        category: safeDec(tx.category) || '',
+        note: safeDec(tx.note) || '',
+        date: safeDec(tx.date || tx.created_at || tx.createdAt || ''),
+        created_at: safeDec(tx.created_at || tx.createdAt || ''),
+      }; 
+     });
+
+  
+    if (mounted) setDbTransactions(decoded);
+  };
+
+  loadTx();
+  window.addEventListener('transaction-added', loadTx);
+  window.addEventListener('wgen-data-synced', loadTx);
+  window.addEventListener('accounts-updated', loadTx);
+  return () => {
+    mounted = false;
+    window.removeEventListener('transaction-added', loadTx);
+    window.removeEventListener('wgen-data-synced', loadTx);
+    window.removeEventListener('accounts-updated', loadTx);
+  };
+}, [userId, decryptFn]);
+  // Sinkronisasi kurs live dari currencyService.js
+  const syncLiveRates = useCallback(async () => {
+    setSyncingRates(true);
+    try {
+      const fetched = await fetchLiveExchangeRates();
+      if (fetched && Object.keys(fetched).length > 0) {
+        setLiveRates(fetched);
+        setRateStatus('synced');
+      } else {
+        setRateStatus('offline');
+      }
+    } catch {
+      setRateStatus('offline');
+    } finally {
+      setSyncingRates(false);
+    }
+  }, []);
+
+
+  // Simpan preferensi Live Currency / Multi Currency & auto-sync
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_LIVE_CURRENCY, String(liveCurrencyEnabled));
+    } catch {}
+    if (liveCurrencyEnabled) {
+      syncLiveRates();
+    }
+  }, [liveCurrencyEnabled, syncLiveRates]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_MULTI_CURRENCY, String(multiCurrencyEnabled));
+    } catch {}
+    if (multiCurrencyEnabled && !liveRates) {
+      syncLiveRates();
+    }
+  }, [multiCurrencyEnabled, liveRates, syncLiveRates]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_BASE_CURRENCY, baseCurrency);
+    } catch {}
+  }, [baseCurrency]);
+
   // Auto-potong biaya admin bank bulanan (1x per bulan per akun sesuai tanggal masing-masing)
+  // + Backfill log otomatis jika saldo sudah terpotong sebelumnya tapi belum masuk adminLogs
   const applyMonthlyAdminFees = useCallback(async (list) => {
     const now = new Date();
     const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const today = now.getDate();
     let changed = false;
 
+    const newLogs = [];
     const updated = list.map((acc) => {
       const fee = Number(acc.admin_fee || 0);
       const day = Number(acc.admin_fee_day || 0);
-      if (
-        acc.active !== false &&
-        fee > 0 &&
-        day >= 1 &&
-        day <= 31 &&
-        today >= day &&
-        acc.last_admin_fee_month !== currentMonth
-      ) {
+      if (acc.active === false || fee <= 0 || day < 1 || day > 31) return acc;
+
+      // Kasus 1: Bulan ini belum dipotong & tanggal sudah sampai/lewat -> potong saldo + catat log
+      if (today >= day && acc.last_admin_fee_month !== currentMonth) {
         changed = true;
+        newLogs.push({
+          id: `fee_${acc.id}_${currentMonth}`,
+          accountId: acc.id,
+          accountName: acc.name,
+          amount: fee,
+          currency: acc.currency || 'IDR',
+          date: `${currentMonth}-${String(day).padStart(2, '0')}`,
+          createdAt: now.toISOString(),
+        });
         return {
           ...acc,
           balance: Number(acc.balance || 0) - fee,
@@ -372,8 +673,30 @@ export default function AccountInfo({
           updated_at: now.toISOString(),
         };
       }
+
+      // Kasus 2 (BACKFILL): Saldo bulan ini/sebelumnya sudah terpotong, tapi log-nya belum ada
+      if (acc.last_admin_fee_month) {
+        newLogs.push({
+          id: `fee_${acc.id}_${acc.last_admin_fee_month}`,
+          accountId: acc.id,
+          accountName: acc.name,
+          amount: fee,
+          currency: acc.currency || 'IDR',
+          date: `${acc.last_admin_fee_month}-${String(day).padStart(2, '0')}`,
+          createdAt: acc.updated_at || now.toISOString(),
+        });
+      }
+
       return acc;
     });
+
+    if (newLogs.length > 0) {
+      setAdminLogs((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const unique = newLogs.filter((l) => !existingIds.has(l.id));
+        return unique.length ? [...unique, ...prev] : prev;
+      });
+    }
 
     if (changed) {
       localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(updated));
@@ -394,7 +717,7 @@ export default function AccountInfo({
     }
     return updated;
   }, [userId]);
-
+  
   // Sync awal dari Turso
   useEffect(() => {
     let mounted = true;
@@ -413,6 +736,7 @@ export default function AccountInfo({
         if (res.rows.length > 0) {
           const decoded = res.rows.map((r) => {
             const rawName = r.name || '';
+            const rawOwner = r.owner_name || '';
             const rawNumber = r.number || '';
             const logoObj = BANK_LOGOS.find((b) => b.id === r.logo_id);
             return {
@@ -423,6 +747,7 @@ export default function AccountInfo({
               country: r.country || 'ID',
               type: r.type || 'bank',
               name: decryptFn ? decryptFn(rawName) : rawName,
+              ownerName: decryptFn ? decryptFn(rawOwner) : rawOwner,
               number: decryptFn ? decryptFn(rawNumber) : rawNumber,
               balance: Number(r.balance || 0),
               currency: r.currency || 'IDR',
@@ -475,6 +800,88 @@ export default function AccountInfo({
     return accounts.filter((a) => a.type === filterType);
   }, [accounts, filterType]);
 
+  // Hitung total saldo gabungan (aktif) saat Multi Currency nyala
+  const totalConvertedBalance = useMemo(() => {
+    if (!multiCurrencyEnabled) return 0;
+    return accounts
+      .filter((a) => a.active !== false)
+      .reduce((sum, acc) => {
+        const amt = Number(acc.balance || 0);
+        const converted = convertCurrencyDynamic(amt, acc.currency || 'IDR', baseCurrency, liveRates);
+        return sum + (Number.isFinite(converted) ? converted : 0);
+      }, 0);
+  }, [accounts, multiCurrencyEnabled, baseCurrency, liveRates]);
+  // Ambil data transaksi dari prop atau fallback localStorage
+ const sourceTransactions = useMemo(() => {
+  if (Array.isArray(transactions) && transactions.length > 0) return transactions;
+  return dbTransactions;
+}, [transactions, dbTransactions]); // Hitung Total Saldo Semua Akun Aktif, Total Pemasukan, dan Total Pengeluaran
+  const accountSummary = useMemo(() => {
+    const activeAccounts = accounts.filter((a) => a.active !== false);
+    const activeIds = new Set(activeAccounts.map((a) => a.id));
+
+    const totalBalance = activeAccounts.reduce((sum, acc) => {
+      const amt = Number(acc.balance || 0);
+      if (multiCurrencyEnabled && acc.currency && acc.currency !== baseCurrency) {
+        const converted = convertCurrencyDynamic(amt, acc.currency, baseCurrency, liveRates);
+        return sum + (Number.isFinite(converted) ? converted : 0);
+      }
+      return sum + amt;
+    }, 0);
+
+    let totalIncome = 0;
+    let totalExpense = 0;
+
+   const activeNames = activeAccounts
+      .map((a) => String(a.name || '').trim().toLowerCase())
+      .filter(Boolean);
+console.log('ACTIVE ACCOUNTS:', activeNames);
+console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
+  type: x.type,
+  amount: x.amount,
+  pm: x.payment_method || x.paymentMethod
+})));
+    sourceTransactions.forEach((item) => {
+      if (!item) return;
+
+      const pm = String(item.payment_method || item.paymentMethod || '')
+        .trim()
+        .toLowerCase();
+
+      // Lewati transaksi Cash murni (bukan Cash - WD dari akun bank)
+      if (!pm || pm === 'cash') return;
+
+      // Cocokkan hanya jika payment_method terhubung dengan salah satu akun aktif
+      const isLinkedToActive = activeNames.some(
+        (accName) =>
+          pm === accName ||
+          pm === `cash - wd: ${accName}` ||
+          pm.includes(accName) ||
+          accName.includes(pm)
+      );
+
+      if (!isLinkedToActive) return;
+
+      const rawAmt = parseFloat(item.amount || item.nominal || item.total) || 0;
+      if (!Number.isFinite(rawAmt) || rawAmt === 0) return;
+
+      const amt = convertCurrencyDynamic(
+        Math.abs(rawAmt),
+        item.currency || baseCurrency,
+        baseCurrency,
+        liveRates
+      );
+
+      const typeStr = String(item.type || '').toLowerCase().trim();
+      const isIncome = typeStr === 'income' || typeStr === 'pemasukan';
+      if (isIncome) totalIncome += amt;
+      else totalExpense += amt;
+    });
+        return { totalBalance, totalIncome, totalExpense };
+  }, [accounts, sourceTransactions, multiCurrencyEnabled, baseCurrency, liveRates]);
+
+  const summaryDecimals =
+    baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2;
   const openAddModal = () => {
     setEditingId(null);
     setCountry('ID');
@@ -482,9 +889,10 @@ export default function AccountInfo({
     setSelectedLogoId('');
     setFormType('bank');
     setName('');
+    setOwnerName('');
     setNumber('');
     setBalance('');
-    setCurrency('IDR');
+    setCurrency(baseCurrency || 'IDR');
     setAdminFee('0');
     setAdminFeeDay('0');
     setInputDate(getTodayDate());
@@ -500,6 +908,7 @@ export default function AccountInfo({
     setSelectedLogoId(acc.logoId || '');
     setFormType(acc.type || 'bank');
     setName(acc.name || '');
+    setOwnerName(acc.ownerName || '');
     setNumber(acc.number || '');
     setBalance(String(acc.balance ?? ''));
     setCurrency(acc.currency || 'IDR');
@@ -556,6 +965,7 @@ export default function AccountInfo({
       country,
       type: formType,
       name: name.trim(),
+      ownerName: ownerName.trim(),
       number: number.trim(),
       balance: cleanBalance,
       currency,
@@ -578,12 +988,13 @@ export default function AccountInfo({
       try {
         await ensureAccountsTable();
         const storedName = encryptFn ? encryptFn(payload.name) : payload.name;
+        const storedOwner = encryptFn ? encryptFn(payload.ownerName) : payload.ownerName;
         const storedNumber = encryptFn ? encryptFn(payload.number) : payload.number;
         await turso.execute({
           sql: `INSERT OR REPLACE INTO wgen_accounts (
-            id, user_id, logo_id, color, country, type, name, number, balance, currency,
+            id, user_id, logo_id, color, country, type, name, owner_name, number, balance, currency,
             admin_fee, admin_fee_day, last_admin_fee_month, active, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [
             payload.id,
             userId,
@@ -592,6 +1003,7 @@ export default function AccountInfo({
             payload.country,
             payload.type,
             storedName,
+            storedOwner,
             storedNumber,
             payload.balance,
             payload.currency,
@@ -660,7 +1072,7 @@ export default function AccountInfo({
     if (type === 'cc') return <CreditCard className={`w-4 h-4 ${theme.icon}`} />;
     if (type === 'ewallet') return <Wallet className={`w-4 h-4 ${theme.icon}`} />;
     return <Building2 className={`w-4 h-4 ${theme.icon}`} />;
-  };;
+  };
 
   const inputClass = `w-full border rounded-xl px-3 py-2 text-xs transition-colors outline-none ${
     isDark
@@ -693,48 +1105,268 @@ export default function AccountInfo({
           {t.addAccount}
         </button>
       </div>
+     {/* Ringkasan Total Saldo, Pemasukan & Pengeluaran (Compact) */}
+<div
+  className={`border rounded-2xl p-3 transition-colors flex flex-col gap-2 ${
+    isDark
+      ? 'bg-slate-900 border-emerald-900/60'
+      : 'bg-white border-emerald-200 shadow-sm'
+  }`}
+>
+  {/* Baris Atas: Total Saldo */}
+  <div className="flex items-center justify-between gap-2">
+    <div className="min-w-0">
+      <span className={`text-[10px] font-semibold uppercase tracking-wide ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+        {t.summaryTotalBalance}
+      </span>
+      <div className={`text-lg font-bold font-mono truncate ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
+        {getCurrencySymbolDynamic(baseCurrency)}{' '}
+        {formatNumberWithSeparator(accountSummary.totalBalance, summaryDecimals)}
+      </div>
+    </div>
+    <div className={`p-2 rounded-xl shrink-0 ${isDark ? 'bg-emerald-950/60' : 'bg-emerald-50'}`}>
+      <Landmark className={`w-4 h-4 ${theme.icon}`} />
+    </div>
+  </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { key: 'all', label: t.all },
-            { key: 'bank', label: t.bank },
-            { key: 'cc', label: t.cc },
-            { key: 'ewallet', label: t.ewallet },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilterType(tab.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                filterType === tab.key
-                  ? `bg-gradient-to-r ${theme.btn} border-transparent text-white shadow-sm`
-                  : isDark
-                    ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                    : 'bg-white border-gray-200 text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-       <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-          {t.totalAccounts}: <strong className={theme.icon}>{activeCount}</strong>
+  {/* Baris Bawah: Income & Expense berdampingan */}
+  <div className={`grid grid-cols-2 gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-emerald-100'}`}>
+    <div className="flex items-center gap-1.5 min-w-0">
+      <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+      <div className="min-w-0">
+        <span className={`text-[9px] block leading-none ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+          {t.summaryIncome}
+        </span>
+        <span className={`text-xs font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
+          +{getCurrencySymbolDynamic(baseCurrency)}{' '}
+          {formatNumberWithSeparator(accountSummary.totalIncome, summaryDecimals)}
         </span>
       </div>
+    </div>
 
-      {/* List Akun */}
-      {visibleAccounts.length === 0 ? (
-        <div className={`border rounded-2xl p-8 text-center text-sm ${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-gray-200 text-gray-500'}`}>
-          {t.empty}
+    <div className="flex items-center gap-1.5 min-w-0">
+      <TrendingDown className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+      <div className="min-w-0">
+        <span className={`text-[9px] block leading-none ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+          {t.summaryExpense}
+        </span>
+        <span className={`text-xs font-bold font-mono truncate block mt-0.5 ${isDark ? 'text-rose-400' : 'text-rose-600'}`}>
+          -{getCurrencySymbolDynamic(baseCurrency)}{' '}
+          {formatNumberWithSeparator(accountSummary.totalExpense, summaryDecimals)}
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+{/* 1 Baris Ringkas Riwayat Pemotongan Admin Fee */}
+  {adminLogs.length > 0 && (
+    <div className={`pt-2 border-t space-y-1 ${isDark ? 'border-slate-800' : 'border-emerald-100'}`}>
+      {adminLogs.map((log) => (
+        <div
+          key={log.id}
+          className={`flex items-center justify-between gap-2 text-[10px] px-2 py-1 rounded-lg ${
+            isDark ? 'bg-amber-950/30 text-amber-300' : 'bg-amber-50 text-amber-700'
+          }`}
+        >
+          <span className="flex items-center gap-1.5 min-w-0 truncate">
+            <Receipt className="w-3 h-3 shrink-0" />
+            <span className="truncate font-semibold">{log.accountName}</span>
+            <span className="opacity-75 shrink-0">• {log.date}</span>
+            <span className="font-mono font-bold shrink-0">
+              -{log.currency} {formatNumberWithSeparator(log.amount)}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => deleteAdminLog(log.id)}
+            className="text-rose-500 hover:text-rose-400 cursor-pointer shrink-0 p-0.5"
+            title="Hapus & kembalikan saldo"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
         </div>
-      ) : (
+      ))}
+    </div>
+  )}
+      {/* Panel Toggle Live Currency & Multi Currency */}
+      <div className={`border rounded-2xl p-3.5 space-y-3 transition-colors ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-gray-200 shadow-sm'}`}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {visibleAccounts.map((acc) => {
-            const isActive = acc.active !== false;
-            return (
+          {/* Toggle Live Currency */}
+          <div className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50 border-gray-200'}`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <Globe className={`w-4 h-4 shrink-0 ${theme.icon}`} />
+              <div className="min-w-0">
+                <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{t.liveCurrency}</div>
+                <div className={`text-[10px] truncate ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.liveCurrencyDesc}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLiveCurrencyEnabled((v) => !v)}
+              className={`w-10 h-5 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                liveCurrencyEnabled ? 'bg-emerald-500' : isDark ? 'bg-slate-700' : 'bg-gray-300'
+              }`}
+              aria-label={t.liveCurrency}
+            >
+              <span
+                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                  liveCurrencyEnabled ? (isRTL ? 'left-0.5' : 'right-0.5') : isRTL ? 'right-0.5' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Toggle Multi Currency */}
+          <div className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50 border-gray-200'}`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <Coins className={`w-4 h-4 shrink-0 ${theme.icon}`} />
+              <div className="min-w-0">
+                <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{t.multiCurrency}</div>
+                <div className={`text-[10px] truncate ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.multiCurrencyDesc}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMultiCurrencyEnabled((v) => !v)}
+              className={`w-10 h-5 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                multiCurrencyEnabled ? 'bg-emerald-500' : isDark ? 'bg-slate-700' : 'bg-gray-300'
+              }`}
+              aria-label={t.multiCurrency}
+            >
+              <span
+                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                  multiCurrencyEnabled ? (isRTL ? 'left-0.5' : 'right-0.5') : isRTL ? 'right-0.5' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Bar Konversi & Sync Kurs saat salah satu toggle aktif */}
+        {(liveCurrencyEnabled || multiCurrencyEnabled) && (
+          <div className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-gray-100'}`}>
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.baseCurrency}:</span>
+              <select
+                value={baseCurrency}
+                onChange={(e) => setBaseCurrency(e.target.value)}
+                className={`text-xs border rounded-lg px-2 py-1 outline-none ${
+                  isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'
+                }`}
+              >
+                {CURRENCY_OPTIONS.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={syncLiveRates}
+                disabled={syncingRates}
+                className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg border cursor-pointer transition ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-emerald-400 hover:bg-slate-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                }`}
+              >
+                <RefreshCw className={`w-3 h-3 ${syncingRates ? 'animate-spin' : ''}`} />
+                {t.syncRates}
+              </button>
+              {rateStatus && (
+                <span className={`text-[10px] ${rateStatus === 'synced' ? 'text-emerald-500' : 'text-amber-500'}`}>
+                  {rateStatus === 'synced' ? t.rateSynced : t.rateOffline}
+                </span>
+              )}
+            </div>
+
+            {multiCurrencyEnabled && (
+              <div className="text-right">
+                <span className={`text-[10px] block ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.totalBalance}</span>
+                <span className={`text-sm font-bold font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  {getCurrencySymbolDynamic(baseCurrency)} {formatNumberWithSeparator(totalConvertedBalance, baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <AccountHistory
+        accounts={accounts}
+        transactions={sourceTransactions}
+        adminLogs={adminLogs}
+        onAdminLogsSynced={setAdminLogs}
+        userId={userId}
+        encryptFn={encryptFn}
+        decryptFn={decryptFn}
+        multiCurrencyEnabled={multiCurrencyEnabled}
+        baseCurrency={baseCurrency}
+        liveRates={liveRates}
+        lang={safeLang}
+        isDark={isDark}
+        theme={theme}
+      />
+      {/* Filter Tabs */}
+<div className="flex flex-wrap items-center justify-between gap-2">
+  <div className="flex flex-wrap gap-1.5">
+    {[
+      { key: 'all', label: t.all },
+      { key: 'bank', label: t.bank },
+      { key: 'cc', label: t.cc },
+      { key: 'ewallet', label: t.ewallet },
+    ].map((tab) => (
+      <button
+        key={tab.key}
+        type="button"
+        onClick={() => setFilterType(tab.key)}
+        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+          filterType === tab.key
+            ? `bg-gradient-to-r ${theme.btn} border-transparent text-white shadow-sm`
+            : isDark
+              ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              : 'bg-white border-gray-200 text-gray-600 hover:text-gray-900'
+        }`}
+      >
+        {tab.label}
+      </button>
+    ))}
+  </div>
+
+  <button
+    type="button"
+    onClick={() => setShowCards((v) => !v)}
+    className={`inline-flex items-center gap-1 text-xs cursor-pointer ${
+      isDark ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'
+    }`}
+  >
+    {t.totalAccounts}: <strong className={theme.icon}>{activeCount}</strong>
+    {showCards ? (
+      <ChevronUp className="w-3.5 h-3.5" />
+    ) : (
+      <ChevronDown className="w-3.5 h-3.5" />
+    )}
+  </button>
+</div>
+      {/* List Akun */}
+      {showCards && (
+        visibleAccounts.length === 0 ? (
+          <div className={`border rounded-2xl p-8 text-center text-sm ${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-gray-200 text-gray-500'}`}>
+            {t.empty}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {visibleAccounts.map((acc) => {
+              const isActive = acc.active !== false;
+              const showConverted =
+                multiCurrencyEnabled &&
+                acc.currency &&
+                acc.currency !== baseCurrency &&
+                Number(acc.balance || 0) > 0;
+              const convertedVal = showConverted
+                ? convertCurrencyDynamic(Number(acc.balance || 0), acc.currency, baseCurrency, liveRates)
+                : 0;
+
+              return (
               <div
                 key={acc.id}
                 className={`border rounded-2xl p-4 flex flex-col gap-3 transition ${
@@ -756,6 +1388,12 @@ export default function AccountInfo({
                     )}
                     <div className="min-w-0">
                       <h3 className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{acc.name}</h3>
+                      {acc.ownerName && (
+                        <div className={`flex items-center gap-1 text-[11px] truncate ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                          <User className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{acc.ownerName}</span>
+                        </div>
+                      )}
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className={`text-[11px] font-mono truncate ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{acc.number}</span>
                         <button
@@ -786,7 +1424,7 @@ export default function AccountInfo({
                     {isActive ? t.statusActive : t.statusInactive}
                   </span>
                 </div>
-
+                      
                 {/* Tanggal Update Saldo & Info Admin Otomatis (per akun) */}
                 <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
                   <span className="inline-flex items-center gap-1">
@@ -803,9 +1441,15 @@ export default function AccountInfo({
                 <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-slate-800' : 'border-gray-100'}`}>
                   <div>
                     <span className={`text-[10px] uppercase tracking-wider block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>{t.balance}</span>
-                    <span className={`text-base font-bold font-mono ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                    <span className={`text-base font-bold font-mono block ${isDark ? 'text-cyan-300' : 'text-cyan-700'}`}>
                       {acc.currency} {formatNumberWithSeparator(acc.balance || 0)}
                     </span>
+                    {showConverted && (
+                      <span className={`text-[10px] font-mono block ${isDark ? 'text-emerald-400/90' : 'text-emerald-600'}`}>
+                        ≈ {t.convertedEst} {getCurrencySymbolDynamic(baseCurrency)}{' '}
+                        {formatNumberWithSeparator(convertedVal, baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -834,11 +1478,11 @@ export default function AccountInfo({
                 </div>
               </div>
             );
-          })}
-        </div>
+         })}
+          </div>
+        )
       )}
-
-      {/* Modal Tambah / Edit (diberi ruang pb-24 di mobile biar nggak ketutup dock) */}
+      {/* Modal Tambah / Edit */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-24 sm:pb-4">
           <form
@@ -922,11 +1566,22 @@ export default function AccountInfo({
             </div>
 
             <div>
+              <label className={labelClass}>{t.ownerName}</label>
+              <input
+                type="text"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                placeholder={t.ownerPlaceholder}
+                className={`${inputClass} text-sm`}
+              />
+            </div>
+
+            <div>
               <label className={labelClass}>{t.accountNumber}</label>
               <input type="text" value={number} onChange={(e) => setNumber(e.target.value)} className={`${inputClass} text-sm font-mono`} />
             </div>
 
-            {/* Tanggal & Waktu Update Saldo Awal (Semi-Manual) */}
+            {/* Tanggal & Waktu Update Saldo Awal */}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelClass}>{t.inputDate}</label>
@@ -954,13 +1609,11 @@ export default function AccountInfo({
               <div>
                 <label className={labelClass}>{t.currency}</label>
                 <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={`${inputClass} text-sm`}>
-                  <option value="IDR">IDR</option>
-                  <option value="JPY">JPY</option>
-                  <option value="USD">USD</option>
-                  <option value="CNY">CNY</option>
-                  <option value="KRW">KRW</option>
-                  <option value="SGD">SGD</option>
-                  <option value="MYR">MYR</option>
+                  {CURRENCY_OPTIONS.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1007,12 +1660,21 @@ export default function AccountInfo({
 
             <div className="flex justify-end gap-2 pt-1">
               <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                  isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                {t.cancel}
+              </button>
+              <button
                 type="submit"
                 className={`px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r ${theme.btn} text-white cursor-pointer shadow-sm`}
               >
                 {t.save}
-              </button> 
-           </div>
+              </button>
+            </div>
           </form>
         </div>
       )}

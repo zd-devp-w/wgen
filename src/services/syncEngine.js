@@ -26,8 +26,7 @@ export async function processSyncQueue() {
     const db = await initDB();
     const queue = await db.getAll('sync_queue');
 
-    if (queue.length === 0) {
-      isSyncing = false;
+    if (!Array.isArray(queue) || queue.length === 0) {
       return;
     }
 
@@ -40,15 +39,15 @@ export async function processSyncQueue() {
       const targetTable = tableName || 'transactions';
 
       try {
-        // 1. HANDLER TABEL: TRANSACTIONS (Dashboard, List, Report)
+        // 1. HANDLER TABEL: TRANSACTIONS (Dashboard, List, Report, AccountInfo)
         if (targetTable === 'transactions') {
           if (action === 'INSERT' && payload) {
-           await turso.execute({
+            await turso.execute({
               sql: `INSERT OR IGNORE INTO transactions (
                       id, user_id, type, amount, currency, category, payment_method, note, receipt_image, date,
                       has_warranty, warranty_months, warranty_expiry, is_asset, expense_nature, income_nature, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                 args: [
+              args: [
                 cleanVal(payload.id),
                 cleanVal(payload.user_id),
                 cleanVal(payload.type),
@@ -101,11 +100,11 @@ export async function processSyncQueue() {
             });
             success = true;
           }
-        } 
-        
+        }
+
         // 2. HANDLER TABEL: BUDGETS (Budgeting.jsx)
         else if (targetTable === 'budgets') {
-          if (action === 'INSERT' || action === 'UPDATE') {
+          if ((action === 'INSERT' || action === 'UPDATE') && payload) {
             await turso.execute({
               sql: `INSERT INTO budgets (id, user_id, category, amount, currency, month) 
                     VALUES (?, ?, ?, ?, ?, ?)
@@ -121,7 +120,7 @@ export async function processSyncQueue() {
               ]
             });
             success = true;
-          } else if (action === 'DELETE') {
+          } else if (action === 'DELETE' && payload) {
             await turso.execute({
               sql: `DELETE FROM budgets WHERE id = ?`,
               args: [cleanVal(payload.id)]
@@ -132,7 +131,7 @@ export async function processSyncQueue() {
 
         // 3. HANDLER TABEL: SAVINGS (Savings.jsx / Save.jsx)
         else if (targetTable === 'savings') {
-          if (action === 'INSERT' || action === 'UPDATE') {
+          if ((action === 'INSERT' || action === 'UPDATE') && payload) {
             await turso.execute({
               sql: `INSERT INTO savings (id, user_id, name, target_amount, current_amount, currency, due_date) 
                     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -149,7 +148,7 @@ export async function processSyncQueue() {
               ]
             });
             success = true;
-          } else if (action === 'DELETE') {
+          } else if (action === 'DELETE' && payload) {
             await turso.execute({
               sql: `DELETE FROM savings WHERE id = ?`,
               args: [cleanVal(payload.id)]
@@ -160,7 +159,7 @@ export async function processSyncQueue() {
 
         // 4. HANDLER TABEL: DEBTS (DebtManager.jsx)
         else if (targetTable === 'debts') {
-          if (action === 'INSERT' || action === 'UPDATE') {
+          if ((action === 'INSERT' || action === 'UPDATE') && payload) {
             await turso.execute({
               sql: `INSERT INTO debts (id, user_id, person_name, type, amount, currency, status, due_date, note) 
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -179,7 +178,7 @@ export async function processSyncQueue() {
               ]
             });
             success = true;
-          } else if (action === 'DELETE') {
+          } else if (action === 'DELETE' && payload) {
             await turso.execute({
               sql: `DELETE FROM debts WHERE id = ?`,
               args: [cleanVal(payload.id)]
@@ -201,9 +200,11 @@ export async function processSyncQueue() {
       console.log('✅ Auto-Sync selesai! Memperbarui tampilan UI di seluruh menu...');
       window.dispatchEvent(new Event('transaction-added'));
       window.dispatchEvent(new Event('wgen-data-synced'));
+      window.dispatchEvent(new Event('sync-completed'));
+      window.dispatchEvent(new Event('accounts-updated'));
     }
   } catch (err) {
-    console.error("Error pada Sync Engine:", err);
+    console.error('Error pada Sync Engine:', err);
   } finally {
     isSyncing = false;
   }

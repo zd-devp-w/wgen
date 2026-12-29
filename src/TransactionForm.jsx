@@ -111,7 +111,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyExpiryPreview: 'Garansi Berlaku S/d:',
         paymentMethods: { "Cash": "Cash (Tunai)", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" },
         cashWithdrawLabel: 'Ditarik tunai dari bank?',
-        selectSourceBank: '-- Pilih bank sumber --'
+        selectSourceBank: '-- Pilih bank sumber --',
+        cashDepositLabel: 'Disetor tunai ke bank?',
+        selectDestBank: '-- Pilih bank tujuan --',
       },
       jp: {
         income: '収入', expense: '支出', catLabel: 'カテゴリー',
@@ -137,7 +139,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyExpiryPreview: '保証有効期限:',
         paymentMethods: { "Cash": "現金 (Cash)", "Credit Card": "クレジットカード", "Bank Transfer": "銀行振込", "E-Wallet": "電子マネー" },
         cashWithdrawLabel: '銀行から引き出した現金？',
-        selectSourceBank: '-- 引き落とし口座を選択 --'
+        selectSourceBank: '-- 引き落とし口座を選択 --',
+        cashDepositLabel: '銀行へ預け入れた現金？',
+        selectDestBank: '-- 入金先口座を選択 --'
       },
       en: {
         income: 'Income', expense: 'Expense', catLabel: 'Category',
@@ -163,7 +167,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyExpiryPreview: 'Warranty Valid Until:',
         paymentMethods: { "Cash": "Cash", "Credit Card": "Credit Card", "Bank Transfer": "Bank Transfer", "E-Wallet": "E-Wallet" },
         cashWithdrawLabel: 'Withdrawn from a bank account?',
-        selectSourceBank: '-- Select source bank --'
+        selectSourceBank: '-- Select source bank --',
+        cashDepositLabel: 'Deposited into a bank account?',
+        selectDestBank: '-- Select destination bank --'
       },
       ar: {
         income: 'دخل', expense: 'مصروف', catLabel: 'الفئة',
@@ -190,6 +196,8 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         paymentMethods: { "Cash": "نقداً", "Credit Card": "بطاقة ائتمان", "Bank Transfer": "تحويل بنكي", "E-Wallet": "محفظة إلكترونية" },
         cashWithdrawLabel: 'هل تم سحبها نقداً من البنك؟',
         selectSourceBank: '-- اختر البنك المصدر --',
+        cashDepositLabel: 'هل تم إيداعها نقداً في البنك؟',
+        selectDestBank: '-- اختر البنك الوجهة --'
       },
       cn: {
         income: '收入', expense: '支出', catLabel: '类别',
@@ -215,7 +223,9 @@ const getDynamicCategoryIcon = (catName, trxType) => {
         warrantyExpiryPreview: '保修有效期至:',
         paymentMethods: { "Cash": "现金", "Credit Card": "信用卡", "Bank Transfer": "银行转账", "E-Wallet": "电子钱包" },
         cashWithdrawLabel: '是从银行取出的现金吗？',
-        selectSourceBank: '-- 选择扣款银行 --'
+        selectSourceBank: '-- 选择扣款银行 --',
+        cashDepositLabel: '是存入银行的现金吗？',
+        selectDestBank: '-- 选择收款银行 --'
       }
     };
 
@@ -349,14 +359,16 @@ const getDynamicCategoryIcon = (catName, trxType) => {
       const finalExpenseNature = type === 'expense' ? expenseNature : null;
       const finalIncomeNature = type === 'income' ? incomeNature : null;
 
-      // Tentukan label payment_method otomatis jika tarik tunai dari bank
-      let finalPaymentMethod = paymentMethod;
-      if (isAccEnabled && paymentMethod === 'Cash' && isCashWithdrawal && cashSourceAccountId) {
-        const srcAcc = activeAccounts.find((a) => a.id === cashSourceAccountId);
-        if (srcAcc) {
-          finalPaymentMethod = `Cash - WD: ${srcAcc.name}`;
-        }
-      }
+      // Tentukan label payment_method otomatis jika tarik/setor tunai ke/dari bank
+          let finalPaymentMethod = paymentMethod;
+          if (isAccEnabled && paymentMethod === 'Cash' && isCashWithdrawal && cashSourceAccountId) {
+            const srcAcc = activeAccounts.find((a) => a.id === cashSourceAccountId);
+            if (srcAcc) {
+              finalPaymentMethod = type === 'income'
+                ? `Cash - DEP: ${srcAcc.name}`
+                : `Cash - WD: ${srcAcc.name}`;
+            }
+          }
 
       // 1. Buat Objek Transaksi
       const newTrxData = {
@@ -623,37 +635,36 @@ const getDynamicCategoryIcon = (catName, trxType) => {
           {isAccEnabled && activeAccounts.length > 0 && paymentMethod === 'Cash' && !selectedAccountId && (
             <div className="mt-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-800/60 space-y-2">
               <label className="flex items-center justify-between cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200">
-                <span>{t.cashWithdrawLabel}</span>
-                <input
-                  type="checkbox"
-                  checked={isCashWithdrawal}
-                  onChange={(e) => {
-                    setIsCashWithdrawal(e.target.checked);
-                    if (!e.target.checked) setCashSourceAccountId('');
-                  }}
-                  className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
-                />
-              </label>
+            <span>{type === 'income' ? t.cashDepositLabel : t.cashWithdrawLabel}</span>
+            <input
+              type="checkbox"
+              checked={isCashWithdrawal}
+              onChange={(e) => {
+                setIsCashWithdrawal(e.target.checked);
+                if (!e.target.checked) setCashSourceAccountId('');
+              }}
+              className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
+            />
+          </label>
 
-              {isCashWithdrawal && (
-                <select
-                  value={cashSourceAccountId}
-                  onChange={(e) => setCashSourceAccountId(e.target.value)}
-                  required
-                  className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-semibold focus:outline-none cursor-pointer"
-                >
-                  <option value="">{t.selectSourceBank}</option>
-                  {activeAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+          {isCashWithdrawal && (
+            <select
+              value={cashSourceAccountId}
+              onChange={(e) => setCashSourceAccountId(e.target.value)}
+              required
+              className="w-full p-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="">{type === 'income' ? t.selectDestBank : t.selectSourceBank}</option>
+              {activeAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({acc.number}) — {acc.currency} {Number(acc.balance || 0).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          )} 
+           </div>
           )}
-          {/* ⬆️ SAMPAI SINI ⬆️ */}
-        </div>
+       </div>
 
         <div>
           <div className="flex justify-between items-center mb-1">

@@ -245,11 +245,41 @@ export default function Dashboard({ userName, mainCurrency, language, twoToneThe
     cn: { "Cash": "现金", "Credit Card": "信用卡", "Bank Transfer": "银行转账", "E-Wallet": "电子钱包" }
   };
 
-  const getPaymentMethodLabel = (pmKey, lang) => {
-    const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
-    return pmMap[pmKey] || pmKey || 'Cash';
+  const wdLabelMap = {
+    id: 'Tarik Tunai',
+    en: 'WD',
+    jp: '現金引出',
+    ar: 'سحب نقدي',
+    cn: '取现'
   };
 
+  const depLabelMap = {
+    id: 'Setor Tunai',
+    en: 'DEP',
+    jp: '現金預入',
+    ar: 'إيداع نقدي',
+    cn: '存现'
+  };
+
+  const getPaymentMethodLabel = (pmKey, lang) => {
+    const pmMap = paymentMethodsMap[lang] || paymentMethodsMap['id'];
+    if (!pmKey) return pmMap['Cash'] || 'Cash';
+
+    const strKey = String(pmKey);
+    if (strKey.startsWith('Cash - WD:')) {
+      const bankName = strKey.replace('Cash - WD:', '').trim();
+      const wdLabel = wdLabelMap[lang] || wdLabelMap['en'];
+      return `${wdLabel}: ${bankName}`;
+    }
+    if (strKey.startsWith('Cash - DEP:')) {
+      const bankName = strKey.replace('Cash - DEP:', '').trim();
+      const depLabel = depLabelMap[lang] || depLabelMap['en'];
+      return `${depLabel}: ${bankName}`;
+    }
+
+    return pmMap[strKey] || strKey;
+  };
+  
   const defaultGreetingsMap = {
     id: ['Hai, Bae kan? 😆 ', 'Hai, catat cuan dulu! 🤙', 'Mantap jiwa 🔥', 'Sanss... 🍵', 'Welcome back ✌️'],
     jp: ['久しぶりじゃん 👋🏻', 'ようこそ！戻ってきて 🍵', 'おかえり！待ってたよ 😆', 'やぁ！また会えたね 😆', 'お疲れー！ 🍵'],

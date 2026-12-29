@@ -1,0 +1,932 @@
+// src/components/AccountHistory.jsx
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import {
+  History,
+  TrendingUp,
+  TrendingDown,
+  Receipt,
+  ChevronDown,
+  ChevronUp,
+  FileDown,
+  RefreshCw,
+  Cloud,
+  Calendar,
+  X,
+} from 'lucide-react';
+import { turso } from '../lib/turso';
+import {
+  getCurrencySymbolDynamic,
+  convertCurrencyDynamic,
+} from '../lib/currencyService';
+
+const LABELS = {
+  id: {
+    title: 'Riwayat Mutasi Akun',
+    all: 'Semua Akun',
+    empty: 'Belum ada mutasi untuk filter ini.',
+    adminFee: 'Biaya Admin Bulanan',
+    show: 'Tampilkan',
+    hide: 'Sembunyikan',
+    downloadPdf: 'Download PDF',
+    synced: 'Turso Sync',
+    syncing: 'Sinkron...',
+    typeAll: 'Semua',
+    typeIn: 'Masuk',
+    typeOut: 'Keluar',
+    typeFee: 'Admin',
+    from: 'Dari',
+    to: 'Sampai',
+    resetFilter: 'Reset',
+    totalIn: 'Total Masuk',
+    totalOut: 'Total Keluar',
+    statementTitle: 'E-STATEMENT / MUTASI REKENING',
+    account: 'Rekening',
+    period: 'Periode',
+    owner: 'Pemilik',
+    dateCol: 'Tanggal',
+    descCol: 'Keterangan',
+    typeCol: 'Jenis',
+    amountCol: 'Nominal',
+    allPeriod: 'Semua Periode',
+    generatedAt: 'Dicetak pada',
+    popupBlocked: 'Popup diblokir browser. Izinkan popup untuk download PDF.',
+    generatedFooter: 'WGen Note • E-Statement Dibuat Otomatis'
+  },
+  jp: {
+    title: '口座取引履歴',
+    all: 'すべての口座',
+    empty: '該当する取引履歴はありません。',
+    adminFee: '月額口座手数料',
+    show: '表示',
+    hide: '非表示',
+    downloadPdf: 'PDFダウンロード',
+    synced: 'Turso同期済',
+    syncing: '同期中...',
+    typeAll: 'すべて',
+    typeIn: '入金',
+    typeOut: '出金',
+    typeFee: '手数料',
+    from: '開始日',
+    to: '終了日',
+    resetFilter: 'リセット',
+    totalIn: '合計入金',
+    totalOut: '合計出金',
+    statementTitle: '取引明細表 (E-STATEMENT)',
+    account: '口座',
+    period: '期間',
+    owner: '名義人',
+    dateCol: '日付',
+    descCol: '内容',
+    typeCol: '種別',
+    amountCol: '金額',
+    allPeriod: '全期間',
+    generatedAt: '出力日時',
+    popupBlocked: 'ポップアップがブロックされました。PDFをダウンロードするには許可してください。',
+    generatedFooter: 'WGen Note • 自動生成された取引明細表'
+  },
+  en: {
+    title: 'Account History',
+    all: 'All Accounts',
+    empty: 'No transactions match this filter.',
+    adminFee: 'Monthly Admin Fee',
+    show: 'Show',
+    hide: 'Hide',
+    downloadPdf: 'Download PDF',
+    synced: 'Turso Synced',
+    syncing: 'Syncing...',
+    typeAll: 'All',
+    typeIn: 'In',
+    typeOut: 'Out',
+    typeFee: 'Fee',
+    from: 'From',
+    to: 'To',
+    resetFilter: 'Reset',
+    totalIn: 'Total In',
+    totalOut: 'Total Out',
+    statementTitle: 'ACCOUNT E-STATEMENT',
+    account: 'Account',
+    period: 'Period',
+    owner: 'Holder',
+    dateCol: 'Date',
+    descCol: 'Description',
+    typeCol: 'Type',
+    amountCol: 'Amount',
+    allPeriod: 'All Time',
+    generatedAt: 'Generated at',
+    popupBlocked: 'Popup blocked by browser. Please allow popups to download PDF.',
+    generatedFooter: 'WGen Note • E-Statement Generated Automatically',
+  },
+  ar: {
+    title: 'سجل معاملات الحساب',
+    all: 'جميع الحسابات',
+    empty: 'لا توجد معاملات مطابقة لهذا الفلتر.',
+    adminFee: 'رسوم إدارية شهرية',
+    show: 'إظهار',
+    hide: 'إخفاء',
+    downloadPdf: 'تحميل PDF',
+    synced: 'متزامن Turso',
+    syncing: 'جارٍ المزامنة...',
+    typeAll: 'الكل',
+    typeIn: 'وارد',
+    typeOut: 'صادر',
+    typeFee: 'رسوم',
+    from: 'من',
+    to: 'إلى',
+    resetFilter: 'إعادة',
+    totalIn: 'إجمالي الوارد',
+    totalOut: 'إجمالي الصادر',
+    statementTitle: 'كشف حساب إلكتروني',
+    account: 'الحساب',
+    period: 'الفترة',
+    owner: 'صاحب الحساب',
+    dateCol: 'التاريخ',
+    descCol: 'البيان',
+    typeCol: 'النوع',
+    amountCol: 'المبلغ',
+    allPeriod: 'كل الفترات',
+    generatedAt: 'تاريخ الإصدار',
+    popupBlocked: 'تم حظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة لتحميل PDF.',
+    generatedFooter: 'WGen Note • كشف حساب إلكتروني تم إنشاؤه تلقائيًا'
+  },
+  cn: {
+    title: '账户交易明细',
+    all: '全部账户',
+    empty: '暂无符合条件的交易记录。',
+    adminFee: '月管理费',
+    show: '显示',
+    hide: '隐藏',
+    downloadPdf: '下载 PDF',
+    synced: 'Turso 已同步',
+    syncing: '同步中...',
+    typeAll: '全部',
+    typeIn: '转入',
+    typeOut: '转出',
+    typeFee: '管理费',
+    from: '开始日期',
+    to: '结束日期',
+    resetFilter: '重置',
+    totalIn: '总转入',
+    totalOut: '总转出',
+    statementTitle: '电子对账单 (E-STATEMENT)',
+    account: '账户',
+    period: '账期',
+    owner: '户名',
+    dateCol: '日期',
+    descCol: '摘要',
+    typeCol: '类型',
+    amountCol: '金额',
+    allPeriod: '全部时间',
+    generatedAt: '生成时间',
+    popupBlocked: '弹窗被浏览器拦截，请允许弹窗以下载 PDF。',
+    generatedFooter: 'WGen Note • 系统自动生成的电子对账单'
+  },
+};
+
+const formatNum = (val, decimals = 0) => {
+  const num = Number(val || 0);
+  if (isNaN(num)) return '0';
+  return num.toLocaleString('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
+  });
+};
+
+// Auto-create tabel log biaya admin di Turso (aman dipanggil berulang)
+export const ensureAdminLogsTable = async () => {
+  if (!turso) return;
+  try {
+    await turso.execute(`
+      CREATE TABLE IF NOT EXISTS wgen_admin_fee_logs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        account_name TEXT,
+        amount TEXT,
+        currency TEXT DEFAULT 'IDR',
+        fee_date TEXT,
+        created_at TEXT
+      )
+    `);
+  } catch (err) {
+    console.warn('Turso ensureAdminLogsTable skipped:', err?.message || err);
+  }
+};
+// Ambil & normalisasi tanggal transaksi dari berbagai kemungkinan nama field + decrypt E2EE
+const extractTxDate = (tx, decFn) => {
+  const raw =
+    tx?.date ||
+    tx?.created_at ||
+    tx?.createdAt ||
+    tx?.transaction_date ||
+    tx?.transactionDate ||
+    tx?.tanggal ||
+    tx?.tgl ||
+    tx?.timestamp ||
+    '';
+
+  if (!raw) return '';
+
+  // Kalau berupa angka timestamp (ms / detik)
+  if (typeof raw === 'number') {
+    const ms = raw < 1e12 ? raw * 1000 : raw;
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  const dec = decFn ? String(decFn(raw)).trim() : String(raw).trim();
+  if (!dec) return '';
+
+  // Format ISO "2026-12-29T..." atau "2026-12-29 ..."
+  if (/^\d{4}-\d{2}-\d{2}/.test(dec)) return dec.slice(0, 10);
+
+  // Format "DD/MM/YYYY" atau "DD-MM-YYYY"
+  const dmy = dec.match(/^(\d{2})[/-](\d{2})[/-](\d{4})/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+
+  // Fallback parse Date JS
+  const parsed = new Date(dec);
+  if (!isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+
+  return dec;
+};
+
+export default function AccountHistory({
+  accounts = [],
+  transactions = [],
+  adminLogs = [],
+  onAdminLogsSynced = null,
+  userId = null,
+  encryptFn = null,
+  decryptFn = null,
+  multiCurrencyEnabled = false,
+  baseCurrency = 'IDR',
+  liveRates = null,
+  lang = 'id',
+  isDark = false,
+  theme,
+}) {
+  const t = LABELS[lang] || LABELS.id;
+  const [selectedAccId, setSelectedAccId] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all'); // all | income | expense | admin_fee
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
+
+  const safeEnc = useCallback(
+    (val) => {
+      const str = String(val ?? '');
+      if (!encryptFn) return str;
+      try {
+        return encryptFn(str);
+      } catch {
+        return str;
+      }
+    },
+    [encryptFn]
+  );
+
+  const safeDec = useCallback(
+    (val) => {
+      const str = String(val ?? '');
+      if (str.startsWith('Enc:V1:') && decryptFn) {
+        try {
+          return decryptFn(str);
+        } catch {
+          return str;
+        }
+      }
+      return str;
+    },
+    [decryptFn]
+  );
+
+  // Sync dua arah log biaya admin ke Turso (dengan enkripsi E2EE)
+  const syncAdminLogsWithTurso = useCallback(async () => {
+    if (!turso || !userId) return;
+    setSyncing(true);
+    try {
+      await ensureAdminLogsTable();
+
+      for (const log of adminLogs) {
+        if (!log?.id) continue;
+        await turso.execute({
+          sql: `INSERT OR REPLACE INTO wgen_admin_fee_logs (
+            id, user_id, account_id, account_name, amount, currency, fee_date, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            log.id,
+            userId,
+            log.accountId || '',
+            safeEnc(log.accountName || ''),
+            safeEnc(String(log.amount ?? 0)),
+            log.currency || 'IDR',
+            log.date || '',
+            log.createdAt || new Date().toISOString(),
+          ],
+        });
+      }
+
+      const res = await turso.execute({
+        sql: `SELECT * FROM wgen_admin_fee_logs WHERE user_id = ? ORDER BY fee_date DESC`,
+        args: [userId],
+      });
+
+      if (res?.rows && onAdminLogsSynced) {
+        const cloudLogs = res.rows.map((r) => ({
+          id: r.id,
+          accountId: r.account_id,
+          accountName: safeDec(r.account_name),
+          amount: Number(String(safeDec(r.amount)).replace(/[^\d.-]/g, '')) || 0,
+          currency: r.currency || 'IDR',
+          date: r.fee_date || '',
+          createdAt: r.created_at || '',
+        }));
+
+        const map = new Map();
+        [...cloudLogs, ...adminLogs].forEach((item) => {
+          if (item?.id) map.set(item.id, item);
+        });
+        const merged = Array.from(map.values()).sort((a, b) =>
+          String(b.date || '').localeCompare(String(a.date || ''))
+        );
+        if (merged.length !== adminLogs.length || cloudLogs.length > 0) {
+          onAdminLogsSynced(merged);
+        }
+      }
+      setCloudSynced(true);
+    } catch (err) {
+      console.warn('Turso syncAdminLogs failed:', err?.message || err);
+    } finally {
+      setSyncing(false);
+    }
+  }, [userId, adminLogs, safeEnc, safeDec, onAdminLogsSynced]);
+
+  useEffect(() => {
+    if (turso && userId) {
+      syncAdminLogsWithTurso();
+    }
+  }, [userId, adminLogs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active !== false),
+    [accounts]
+  );
+
+  // Gabungkan transaksi bank + log biaya admin ke 1 timeline mutasi + filter bank, jenis, tanggal
+  const mutations = useMemo(() => {
+    const targetAcc =
+      selectedAccId === 'all'
+        ? null
+        : activeAccounts.find((a) => a.id === selectedAccId);
+
+    const activeNames = activeAccounts
+      .map((a) => String(a.name || '').trim().toLowerCase())
+      .filter(Boolean);
+
+    const txList = [];
+    transactions.forEach((tx, idx) => {
+      if (!tx) return;
+      const pm = String(tx.payment_method || tx.paymentMethod || '')
+        .trim()
+        .toLowerCase();
+      if (!pm || pm === 'cash') return;
+
+      let matched = false;
+      if (targetAcc) {
+        const tn = String(targetAcc.name || '').trim().toLowerCase();
+        matched =
+          pm === tn ||
+          pm === `cash - wd: ${tn}` ||
+          pm.includes(tn) ||
+          tn.includes(pm);
+      } else {
+        matched = activeNames.some(
+          (accName) =>
+            pm === accName ||
+            pm === `cash - wd: ${accName}` ||
+            pm.includes(accName) ||
+            accName.includes(pm)
+        );
+      }
+      if (!matched) return;
+      const rawAmt = parseFloat(tx.amount || tx.nominal || tx.total) || 0;
+      if (!rawAmt) return;
+
+      const typeStr = String(tx.type || '').toLowerCase().trim();
+      const isIncome = typeStr === 'income' || typeStr === 'pemasukan';
+      const origCurr = tx.currency || 'IDR';
+      const displayCurr = multiCurrencyEnabled ? baseCurrency : origCurr;
+      const amt = multiCurrencyEnabled
+        ? convertCurrencyDynamic(Math.abs(rawAmt), origCurr, baseCurrency, liveRates)
+        : Math.abs(rawAmt);
+
+      txList.push({
+        id: tx.id || `tx_${idx}`,
+        kind: isIncome ? 'income' : 'expense',
+        title: tx.category || tx.payment_method || 'Transaction',
+        subtitle: tx.payment_method || '',
+        note: tx.note || '',
+        amount: amt,
+        currency: displayCurr,
+        date: extractTxDate(tx, safeDec),
+      });
+    });
+
+    const feeList = adminLogs
+      .filter((log) => (targetAcc ? log.accountId === targetAcc.id : true))
+      .map((log) => {
+        const origCurr = log.currency || 'IDR';
+        const displayCurr = multiCurrencyEnabled ? baseCurrency : origCurr;
+        const amt = multiCurrencyEnabled
+          ? convertCurrencyDynamic(
+              Math.abs(Number(log.amount || 0)),
+              origCurr,
+              baseCurrency,
+              liveRates
+            )
+          : Math.abs(Number(log.amount || 0));
+
+        return {
+          id: log.id,
+          kind: 'admin_fee',
+          title: t.adminFee,
+          subtitle: log.accountName,
+          note: '',
+          amount: amt,
+          currency: displayCurr,
+          date: extractTxDate(log, safeDec),
+        };
+      });
+
+    return [...txList, ...feeList]
+      .filter((m) => {
+        if (typeFilter !== 'all' && m.kind !== typeFilter) return false;
+        const dStr = String(m.date || '').slice(0, 10);
+        if (dateFrom && dStr && dStr < dateFrom) return false;
+        if (dateTo && dStr && dStr > dateTo) return false;
+        if ((dateFrom || dateTo) && !dStr) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  }, [
+    selectedAccId,
+    activeAccounts,
+    transactions,
+    adminLogs,
+    typeFilter,
+    dateFrom,
+    dateTo,
+    multiCurrencyEnabled,
+    baseCurrency,
+    liveRates,
+    t.adminFee,
+  ]);
+
+  // Ringkasan Total Masuk & Keluar sesuai hasil filter
+  const totals = useMemo(() => {
+    let totalIn = 0;
+    let totalOut = 0;
+    mutations.forEach((m) => {
+      if (m.kind === 'income') totalIn += m.amount;
+      else totalOut += m.amount;
+    });
+    const refCurr = multiCurrencyEnabled
+      ? baseCurrency
+      : mutations[0]?.currency || 'IDR';
+    return { totalIn, totalOut, curr: refCurr };
+  }, [mutations, multiCurrencyEnabled, baseCurrency]);
+
+  const refDecimals =
+    totals.curr === 'IDR' || totals.curr === 'JPY' || totals.curr === 'KRW' ? 0 : 2;
+  const refSym = getCurrencySymbolDynamic(totals.curr);
+
+  const hasActiveFilter = typeFilter !== 'all' || dateFrom || dateTo;
+
+  const resetFilters = () => {
+    setTypeFilter('all');
+    setDateFrom('');
+    setDateTo('');
+  };
+
+  // Download PDF E-Statement ala rekening koran bank asli
+  const handleDownloadPDF = () => {
+    const targetAcc =
+      selectedAccId === 'all'
+        ? null
+        : activeAccounts.find((a) => a.id === selectedAccId);
+    const accLabel = targetAcc
+      ? `${targetAcc.name} (${targetAcc.number || '-'})`
+      : t.all;
+    const ownerLabel = targetAcc?.ownerName || '-';
+    const periodLabel =
+      dateFrom || dateTo ? `${dateFrom || '...'} — ${dateTo || '...'}` : t.allPeriod;
+
+    const rowsHtml = mutations
+      .map((m) => {
+        const isInc = m.kind === 'income';
+        const isFee = m.kind === 'admin_fee';
+        const c = m.currency || 'IDR';
+        const dec = c === 'IDR' || c === 'JPY' || c === 'KRW' ? 0 : 2;
+        const sym = getCurrencySymbolDynamic(c);
+        const typeLabel = isInc ? t.typeIn : isFee ? t.typeFee : t.typeOut;
+        const color = isInc ? '#059669' : isFee ? '#d97706' : '#e11d48';
+        return `
+          <tr>
+            <td>${String(m.date || '-').slice(0, 10)}</td>
+            <td><strong>${m.title}</strong><br/><span class="sub">${m.subtitle || ''}${m.note ? ` • ${m.note}` : ''}</span></td>
+            <td><span class="badge" style="color:${color};border-color:${color}33;background:${color}12">${typeLabel}</span></td>
+            <td class="amt" style="color:${color}">${isInc ? '+' : '-'}${sym} ${formatNum(m.amount, dec)}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>E-Statement - ${accLabel}</title>
+          <style>
+            * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+            body { margin: 28px; color: #0f172a; font-size: 12px; }
+            .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 16px; }
+            .brand { font-size: 18px; font-weight: 800; color: #059669; letter-spacing: 0.5px; }
+            .doc-title { font-size: 11px; font-weight: 700; color: #475569; margin-top: 2px; }
+            .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+            .meta div span { display: block; font-size: 10px; color: #64748b; text-transform: uppercase; }
+            .meta div strong { font-size: 12px; color: #0f172a; }
+            .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+            .sum-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+            .sum-box span { font-size: 10px; color: #64748b; display: block; }
+            .sum-box strong { font-size: 14px; font-family: monospace; }
+            table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+            th { text-align: left; font-size: 10px; text-transform: uppercase; color: #475569; background: #f1f5f9; padding: 8px; border-bottom: 1px solid #cbd5e1; }
+            td { padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+            .amt { text-align: right; font-family: monospace; font-weight: 700; white-space: nowrap; }
+            .sub { font-size: 10px; color: #64748b; }
+            .badge { display: inline-block; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 99px; border: 1px solid; }
+            .footer { margin-top: 20px; font-size: 10px; color: #94a3b8; text-align: center; }
+            @media print { body { margin: 14px; } }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div>
+              <div class="brand">WGen Note</div>
+              <div class="doc-title">${t.statementTitle}</div>
+            </div>
+            <div style="text-align:right;font-size:10px;color:#64748b">
+              ${t.generatedAt}:<br/><strong>${new Date().toLocaleString()}</strong>
+            </div>
+          </div>
+
+          <div class="meta">
+            <div><span>${t.account}</span><strong>${accLabel}</strong></div>
+            <div><span>${t.period}</span><strong>${periodLabel}</strong></div>
+            ${targetAcc ? `<div><span>${t.owner}</span><strong>${ownerLabel}</strong></div>` : ''}
+          </div>
+
+          <div class="summary">
+            <div class="sum-box">
+              <span>${t.totalIn}</span>
+              <strong style="color:#059669">+${refSym} ${formatNum(totals.totalIn, refDecimals)}</strong>
+            </div>
+            <div class="sum-box">
+              <span>${t.totalOut}</span>
+              <strong style="color:#e11d48">-${refSym} ${formatNum(totals.totalOut, refDecimals)}</strong>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>${t.dateCol}</th>
+                <th>${t.descCol}</th>
+                <th>${t.typeCol}</th>
+                <th style="text-align:right">${t.amountCol}</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+
+          <div class="footer">WGen Note • E-Statement Generated Automatically</div>
+        </body>
+      </html>
+    `;
+
+    const win = window.open('', '_blank', 'width=820,height=680');
+    if (!win) {
+      alert(t.popupBlocked); // otomatis muncul pakai popup custom di App.jsx
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 300);
+  };
+
+  const inputClass = `border rounded-lg px-2 py-1 text-[10px] outline-none ${
+    isDark
+      ? 'bg-slate-950 border-slate-700 text-slate-200'
+      : 'bg-gray-50 border-gray-200 text-gray-800'
+  }`;
+
+  return (
+    <div
+      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      className={`border rounded-2xl p-3.5 space-y-3 transition-colors ${
+        isDark
+          ? 'bg-slate-900 border-slate-800'
+          : 'bg-white border-gray-200 shadow-sm'
+      }`}
+    >
+      {/* Header collapsible */}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 cursor-pointer"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <History className={`w-4 h-4 shrink-0 ${theme?.icon || 'text-emerald-500'}`} />
+          <span
+            className={`text-xs font-bold truncate ${
+              isDark ? 'text-white' : 'text-gray-900'
+            }`}
+          >
+            {t.title}
+          </span>
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${
+              isDark
+                ? 'bg-slate-800 text-slate-300'
+                : 'bg-gray-100 text-gray-600'
+            }`}
+          >
+            {mutations.length}
+          </span>
+          {cloudSynced && (
+            <Cloud className="w-3 h-3 text-emerald-500 shrink-0" title={t.synced} />
+          )}
+        </div>
+        <span
+          className={`flex items-center gap-1 text-[11px] font-medium shrink-0 ${
+            isDark ? 'text-slate-400' : 'text-gray-500'
+          }`}
+        >
+          {expanded ? t.hide : t.show}
+          {expanded ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
+        </span>
+      </button>
+
+      {expanded && (
+        <>
+          {/* Filter per bank + Tombol Sync & Download PDF */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedAccId('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                  selectedAccId === 'all'
+                    ? `bg-gradient-to-r ${theme?.btn || 'from-emerald-500 to-teal-500'} border-transparent text-white`
+                    : isDark
+                      ? 'bg-slate-950 border-slate-800 text-slate-400'
+                      : 'bg-gray-50 border-gray-200 text-gray-600'
+                }`}
+              >
+                {t.all}
+              </button>
+              {activeAccounts.map((acc) => (
+                <button
+                  key={acc.id}
+                  type="button"
+                  onClick={() => setSelectedAccId(acc.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                    selectedAccId === acc.id
+                      ? `bg-gradient-to-r ${theme?.btn || 'from-emerald-500 to-teal-500'} border-transparent text-white`
+                      : isDark
+                        ? 'bg-slate-950 border-slate-800 text-slate-400'
+                        : 'bg-gray-50 border-gray-200 text-gray-600'
+                  }`}
+                >
+                  {acc.name}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={syncAdminLogsWithTurso}
+                disabled={syncing}
+                className={`inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg border cursor-pointer transition ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-cyan-400 hover:bg-slate-700'
+                    : 'bg-cyan-50 border-cyan-200 text-cyan-700 hover:bg-cyan-100'
+                }`}
+              >
+                <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+                {syncing ? t.syncing : t.synced}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPDF}
+                disabled={mutations.length === 0}
+                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition disabled:opacity-40 ${
+                  isDark
+                    ? 'bg-rose-950/60 border-rose-800 text-rose-300 hover:bg-rose-900/60'
+                    : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                }`}
+              >
+                <FileDown className="w-3 h-3" />
+                {t.downloadPdf}
+              </button>
+            </div>
+          </div>
+
+          {/* Filter Jenis Mutasi & Rentang Tanggal ala Bank Asli */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl border ${
+              isDark ? 'bg-slate-950/40 border-slate-800' : 'bg-gray-50/80 border-gray-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { key: 'all', label: t.typeAll },
+                { key: 'income', label: t.typeIn },
+                { key: 'expense', label: t.typeOut },
+                { key: 'admin_fee', label: t.typeFee },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setTypeFilter(item.key)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer transition ${
+                    typeFilter === item.key
+                      ? 'bg-emerald-500 text-white'
+                      : isDark
+                        ? 'text-slate-400 hover:bg-slate-800'
+                        : 'text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Calendar className="w-3 h-3 text-slate-400" />
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                aria-label={t.from}
+                className={inputClass}
+              />
+              <span className="text-[10px] text-slate-400">-</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                aria-label={t.to}
+                className={inputClass}
+              />
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-0.5 text-[10px] text-rose-500 hover:underline cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  {t.resetFilter}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Ringkasan Masuk & Keluar sesuai filter */}
+          {mutations.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              <div
+                className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-[10px] ${
+                  isDark
+                    ? 'bg-emerald-950/20 border-emerald-900/40 text-emerald-300'
+                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-700'
+                }`}
+              >
+                <span>{t.totalIn}</span>
+                <span className="font-mono font-bold">
+                  +{refSym} {formatNum(totals.totalIn, refDecimals)}
+                </span>
+              </div>
+              <div
+                className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-[10px] ${
+                  isDark
+                    ? 'bg-rose-950/20 border-rose-900/40 text-rose-300'
+                    : 'bg-rose-50/70 border-rose-200 text-rose-700'
+                }`}
+              >
+                <span>{t.totalOut}</span>
+                <span className="font-mono font-bold">
+                  -{refSym} {formatNum(totals.totalOut, refDecimals)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Daftar mutasi */}
+          {mutations.length === 0 ? (
+            <p
+              className={`text-xs text-center py-4 ${
+                isDark ? 'text-slate-500' : 'text-gray-400'
+              }`}
+            >
+              {t.empty}
+            </p>
+          ) : (
+            <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+              {mutations.map((m) => {
+                const isInc = m.kind === 'income';
+                const isFee = m.kind === 'admin_fee';
+                const itemCurr = m.currency || 'IDR';
+                const itemDecimals =
+                  itemCurr === 'IDR' || itemCurr === 'JPY' || itemCurr === 'KRW' ? 0 : 2;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${
+                      isDark
+                        ? 'bg-slate-950/60 border-slate-800'
+                        : 'bg-gray-50 border-gray-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`p-1.5 rounded-lg shrink-0 ${
+                          isInc
+                            ? 'bg-emerald-500/15 text-emerald-500'
+                            : isFee
+                              ? 'bg-amber-500/15 text-amber-500'
+                              : 'bg-rose-500/15 text-rose-500'
+                        }`}
+                      >
+                        {isInc ? (
+                          <TrendingUp className="w-3.5 h-3.5" />
+                        ) : isFee ? (
+                          <Receipt className="w-3.5 h-3.5" />
+                        ) : (
+                          <TrendingDown className="w-3.5 h-3.5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-xs font-semibold truncate ${
+                            isDark ? 'text-white' : 'text-gray-900'
+                          }`}
+                        >
+                          {m.title}
+                        </div>
+                        <div
+                          className={`text-[10px] truncate ${
+                            isDark ? 'text-slate-400' : 'text-gray-500'
+                          }`}
+                        >
+                          {m.subtitle}
+                          {m.date ? ` • ${String(m.date).slice(0, 10)}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`text-xs font-bold font-mono shrink-0 ${
+                        isInc
+                          ? isDark
+                            ? 'text-emerald-400'
+                            : 'text-emerald-600'
+                          : isFee
+                            ? 'text-amber-500'
+                            : isDark
+                              ? 'text-rose-400'
+                              : 'text-rose-600'
+                      }`}
+                    >
+                      {isInc ? '+' : '-'}
+                      {getCurrencySymbolDynamic(itemCurr)} {formatNum(m.amount, itemDecimals)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
