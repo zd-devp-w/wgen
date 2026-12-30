@@ -160,29 +160,47 @@ export const adjustAccountBalance = async (
   txCurrency = null,
   liveRates = null
 ) => {
-  if (!accountId || !isAccountFeatureEnabled()) return;
+  if (!accountId || !isAccountFeatureEnabled()) return 0;
+
+  // 1. Ambil rates: prioritas parameter -> localStorage cache -> fetch live
+  let activeRates =
+    liveRates && Object.keys(liveRates).length > 0 ? liveRates : null;
+
+  if (!activeRates) {
+    try {
+      const cached = localStorage.getItem('wgen_cached_rates');
+      if (cached) activeRates = JSON.parse(cached);
+    } catch {}
+  }
+
+  if (!activeRates || !activeRates.IDR || !activeRates.JPY) {
+    activeRates = await fetchLiveExchangeRates().catch(() => activeRates);
+  }
+
   const accounts = getStoredAccounts();
   let updatedAcc = null;
+  let appliedDelta = 0;
 
   const next = accounts.map((acc) => {
     if (acc.id !== accountId) return acc;
 
     const rawDelta = Number(deltaAmount || 0);
     const accCurr = (acc.currency || 'IDR').toUpperCase();
-    const srcCurr = (txCurrency || accCurr).toUpperCase();
+    const srcCurr = String(txCurrency || accCurr).trim().toUpperCase();
 
-    // Konversi otomatis jika mata uang transaksi != mata uang akun
     let convertedDelta = rawDelta;
     if (srcCurr !== accCurr) {
       const sign = rawDelta < 0 ? -1 : 1;
       convertedDelta =
-        sign * convertCurrencyDynamic(Math.abs(rawDelta), srcCurr, accCurr, liveRates);
+        sign * convertCurrencyDynamic(Math.abs(rawDelta), srcCurr, accCurr, activeRates);
       if (['IDR', 'JPY', 'KRW'].includes(accCurr)) {
         convertedDelta = Math.round(convertedDelta);
       }
     }
 
-    const newBalance = Number(acc.balance || 0) + convertedDelta;
+    appliedDelta = convertedDelta;
+    const rawNext = Number(acc.balance || 0) + convertedDelta;
+    const newBalance = rawNext < 0 ? 0 : rawNext;
     updatedAcc = { ...acc, balance: newBalance, updated_at: new Date().toISOString() };
     return updatedAcc;
   });
@@ -201,6 +219,8 @@ export const adjustAccountBalance = async (
       console.warn('Turso adjustAccountBalance failed:', err?.message || err);
     }
   }
+
+  return appliedDelta;
 };
 // ================= KAMUS 5 BAHASA =================
 const TRANSLATIONS = {
@@ -568,13 +588,15 @@ export default function AccountInfo({
       return false;
     }
   });
-  const [baseCurrency, setBaseCurrency] = useState(() => {
+ const [baseCurrency, setBaseCurrency] = useState(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY_BASE_CURRENCY) || 'IDR';
+      const saved = localStorage.getItem(STORAGE_KEY_BASE_CURRENCY);
+      return CURRENCY_OPTIONS.includes(saved) ? saved : 'IDR';
     } catch {
       return 'IDR';
     }
   });
+
   const [liveRates, setLiveRates] = useState(() => {
     try {
       const raw = localStorage.getItem('wgen_cached_rates');
@@ -893,8 +915,10 @@ export default function AccountInfo({
 
     const totalBalance = activeAccounts.reduce((sum, acc) => {
       const amt = Number(acc.balance || 0);
-      if (multiCurrencyEnabled && acc.currency && acc.currency !== baseCurrency) {
-        const converted = convertCurrencyDynamic(amt, acc.currency, baseCurrency, liveRates);
+      const accCurr = (acc.currency || 'IDR').toUpperCase();
+      const targetCurr = (baseCurrency || 'IDR').toUpperCase();
+      if (accCurr !== targetCurr) {
+        const converted = convertCurrencyDynamic(amt, accCurr, targetCurr, liveRates);
         return sum + (Number.isFinite(converted) ? converted : 0);
       }
       return sum + amt;
@@ -951,20 +975,17 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
        return { totalBalance, totalIncome, totalExpense };
   }, [accounts, sourceTransactions, multiCurrencyEnabled, baseCurrency, liveRates]);
 
-  const mainCurrencyFromSettings =
-    localStorage.getItem('wgen_main_currency') || baseCurrency || 'IDR';
-
   const summaryDecimals = useMemo(() => {
     try {
       const opts = new Intl.NumberFormat('en', {
         style: 'currency',
-        currency: mainCurrencyFromSettings,
+        currency: baseCurrency,
       }).resolvedOptions();
       return opts.maximumFractionDigits ?? 0;
     } catch {
       return 0;
     }
-  }, [mainCurrencyFromSettings]);
+  }, [baseCurrency]);
 
   const openAddModal = () => {   
      setEditingId(null);
@@ -1387,12 +1408,18 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
               <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.baseCurrency}:</span>
               <select
                 value={baseCurrency}
-                onChange={(e) => setBaseCurrency(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBaseCurrency(val);
+                  try {
+                    localStorage.setItem(STORAGE_KEY_BASE_CURRENCY, val);
+                  } catch {}
+                }}
                 className={`text-xs border rounded-lg px-2 py-1 outline-none ${
                   isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'
                 }`}
-              >
-                {CURRENCY_OPTIONS.map((code) => (
+              > 
+                 {CURRENCY_OPTIONS.map((code) => (
                   <option key={code} value={code}>
                     {code}
                   </option>

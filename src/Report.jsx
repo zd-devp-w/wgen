@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   TrendingUp, TrendingDown, Info, ArrowRight, X, 
   Landmark, Banknote, CreditCard, Building2, Wallet, Zap,
-  FileText, ChevronLeft, ChevronRight
+  FileText, ChevronDown, ChevronUp
 } from 'lucide-react';
 
 // Turso Client & Firebase Auth
@@ -32,6 +32,11 @@ const getDynamicFontSize = (textLength) => {
   if (textLength > 13) return 'text-[9px] sm:text-[10px]';
   if (textLength > 10) return 'text-[10px] sm:text-xs';
   return 'text-xs sm:text-sm';
+};
+const getListFontSize = (textLength) => {
+  if (textLength > 20) return 'text-xs sm:text-sm';
+  if (textLength > 15) return 'text-sm sm:text-base';
+  return 'text-base sm:text-lg';
 };
 
 // Kamus terjemahan UI Report (di luar komponen agar tidak dibuat ulang setiap render)
@@ -273,13 +278,19 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
 
   // SWITCH MODE REPORT: 'operational' (Rutin) | 'asset' (Aset / Non-Operasional)
   const [reportNature, setReportNature] = useState('operational');
-  // State slide metode pembayaran & net balance per akun (klik < >)
-  const [expPayPage, setExpPayPage] = useState(0);
-  const [incPayPage, setIncPayPage] = useState(0);
-  const [fullExpPayPage, setFullExpPayPage] = useState(0);
-  const [fullIncPayPage, setFullIncPayPage] = useState(0);
-  const [netPayPage, setNetPayPage] = useState(0);
-  const [fullNetPayPage, setFullNetPayPage] = useState(0);
+  // State minimize/expand untuk semua section metode pembayaran & net balance
+  const [openSections, setOpenSections] = useState({
+    expPay: true,
+    incPay: true,
+    netPay: true,
+    fullExpPay: true,
+    fullIncPay: true,
+    fullNetPay: true,
+  });
+
+  const toggleSection = (key) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
   // Filter tanggal default KOSONG agar tidak membatasi data
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -728,7 +739,7 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
     );
   };
 
-  const renderPaymentSection = (title, summaryObj, isExpense, pageIndex, setPageIndex) => {
+  const renderPaymentSection = (title, summaryObj, isExpense, sectionKey) => {
     const sectionKeys = Array.from(
       new Set([
         ...paymentMethodsList.map((p) => p.key),
@@ -753,107 +764,55 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
       return { key, label: strKey, icon: CreditCard };
     });
 
-    const perPage = 4;
-    const pages = [];
-    for (let i = 0; i < sectionItems.length; i += perPage) {
-      pages.push(sectionItems.slice(i, i + perPage));
-    }
-
-    const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
-    const canPrev = safeIdx > 0;
-    const canNext = safeIdx < pages.length - 1;
+    const isOpen = openSections[sectionKey] !== false;
 
     return (
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => toggleSection(sectionKey)}
+          className="flex items-center justify-between gap-2 w-full text-left cursor-pointer group"
+        >
           <h3 className={`font-extrabold text-xs bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
             {title}
           </h3>
+          <span className="p-1 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white transition">
+            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </span>
+        </button>
 
-          {pages.length > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
-                disabled={!canPrev}
-                className={`p-1 rounded-full border transition cursor-pointer ${
-                  canPrev
-                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
-                disabled={!canNext}
-                className={`p-1 rounded-full border transition cursor-pointer ${
-                  canNext
-                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                }`}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
+        {isOpen && (
+          <div className="flex flex-col gap-2">
+            {sectionItems.map(({ key, label, icon: IconComp }) => {
+              const val = summaryObj[key] || 0;
+              const colorClass = isExpense ? 'text-rose-500' : 'text-emerald-500';
+              const sign = isExpense ? '-' : '+';
+              const valStr = `${sign}${currencySymbol}${val.toLocaleString()}`;
 
-        <div className="overflow-hidden">
-          <div
-            className="flex transition-transform duration-300 ease-out"
-            style={{ transform: `translateX(-${safeIdx * 100}%)` }}
-          >
-            {pages.map((pageItems, pIdx) => (
-              <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
-                {pageItems.map(({ key, label, icon: IconComp }) => {
-                  const val = summaryObj[key] || 0;
-                  const colorClass = isExpense ? 'text-rose-500' : 'text-emerald-500';
-                  const sign = isExpense ? '-' : '+';
-                  const valStr = `${sign}${currencySymbol}${val.toLocaleString()}`;
-
-                  return (
-                    <div
-                      key={key}
-                      className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1.5 min-w-0"
-                    >
-                      <div className={`flex items-center gap-1.5 ${colorClass}`}>
-                        <IconComp className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 truncate">
-                          {label}
-                        </span>
-                      </div>
-                      <span className={`font-extrabold leading-tight break-all ${getDynamicFontSize(valStr.length)} ${colorClass}`}>
-                        {valStr}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {pages.length > 1 && (
-          <div className="flex items-center justify-center gap-1.5 pt-0.5">
-            {pages.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setPageIndex(idx)}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                  idx === safeIdx ? `w-4 bg-gradient-to-r ${currentTheme.btn}` : 'w-1.5 bg-gray-300 dark:bg-gray-700'
-                }`}
-              />
-            ))}
+              return (
+                <div
+                  key={key}
+                  className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 px-3.5 py-3 rounded-2xl flex items-center justify-between gap-3 min-w-0"
+                >
+                  <div className={`flex items-center gap-2 min-w-0 ${colorClass}`}>
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300 truncate">
+                      {label}
+                    </span>
+                  </div>
+                  <span className={`font-extrabold leading-tight whitespace-nowrap shrink-0 ${getListFontSize(valStr.length)} ${colorClass}`}>
+                    {valStr}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
     );
   };
 
-  const renderNetBalanceByAccount = (title, incSummary, expSummary, pageIndex, setPageIndex) => {
+  const renderNetBalanceByAccount = (title, incSummary, expSummary, sectionKey) => {
     const allKeys = Array.from(
       new Set([
         ...paymentMethodsList.map((p) => p.key),
@@ -882,104 +841,52 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
       return { key, label, icon, inc, exp, net: inc - exp };
     });
 
-    const perPage = 4;
-    const pages = [];
-    for (let i = 0; i < items.length; i += perPage) {
-      pages.push(items.slice(i, i + perPage));
-    }
-
-    const safeIdx = Math.min(pageIndex, Math.max(pages.length - 1, 0));
-    const canPrev = safeIdx > 0;
-    const canNext = safeIdx < pages.length - 1;
+    const isOpen = openSections[sectionKey] !== false;
 
     return (
       <div className="flex flex-col gap-2.5 pt-3 border-t border-gray-200 dark:border-gray-800 mt-2">
-        <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => toggleSection(sectionKey)}
+          className="flex items-center justify-between gap-2 w-full text-left cursor-pointer group"
+        >
           <span className={`text-[11px] font-extrabold bg-gradient-to-r ${currentTheme.gradText} bg-clip-text text-transparent`}>
             {title}
           </span>
-          {pages.length > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPageIndex(Math.max(0, safeIdx - 1))}
-                disabled={!canPrev}
-                className={`p-1 rounded-full border transition cursor-pointer ${
-                  canPrev
-                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPageIndex(Math.min(pages.length - 1, safeIdx + 1))}
-                disabled={!canNext}
-                className={`p-1 rounded-full border transition cursor-pointer ${
-                  canNext
-                    ? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'
-                    : 'opacity-30 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed'
-                }`}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
+          <span className="p-1 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white transition">
+            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </span>
+        </button>
 
-        <div className="overflow-hidden">
-          <div
-            className="flex transition-transform duration-300 ease-out"
-            style={{ transform: `translateX(-${safeIdx * 100}%)` }}
-          >
-            {pages.map((pageItems, pIdx) => (
-              <div key={pIdx} className="w-full flex-shrink-0 grid grid-cols-2 gap-2.5">
-                {pageItems.map(({ key, label, icon: IconComp, inc, exp, net }) => {
-                  const netStr = `${net >= 0 ? '+' : '-'}${currencySymbol}${Math.abs(net).toLocaleString()}`;
-                  const detailStr = `+${currencySymbol}${inc.toLocaleString()} · -${currencySymbol}${exp.toLocaleString()}`;
+        {isOpen && (
+          <div className="flex flex-col gap-2">
+            {items.map(({ key, label, icon: IconComp, inc, exp, net }) => {
+              const netStr = `${net >= 0 ? '+' : '-'}${currencySymbol}${Math.abs(net).toLocaleString()}`;
+              const detailStr = `+${currencySymbol}${inc.toLocaleString()} · -${currencySymbol}${exp.toLocaleString()}`;
 
-                  return (
-                    <div
-                      key={key}
-                      className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 p-3 rounded-2xl flex flex-col gap-1 min-w-0"
-                    >
-                      <div className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
-                        <IconComp className={`w-3.5 h-3.5 shrink-0 ${currentTheme.icon}`} />
-                        <span className="text-[10px] font-bold truncate">{label}</span>
-                      </div>
-                      <span className={`font-extrabold leading-tight break-all ${getDynamicFontSize(netStr.length)} ${net >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                        {netStr}
-                      </span>
-                      <span className={`text-gray-400 leading-tight truncate ${detailStr.length > 26 ? 'text-[8px]' : 'text-[9px]'}`}>
-                        {detailStr}
-                      </span>
+              return (
+                <div
+                  key={key}
+                  className="bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 px-3.5 py-3 rounded-2xl flex items-center justify-between gap-3 min-w-0"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <IconComp className={`w-4 h-4 shrink-0 ${currentTheme.icon}`} />
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-bold text-gray-700 dark:text-gray-300 truncate">{label}</span>
+                      <span className="text-[10px] text-gray-400 leading-tight truncate">{detailStr}</span>
                     </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {pages.length > 1 && (
-          <div className="flex items-center justify-center gap-1.5 pt-0.5">
-            {pages.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setPageIndex(idx)}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                  idx === safeIdx ? `w-4 bg-gradient-to-r ${currentTheme.btn}` : 'w-1.5 bg-gray-300 dark:bg-gray-700'
-                }`}
-              />
-            ))}
+                  </div>
+                  <span className={`font-extrabold leading-tight whitespace-nowrap shrink-0 ${getListFontSize(netStr.length)} ${net >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                    {netStr}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
     );
   };
-
   return (
     <div className="flex flex-col gap-6 max-w-xl mx-auto w-full pb-16 text-gray-800 dark:text-gray-200 relative">
       
@@ -1072,13 +979,12 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
         </div>
       </div>
 
-      {/* METODE PEMBAYARAN (4 KARTU / HALAMAN + SWIPE & KLIK < >) */}
+      {/* METODE PEMBAYARAN (LIST KE BAWAH 1-1 + MINIMIZE) */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-5">
-        {renderPaymentSection(t.paymentExpenseSummary, paymentExpenseSummary, true, expPayPage, setExpPayPage)}
+        {renderPaymentSection(t.paymentExpenseSummary, paymentExpenseSummary, true, 'expPay')}
         <div className="border-t border-gray-200 dark:border-gray-800"></div>
-        {renderPaymentSection(t.paymentIncomeSummary, paymentIncomeSummary, false, incPayPage, setIncPayPage)}
+        {renderPaymentSection(t.paymentIncomeSummary, paymentIncomeSummary, false, 'incPay')}
       </div>
-
       {/* DIAGRAM BATANG PEMASUKAN VS PENGELUARAN */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 rounded-3xl shadow-sm flex flex-col gap-4">
         <div className="flex justify-between items-center min-h-[32px]">
@@ -1334,12 +1240,11 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
           <span className="text-[11px] text-gray-500 pt-1">{t.income} {currencySymbol}{totalIncome.toLocaleString()} · {t.expense} {currencySymbol}{totalExpense.toLocaleString()}</span>
         </div>
 
-        {renderNetBalanceByAccount(
+       {renderNetBalanceByAccount(
           `${t.savYear} (${reportNature === 'operational' ? t.modeOperational : t.modeAsset})`,
           paymentIncomeSummary,
           paymentExpenseSummary,
-          netPayPage,
-          setNetPayPage
+          'netPay'
         )}
       </div>
 
@@ -1408,12 +1313,11 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                     <span className="text-rose-500">{t.expense}: -{currencySymbol}{fullYearReport.totalExpense.toLocaleString()}</span>
                   </div>
 
-                  {renderNetBalanceByAccount(
+                 {renderNetBalanceByAccount(
                     `${t.savYear} (${formatYearByLang(currentYear)})`,
                     fullYearReport.paymentIncomeSummary,
                     fullYearReport.paymentExpenseSummary,
-                    fullNetPayPage,
-                    setFullNetPayPage
+                    'fullNetPay'
                   )}
                 </div>
 
@@ -1423,16 +1327,14 @@ export default function Report({ mainCurrency, language, twoToneTheme }) {
                     `${t.paymentExpenseSummary} (${formatYearByLang(currentYear)})`,
                     fullYearReport.paymentExpenseSummary,
                     true,
-                    fullExpPayPage,
-                    setFullExpPayPage
+                    'fullExpPay'
                   )}
                   <div className="border-t border-gray-200 dark:border-gray-800"></div>
                   {renderPaymentSection(
                     `${t.paymentIncomeSummary} (${formatYearByLang(currentYear)})`,
                     fullYearReport.paymentIncomeSummary,
                     false,
-                    fullIncPayPage,
-                    setFullIncPayPage
+                    'fullIncPay'
                   )}
                 </div>
 

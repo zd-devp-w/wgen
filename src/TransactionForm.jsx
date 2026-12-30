@@ -405,7 +405,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
 
         if (targetAccountId) {
           const delta = type === 'income' ? parseFloat(amount) : -parseFloat(amount);
-          await adjustAccountBalance(targetAccountId, delta, userId);
+          await adjustAccountBalance(targetAccountId, delta, userId, mainCurrency);
         }
       }
 

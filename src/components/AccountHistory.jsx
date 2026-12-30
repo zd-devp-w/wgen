@@ -56,6 +56,10 @@ const LABELS = {
     generatedAt: 'Dicetak pada',
     popupBlocked: 'Popup diblokir browser. Izinkan popup untuk download PDF.',
     generatedFooter: 'WGen Note • E-Statement Dibuat Otomatis',
+    seeAll: 'Lihat Semua (max 100)',
+    showLast30: 'Kembali ke 30 Hari',
+    badge30d: '30 Hari Terakhir',
+    badgeAll: 'Semua (max 100)',
   },
   jp: {
     title: '口座取引履歴',
@@ -88,6 +92,10 @@ const LABELS = {
     generatedAt: '出力日時',
     popupBlocked: 'ポップアップがブロックされました。PDFをダウンロードするには許可してください。',
     generatedFooter: 'WGen Note • 自動生成された取引明細表',
+    seeAll: 'すべて表示 (最大100件)',
+    showLast30: '直近30日に戻す',
+    badge30d: '直近30日',
+    badgeAll: 'すべて (最大100件)',
   },
   en: {
     title: 'Account History',
@@ -120,6 +128,10 @@ const LABELS = {
     generatedAt: 'Generated at',
     popupBlocked: 'Popup blocked by browser. Please allow popups to download PDF.',
     generatedFooter: 'WGen Note • E-Statement Generated Automatically',
+    seeAll: 'See All (max 100)',
+    showLast30: 'Back to 30 Days',
+    badge30d: 'Last 30 Days',
+    badgeAll: 'All (max 100)',
   },
   ar: {
     title: 'سجل معاملات الحساب',
@@ -152,6 +164,10 @@ const LABELS = {
     generatedAt: 'تاريخ الإصدار',
     popupBlocked: 'تم حظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة لتحميل PDF.',
     generatedFooter: 'WGen Note • كشف حساب إلكتروني تم إنشاؤه تلقائيًا',
+    seeAll: 'عرض الكل (بحد أقصى 100)',
+    showLast30: 'العودة إلى 30 يومًا',
+    badge30d: 'آخر 30 يومًا',
+    badgeAll: 'الكل (بحد أقصى 100)',
   },
   cn: {
     title: '账户交易明细',
@@ -184,6 +200,10 @@ const LABELS = {
     generatedAt: '生成时间',
     popupBlocked: '弹窗被浏览器拦截，请允许弹窗以下载 PDF。',
     generatedFooter: 'WGen Note • 系统自动生成的电子对账单',
+    seeAll: '查看全部 (最多100条)',
+    showLast30: '返回最近30天',
+    badge30d: '最近30天',
+    badgeAll: '全部 (最多100条)',
   },
 };
 
@@ -195,14 +215,24 @@ const formatNum = (val, decimals = 0) => {
     maximumFractionDigits: decimals,
   });
 };
-// Otomatis perkecil font judul mutasi jika lebih dari 18 karakter (termasuk simbol)
+
+// Otomatis perkecil font judul mutasi jika lebih dari 18 karakter
 const getTitleSizeClass = (text) => {
   const len = String(text || '').length;
-  if (len > 30) return 'text-[9.5px] leading-tight';
+  if (len > 30) return 'text-[10px] leading-tight';
   if (len > 24) return 'text-[10.5px] leading-tight';
   if (len > 18) return 'text-[11px] leading-tight';
   return 'text-xs';
 };
+// Otomatis perkecil font nominal jika panjang (banyak angka 0)
+const getAmountSizeClass = (text) => {
+  const len = String(text || '').length;
+  if (len > 18) return 'text-[9.5px]';
+  if (len > 15) return 'text-[10px]';
+  if (len > 12) return 'text-[11px]';
+  return 'text-xs';
+};
+
 export const ensureAdminLogsTable = async () => {
   if (!turso) return;
   try {
@@ -256,6 +286,12 @@ const extractTxDate = (tx, decFn) => {
   return dec;
 };
 
+const getDateDaysAgo = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+};
+
 export default function AccountHistory({
   accounts = [],
   transactions = [],
@@ -276,6 +312,7 @@ export default function AccountHistory({
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [showAllMode, setShowAllMode] = useState(false); // false = 30 hari terakhir (all items), true = max 100 semua periode
   const [expanded, setExpanded] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
@@ -429,15 +466,18 @@ export default function AccountHistory({
     }
   }, [userId, adminLogs.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mutations = useMemo(() => {
+  const { mutations, hasOlderOrMore } = useMemo(() => {
     const targetAcc =
       selectedAccId === 'all'
         ? null
         : activeAccounts.find((a) => a.id === selectedAccId);
 
-    const activeNames = activeAccounts
-      .map((a) => String(a.name || '').trim().toLowerCase())
-      .filter(Boolean);
+    const formatAccBadge = (acc) => {
+      if (!acc) return '';
+      const num = acc.number ? `(${acc.number})` : '';
+      const owner = acc.ownerName ? ` - ${acc.ownerName}` : '';
+      return `${acc.name} ${num}${owner}`.replace(/\s+/g, ' ').trim();
+    };
 
     const txList = [];
     transactions.forEach((tx, idx) => {
@@ -453,18 +493,24 @@ export default function AccountHistory({
         matched =
           pm === tn ||
           pm === `cash - wd: ${tn}` ||
+          pm === `cash - dep: ${tn}` ||
           pm.includes(tn) ||
           tn.includes(pm);
       } else {
-        matched = activeNames.some(
-          (accName) =>
+        matched = activeAccounts.some((acc) => {
+          const accName = String(acc.name || '').trim().toLowerCase();
+          if (!accName) return false;
+          return (
             pm === accName ||
             pm === `cash - wd: ${accName}` ||
+            pm === `cash - dep: ${accName}` ||
             pm.includes(accName) ||
             accName.includes(pm)
-        );
+          );
+        });
       }
       if (!matched) return;
+
       const rawAmt = parseFloat(tx.amount || tx.nominal || tx.total) || 0;
       if (!rawAmt) return;
 
@@ -480,23 +526,72 @@ export default function AccountHistory({
         String(tx.category || '').toLowerCase().includes('transfer') ||
         String(tx.id || '').startsWith('trf_');
 
+      const matchedAcc =
+        targetAcc ||
+        activeAccounts.find((acc) => {
+          const accName = String(acc.name || '').trim().toLowerCase();
+          return (
+            accName &&
+            (pm === accName ||
+              pm === `cash - wd: ${accName}` ||
+              pm === `cash - dep: ${accName}` ||
+              pm.includes(accName) ||
+              accName.includes(pm))
+          );
+        });
+
+     const transferTitle = isTransfer && tx.note
+        ? tx.note.split('•')[0].trim()
+        : tx.category
+          ? getTranslatedCategory(tx.category, lang)
+          : tx.payment_method || 'Transaction';
+
+      // Bangun rute persis seperti Admin Fee: "Bank Mandiri (112) → BCA (0893)"
+      let routeSubtitle = '';
+      if (isTransfer) {
+        // 1. Cek apakah ada feeLog pasangannya di tanggal yang sama (pasti sama persis!)
+        const txDateStr = extractTxDate(tx, safeDec);
+        const matchingFee = adminLogs.find(
+          (l) =>
+            (l.feeType === 'transfer_fee' || String(l.id || '').startsWith('trf_fee_')) &&
+            l.accountName &&
+            extractTxDate(l, safeDec) === txDateStr
+        );
+        if (matchingFee?.accountName) {
+          routeSubtitle = matchingFee.accountName;
+        } else if (transferTitle.includes('→')) {
+          // 2. Fallback: parse nama bank kiri & kanan dari "BI-Fast: Bank Mandiri → BCA"
+          const afterColon = transferTitle.includes(':')
+            ? transferTitle.split(':').slice(1).join(':').trim()
+            : transferTitle;
+          const [fromRaw, toRaw] = afterColon.split('→').map((s) => s.trim());
+          const findAcc = (name) =>
+            activeAccounts.find(
+              (a) => String(a.name || '').trim().toLowerCase() === String(name || '').toLowerCase()
+            );
+          const fromAcc = findAcc(fromRaw);
+          const toAcc = findAcc(toRaw);
+          const fmtShort = (acc, fallback) => {
+            if (!acc) return fallback || '';
+            const last4 = acc.number ? String(acc.number).slice(-4) : '';
+            return last4 ? `${acc.name} (${last4})` : acc.name;
+          };
+          routeSubtitle = `${fmtShort(fromAcc, fromRaw)} → ${fmtShort(toAcc, toRaw)}`;
+        }
+      }
+
       txList.push({
         id: tx.id || `tx_${idx}`,
         kind: isIncome ? 'income' : 'expense',
-        title: isTransfer && tx.note
-          ? tx.note.split('•')[0].trim()
-          : tx.category
-            ? getTranslatedCategory(tx.category, lang)
-            : tx.payment_method || 'Transaction',
-        subtitle: isTransfer
-          ? (tx.note && tx.note.includes('•') ? tx.note.split('•').slice(1).join('•').trim() : tx.payment_method || '')
-          : tx.payment_method || '',
+        title: transferTitle,
+        subtitle: routeSubtitle || (matchedAcc ? formatAccBadge(matchedAcc) : (tx.payment_method || '')),
+        detail: '',
         note: tx.note || '',
         amount: amt,
         currency: displayCurr,
         date: extractTxDate(tx, safeDec),
       });
-     });
+    });
 
     const validAccIds = new Set(activeAccounts.map((a) => a.id));
 
@@ -530,6 +625,8 @@ export default function AccountHistory({
                   ? '转账手续费'
                   : 'Transfer Fee';
 
+        const feeAcc = activeAccounts.find((a) => a.id === log.accountId);
+
         return {
           id: log.id,
           kind: 'admin_fee',
@@ -538,7 +635,10 @@ export default function AccountHistory({
             : isTransferFee
               ? `${log.methodName ? `${log.methodName} • ` : ''}${transferFeeLabel}`
               : t.adminFee,
-          subtitle: log.accountName || '',
+          subtitle: isTransferFee && log.accountName
+            ? log.accountName
+            : (feeAcc ? formatAccBadge(feeAcc) : (log.accountName || '')),
+          detail: '',
           note: '',
           amount: amt,
           currency: displayCurr,
@@ -546,7 +646,7 @@ export default function AccountHistory({
         };
       });
 
-    return [...txList, ...feeList]
+    const allSorted = [...txList, ...feeList]
       .filter((m) => {
         if (typeFilter !== 'all' && m.kind !== typeFilter) return false;
         const dStr = String(m.date || '').slice(0, 10);
@@ -556,6 +656,28 @@ export default function AccountHistory({
         return true;
       })
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+    const manualDateActive = Boolean(dateFrom || dateTo);
+    const cutoff30d = getDateDaysAgo(30);
+
+    // Jika mode 30 hari & tidak ada filter tanggal manual:
+    // tampilkan SEMUA transaksi dalam 30 hari terakhir (walau ada 100+ tetap tampil semua)
+    if (!showAllMode && !manualDateActive) {
+      const within30 = allSorted.filter((m) => {
+        const dStr = String(m.date || '').slice(0, 10);
+        return !dStr || dStr >= cutoff30d;
+      });
+      return {
+        mutations: within30,
+        hasOlderOrMore: allSorted.length > within30.length,
+      };
+    }
+
+    // Jika mode See All (atau filter tanggal manual): batasi maksimal 100 item terbaru
+    return {
+      mutations: allSorted.slice(0, 100),
+      hasOlderOrMore: allSorted.length > 0,
+    };
   }, [
     selectedAccId,
     activeAccounts,
@@ -564,6 +686,7 @@ export default function AccountHistory({
     typeFilter,
     dateFrom,
     dateTo,
+    showAllMode,
     multiCurrencyEnabled,
     baseCurrency,
     liveRates,
@@ -595,6 +718,7 @@ export default function AccountHistory({
     setTypeFilter('all');
     setDateFrom('');
     setDateTo('');
+    setShowAllMode(false);
   };
 
   const handleDownloadPDF = async () => {
@@ -607,7 +731,11 @@ export default function AccountHistory({
       : t.all;
     const ownerLabel = targetAcc?.ownerName || '-';
     const periodLabel =
-      dateFrom || dateTo ? `${dateFrom || '...'} — ${dateTo || '...'}` : t.allPeriod;
+      dateFrom || dateTo
+        ? `${dateFrom || '...'} — ${dateTo || '...'}`
+        : showAllMode
+          ? t.badgeAll
+          : t.badge30d;
 
     const rowsHtml = mutations
       .map((m) => {
@@ -621,7 +749,7 @@ export default function AccountHistory({
         return `
           <tr>
             <td>${String(m.date || '-').slice(0, 10)}</td>
-            <td><strong>${m.title}</strong><br/><span class="sub">${m.subtitle || ''}${m.note ? ` • ${m.note}` : ''}</span></td>
+            <td><strong>${m.title}</strong><br/><span class="sub">${m.subtitle || ''}${m.detail ? ` • ${m.detail}` : ''}${m.note && !m.detail ? ` • ${m.note}` : ''}</span></td>
             <td><span class="badge" style="color:${color};border-color:${color}33;background:${color}12">${typeLabel}</span></td>
             <td class="amt" style="color:${color}">${isInc ? '+' : '-'}${sym} ${formatNum(m.amount, dec)}</td>
           </tr>
@@ -922,6 +1050,21 @@ export default function AccountHistory({
                   {item.label}
                 </button>
               ))}
+              {!dateFrom && !dateTo && (
+                <span
+                  className={`ml-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md ${
+                    showAllMode
+                      ? isDark
+                        ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-800/60'
+                        : 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                      : isDark
+                        ? 'bg-slate-800 text-slate-300'
+                        : 'bg-gray-200/80 text-gray-600'
+                  }`}
+                >
+                  {showAllMode ? t.badgeAll : t.badge30d}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -941,7 +1084,7 @@ export default function AccountHistory({
                 aria-label={t.to}
                 className={inputClass}
               />
-              {hasActiveFilter && (
+              {(hasActiveFilter || showAllMode) && (
                 <button
                   type="button"
                   onClick={resetFilters}
@@ -994,7 +1137,7 @@ export default function AccountHistory({
               {t.empty}
             </p>
           ) : (
-            <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
               {mutations.map((m) => {
                 const isInc = m.kind === 'income';
                 const isFee = m.kind === 'admin_fee';
@@ -1004,15 +1147,15 @@ export default function AccountHistory({
                 return (
                   <div
                     key={m.id}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${
+                    className={`flex items-start justify-between gap-2 p-2.5 rounded-xl border ${
                       isDark
                         ? 'bg-slate-950/60 border-slate-800'
                         : 'bg-gray-50 border-gray-100'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <div
-                        className={`p-1.5 rounded-lg shrink-0 ${
+                        className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
                           isInc
                             ? 'bg-emerald-500/15 text-emerald-500'
                             : isFee
@@ -1028,46 +1171,80 @@ export default function AccountHistory({
                           <TrendingDown className="w-3.5 h-3.5" />
                         )}
                       </div>
-                      <div className="min-w-0">
-                       <div
-                          className={`${getTitleSizeClass(m.title)} font-semibold truncate ${
+                      <div className="min-w-0 flex-1">
+                        {/* Baris 1: Judul */}
+                        <div
+                          className={`${getTitleSizeClass(m.title)} font-semibold leading-snug break-words ${
                             isDark ? 'text-white' : 'text-gray-900'
                           }`}
                         >
                           {m.title}
                         </div>
+                        {/* Baris 2: Nama Bank + No. Rek + Pemilik (wrap, tidak kepotong) */}
                         <div
-                          className={`text-[10px] truncate ${
-                            isDark ? 'text-slate-400' : 'text-gray-500'
+                          className={`text-[10px] leading-tight mt-0.5 break-words ${
+                            isDark ? 'text-slate-300' : 'text-gray-600'
                           }`}
                         >
                           {m.subtitle}
-                          {m.date ? ` • ${String(m.date).slice(0, 10)}` : ''}
+                        </div>
+                        {/* Baris 3: Rute transfer (kalau ada) + Tanggal selalu utuh */}
+                        <div
+                          className={`text-[9.5px] mt-0.5 flex flex-wrap items-center gap-x-1.5 ${
+                            isDark ? 'text-slate-500' : 'text-gray-400'
+                          }`}
+                        >
+                          {m.detail && <span>{m.detail}</span>}
+                          {m.date && (
+                            <span className="font-mono shrink-0">
+                              {m.detail ? '• ' : ''}{String(m.date).slice(0, 10)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    <span
-                      className={`text-xs font-bold font-mono shrink-0 ${
-                        isInc
-                          ? isDark
-                            ? 'text-emerald-400'
-                            : 'text-emerald-600'
-                          : isFee
-                            ? 'text-amber-500'
-                            : isDark
-                              ? 'text-rose-400'
-                              : 'text-rose-600'
-                      }`}
-                    >
-                      {maskMoney(
+                   {(() => {
+                      const amtText = maskMoney(
                         `${isInc ? '+' : '-'}${getCurrencySymbolDynamic(itemCurr)} ${formatNum(m.amount, itemDecimals)}`
-                      )}
-                    </span>
-                  </div>
+                      );
+                      return (
+                        <span
+                          className={`${getAmountSizeClass(amtText)} font-bold font-mono shrink-0 pt-0.5 ${
+                            isInc
+                              ? isDark
+                                ? 'text-emerald-400'
+                                : 'text-emerald-600'
+                              : isFee
+                                ? 'text-amber-500'
+                                : isDark
+                                  ? 'text-rose-400'
+                                  : 'text-rose-600'
+                          }`}
+                        >
+                          {amtText}
+                        </span>
+                      );
+                    })()}            
+                   </div>
                 );
               })}
             </div>
+          )}
+
+          {/* Tombol See All (max 100) / Kembali ke 30 Hari */}
+          {!dateFrom && !dateTo && (hasOlderOrMore || showAllMode) && (
+            <button
+              type="button"
+              onClick={() => setShowAllMode((v) => !v)}
+              className={`w-full py-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                isDark
+                  ? 'bg-slate-800/80 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                  : 'bg-gray-50 border-gray-200 text-cyan-700 hover:bg-gray-100'
+              }`}
+            >
+              {showAllMode ? t.showLast30 : t.seeAll}
+            </button>
           )}
         </>
       )}

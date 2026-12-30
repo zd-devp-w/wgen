@@ -1180,12 +1180,18 @@ const reverseTransactionBalance = async (trx, userId) => {
 
   const isInc = normalizeType(trx.type) === 'income';
   const amt = parseFloat(trx.amount) || 0;
-  const converted = convertCurrency(amt, trx.currency || mainCurrency, linkedAcc.currency || 'IDR');
-  // Jika income dihapus -> saldo dikurangi. Jika expense dihapus -> saldo ditambah (dikembalikan).
-  const reverseDelta = isInc ? -converted : converted;
-  await adjustAccountBalance(linkedAcc.id, reverseDelta, userId);
-};
+  // Jika income dihapus -> saldo dikurangi (-amt). Jika expense dihapus -> saldo ditambah (+amt).
+  const rawReverseDelta = isInc ? -amt : amt;
 
+  // Biarkan adjustAccountBalance yang mengonversi dari trx.currency -> linkedAcc.currency (1x konversi saja!)
+  await adjustAccountBalance(
+    linkedAcc.id,
+    rawReverseDelta,
+    userId,
+    trx.currency || mainCurrency,
+    liveRates
+  );
+};
   const handleSaveEdit = async () => {
     if (!editingTrx) return;
 
@@ -1317,7 +1323,7 @@ const reverseTransactionBalance = async (trx, userId) => {
         if (oldTrx) {
           const oldAcc = findLinkedAccount(oldTrx.payment_method);
           const newAcc = findLinkedAccount(updatedData.payment_method);
-          
+
           const oldIsInc = normalizeType(oldTrx.type) === 'income';
           const newIsInc = normalizeType(updatedData.type) === 'income';
 
@@ -1326,16 +1332,26 @@ const reverseTransactionBalance = async (trx, userId) => {
 
           // 1. Batalkan (reverse) efek transaksi LAMA ke rekening LAMA
           if (oldAcc) {
-            const oldConverted = convertCurrency(oldAmt, oldTrx.currency || mainCurrency, oldAcc.currency || 'IDR');
-            const reverseDelta = oldIsInc ? -oldConverted : oldConverted;
-            await adjustAccountBalance(oldAcc.id, reverseDelta, currentUser.uid);
+            const oldReverseDelta = oldIsInc ? -oldAmt : oldAmt;
+            await adjustAccountBalance(
+              oldAcc.id,
+              oldReverseDelta,
+              currentUser.uid,
+              oldTrx.currency || mainCurrency,
+              liveRates
+            );
           }
 
           // 2. Terapkan efek transaksi BARU ke rekening BARU
           if (newAcc) {
-            const newConverted = convertCurrency(newAmt, updatedData.currency || mainCurrency, newAcc.currency || 'IDR');
-            const applyDelta = newIsInc ? newConverted : -newConverted;
-            await adjustAccountBalance(newAcc.id, applyDelta, currentUser.uid);
+            const newApplyDelta = newIsInc ? newAmt : -newAmt;
+            await adjustAccountBalance(
+              newAcc.id,
+              newApplyDelta,
+              currentUser.uid,
+              updatedData.currency || mainCurrency,
+              liveRates
+            );
           }
         }
       }
