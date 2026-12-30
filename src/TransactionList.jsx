@@ -956,6 +956,24 @@ const getPaymentMethodLabel = (pmKey, lang) => {
 
       alert(t.successDelete);
       fetchTransactions(); // Refresh UI dari DB lokal
+      // 🧹 Sinkron hapus pasangan di wgen_admin_fee_logs jika ini transaksi admin/penalti
+      const strId = String(targetId);
+      if (strId.startsWith('tx_fee_') || strId.startsWith('tx_pending_') || strId.startsWith('tx_pen_')) {
+        const logId = strId.replace(/^tx_/, '');
+        try {
+          const rawLogs = JSON.parse(localStorage.getItem('wgen_admin_fee_logs_v1') || '[]');
+          const filteredLogs = rawLogs.filter((l) => String(l.id) !== logId);
+          localStorage.setItem('wgen_admin_fee_logs_v1', JSON.stringify(filteredLogs));
+        } catch {}
+
+        if (navigator.onLine && currentUser) {
+          await turso.execute({
+            sql: `DELETE FROM wgen_admin_fee_logs WHERE id = ? AND user_id = ?`,
+            args: [logId, currentUser.uid],
+          }).catch(() => {});
+        }
+        window.dispatchEvent(new Event('accounts-updated'));
+      }
     } catch (error) {
       console.error('Gagal menghapus transaksi:', error);
       alert(t.failDelete + error.message);
@@ -1015,6 +1033,15 @@ const getPaymentMethodLabel = (pmKey, lang) => {
       }
 
       alert(t.successDelete);
+      // 🧹 Kosongkan semua log admin fee & penalti agar AccountHistory ikut bersih
+      localStorage.removeItem('wgen_admin_fee_logs_v1');
+      if (navigator.onLine && currentUser) {
+        await turso.execute({
+          sql: `DELETE FROM wgen_admin_fee_logs WHERE user_id = ?`,
+          args: [currentUser.uid],
+        }).catch(() => {});
+      }
+      window.dispatchEvent(new Event('accounts-updated'));
     } catch (error) {
       alert(t.failDelete + error.message);
     }
@@ -1098,6 +1125,27 @@ const getPaymentMethodLabel = (pmKey, lang) => {
       }
 
       alert(t.successDelete);
+      // 🧹 Sinkron hapus pasangan di wgen_admin_fee_logs untuk item yang terfilter
+      const adminLogIds = idsToDelete
+        .filter((id) => id.startsWith('tx_fee_') || id.startsWith('tx_pending_') || id.startsWith('tx_pen_'))
+        .map((id) => id.replace(/^tx_/, ''));
+
+      if (adminLogIds.length > 0) {
+        try {
+          const rawLogs = JSON.parse(localStorage.getItem('wgen_admin_fee_logs_v1') || '[]');
+          const filteredLogs = rawLogs.filter((l) => !adminLogIds.includes(String(l.id)));
+          localStorage.setItem('wgen_admin_fee_logs_v1', JSON.stringify(filteredLogs));
+        } catch {}
+
+        if (navigator.onLine && currentUser) {
+          const delLogStmts = adminLogIds.map((logId) => ({
+            sql: `DELETE FROM wgen_admin_fee_logs WHERE id = ? AND user_id = ?`,
+            args: [logId, currentUser.uid],
+          }));
+          await turso.batch(delLogStmts, 'write').catch(() => {});
+        }
+        window.dispatchEvent(new Event('accounts-updated'));
+      }
     } catch (error) {
       alert(t.failDelete + error.message);
     }

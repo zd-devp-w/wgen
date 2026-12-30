@@ -18,6 +18,7 @@ export const ensureGuardColumns = async (client = turso) => {
     `ALTER TABLE wgen_accounts ADD COLUMN min_balance REAL DEFAULT 0`,
     `ALTER TABLE wgen_accounts ADD COLUMN penalty_fee REAL DEFAULT 0`,
     `ALTER TABLE wgen_accounts ADD COLUMN failed_admin_penalty REAL DEFAULT 0`,
+    `ALTER TABLE wgen_accounts ADD COLUMN skip_penalty_month TEXT DEFAULT ''`,
   ];
   for (const sql of migrations) {
     try {
@@ -70,6 +71,7 @@ export const parseGuardFromRow = (r = {}) => ({
   min_balance: Number(r.min_balance || 0),
   penalty_fee: Number(r.penalty_fee || 0),
   failed_admin_penalty: Number(r.failed_admin_penalty || 0),
+  skip_penalty_month: r.skip_penalty_month || '',
 });
 
 const LABELS = {
@@ -93,6 +95,7 @@ const LABELS = {
     offNote: 'Rekening ini bebas saldo mengendap & penalti minimum.',
     hintWarn: 'Saldo tetap bisa dipakai hingga 0. Sistem hanya memberi peringatan & menghitung penalti bila saldo di bawah minimum.',
     hintActive: 'Saldo minimum dikunci & tidak bisa dipakai/ditransfer. Penalti tetap dihitung bila saldo di bawah batas.',
+    skipInitialAdmin: 'Jangan potong penalti / denda bulan ini (untuk saldo awal 0 / input data baru)',
   },
   jp: {
     section: '最低残高・違約金ガード',
@@ -114,6 +117,7 @@ const LABELS = {
     offNote: 'この口座は最低残高・違約金なしです。',
     hintWarn: '残高は0まで利用可能です。最低残高を下回ると警告と違約金の計算のみ行います。',
     hintActive: '最低残高をロックし利用・振替不可にします。下回る場合は違約金も計算します。',
+    skipInitialAdmin: '今月は違約金・手数料を差し引かない（初期残高0・新規登録時）',
   },
   en: {
     section: 'Minimum Balance & Penalty Guard',
@@ -135,6 +139,7 @@ const LABELS = {
     offNote: 'No minimum balance or penalty for this account.',
     hintWarn: 'Balance can still be used down to 0. Only warns and calculates penalties if below minimum.',
     hintActive: 'Minimum balance is locked from use/transfer. Penalties still apply if below threshold.',
+    skipInitialAdmin: 'Do not deduct penalty / late fee this month (for 0 initial balance / new entry)',
   },
   ar: {
     section: 'حماية الحد الأدنى للرصيد والغرامة',
@@ -156,6 +161,7 @@ const LABELS = {
     offNote: 'لا يوجد حد أدنى أو غرامة لهذا الحساب.',
     hintWarn: 'يمكن استخدام الرصيد بالكامل حتى 0. ينبهك ويحسب الغرامة فقط عند النزول عن الحد الأدنى.',
     hintActive: 'يتم حجز الحد الأدنى ومنع استخدامه/تحويله. تُحسب الغرامة عند الانخفاض عن الحد.',
+    skipInitialAdmin: 'لا تخصم الغرامة هذا الشهر (لرصيد أولي 0 / تسجيل جديد)',
   },
   cn: {
     section: '最低余额与违约金保护',
@@ -177,6 +183,7 @@ const LABELS = {
     offNote: '此账户无最低余额限制或罚金。',
     hintWarn: '余额仍可使用至0。低于最低余额时仅提醒并计算罚金。',
     hintActive: '锁定最低余额不可使用/转账。低于门槛时同样计算罚金。',
+    skipInitialAdmin: '本月暂不扣除罚金/滞纳金（用于初始余额为0/新录入）',
   },
 };
 
@@ -201,13 +208,17 @@ export const evaluateBalanceGuard = (input = {}) => {
     };
   }
 
-  const availableBalance = Math.max(0, bal - min);
+  const isWarnOnly = mode === 'warn_only';
+  // warn_only (mirip myBCA): saldo bisa dipakai sampai 0, minimum tetap dicatat sebagai info mengendap
+  // active: saldo minimum dikunci dari availableBalance
+  const availableBalance = isWarnOnly ? Math.max(0, bal) : Math.max(0, bal - min);
   const isBelowMin = bal < min;
-  const cannotCoverAdmin = fee > 0 && bal - fee < min;
+  const cannotCoverAdmin = fee > 0 && (isWarnOnly ? bal < fee : bal - fee < min);
   const estimatedTotalIfFailed = fee + (isBelowMin || cannotCoverAdmin ? pen + failPen : 0);
 
   return {
     isGuarded: true,
+    isWarnOnly,
     lockedAmount: min,
     availableBalance,
     isBelowMin,
@@ -226,6 +237,8 @@ export default function MinimumBalanceGuard({
   setPenaltyFee,
   failedAdminPenalty = '0',
   setFailedAdminPenalty,
+  skipInitialAdmin = false,
+  setSkipInitialAdmin,
   currentBalance = '0',
   adminFee = '0',
   currency = 'IDR',
@@ -356,6 +369,25 @@ export default function MinimumBalanceGuard({
               />
             </div>
           </div>
+          {typeof setSkipInitialAdmin === 'function' && (
+            <label
+              className={`flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition ${
+                isDark
+                  ? 'bg-slate-900 border-slate-700 hover:border-emerald-600'
+                  : 'bg-white border-gray-200 hover:border-emerald-500'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={skipInitialAdmin}
+                onChange={(e) => setSkipInitialAdmin(e.target.checked)}
+                className="mt-0.5 w-3.5 h-3.5 rounded accent-emerald-600 cursor-pointer shrink-0"
+              />
+              <span className={`text-[10px] leading-snug ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>
+                {t.skipInitialAdmin}
+              </span>
+            </label>
+          )}
 
           {/* Ringkasan Langsung: Saldo Mengendap vs Saldo Tersedia */}
           {numMin > 0 && (

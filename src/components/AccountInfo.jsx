@@ -752,6 +752,7 @@
     const [adminFee, setAdminFee] = useState('0');
     const [adminFeeDay, setAdminFeeDay] = useState('0');
     const [adminFeeDeductedThisMonth, setAdminFeeDeductedThisMonth] = useState(false);
+    const [skipPenaltyThisMonth, setSkipPenaltyThisMonth] = useState(false);
     const [guardMode, setGuardMode] = useState('off'); // 'off' | 'warn_only' | 'active'
     const [minBalance, setMinBalance] = useState('0');
     const [penaltyFee, setPenaltyFee] = useState('0');
@@ -895,76 +896,147 @@
         const day = Number(acc.admin_fee_day || 0);
         if (acc.active === false || fee <= 0 || day < 1 || day > 31) return acc;
 
+        // Jika bulan ini sudah dipotong atau belum masuk tanggal potong, lewati
+        if (today < day || acc.last_admin_fee_month === currentMonth) return acc;
+
+        const bal = Number(acc.balance || 0);
+        const existingPending = Number(acc.pending_admin_fee || 0);
+        const guard = evaluateBalanceGuard(acc);
+        changed = true;
+
         // Kasus 1: Bulan ini belum dipotong & tanggal sudah sampai/lewat -> potong saldo + catat log
-        if (today >= day && acc.last_admin_fee_month !== currentMonth) {
-          changed = true;
-          const bal = Number(acc.balance || 0);
-          const existingPending = Number(acc.pending_admin_fee || 0);
-          const guard = evaluateBalanceGuard(acc);
+        const dateStr = `${currentMonth}-${String(day).padStart(2, '0')}`;
+        const accCurr = acc.currency || 'IDR';
+        let remainingBal = Math.max(0, bal);
+        let nextPending = existingPending;
 
-          let totalDeduct = fee;
-          const logNote = [];
+        // 1. Potong & catat Biaya Admin Bank (TERPISAH)
+        const paidAdmin = Math.min(remainingBal, fee);
+        const pendingAdmin = fee - paidAdmin;
+        remainingBal -= paidAdmin;
+        nextPending += pendingAdmin;
 
-          if (acc.guard_mode && acc.guard_mode !== 'off') {
-            if (guard.isBelowMin && Number(acc.penalty_fee) > 0) {
-              totalDeduct += Number(acc.penalty_fee);
-              logNote.push(`Penalti < Min (${acc.penalty_fee})`);
-            }
-            if (guard.cannotCoverAdmin && Number(acc.failed_admin_penalty) > 0) {
-              totalDeduct += Number(acc.failed_admin_penalty);
-              logNote.push(`Denda Gagal Admin (${acc.failed_admin_penalty})`);
-            }
-          }
+        newLogs.push({
+          id: `fee_${acc.id}_${currentMonth}`,
+          accountId: acc.id,
+          accountName: acc.name,
+          amount: fee,
+          paidAmount: paidAdmin,
+          pendingAmount: pendingAdmin,
+          currency: accCurr,
+          date: dateStr,
+          note:
+            pendingAdmin > 0
+              ? `${t.pendingLabel}: ${formatNumberWithSeparator(pendingAdmin)}`
+              : '',
+          createdAt: now.toISOString(),
+        });
 
-          const paidNow = Math.min(Math.max(0, bal), totalDeduct);
-          const remainingPending = totalDeduct - paidNow;
-          const nextPending = existingPending + remainingPending;
+        if (paidAdmin > 0) {
+          pushAdminTxToRecent({
+            logId: `fee_${acc.id}_${currentMonth}`,
+            accountName: acc.name,
+            amount: paidAdmin,
+            currency: accCurr,
+            date: dateStr,
+            note: `Biaya Admin Bulanan - ${acc.name}`,
+            createdAt: now.toISOString(),
+            userId,
+            encryptFn,
+          });
+        }
+
+       const skipPenalty = acc.skip_penalty_month === currentMonth;
+
+        // 2. Potong & catat Penalti < Min (TERPISAH)
+        if (!skipPenalty && acc.guard_mode && acc.guard_mode !== 'off' && guard.isBelowMin && Number(acc.penalty_fee) > 0) {          const penAmt = Number(acc.penalty_fee);
+          const paidPen = Math.min(remainingBal, penAmt);
+          const pendingPen = penAmt - paidPen;
+          remainingBal -= paidPen;
+          nextPending += pendingPen;
 
           newLogs.push({
-            id: `fee_${acc.id}_${currentMonth}`,
+            id: `pen_min_${acc.id}_${currentMonth}`,
             accountId: acc.id,
             accountName: acc.name,
-            amount: totalDeduct,
-            paidAmount: paidNow,
-            pendingAmount: remainingPending,
-            currency: acc.currency || 'IDR',
-            date: `${currentMonth}-${String(day).padStart(2, '0')}`,
-            note: [
-              ...logNote,
-              remainingPending > 0
-                ? `${t.pendingLabel}: ${formatNumberWithSeparator(remainingPending)}`
+            title: safeLang === 'id' ? 'Penalti Saldo < Minimum' : safeLang === 'jp' ? '最低残高未満手数料' : safeLang === 'ar' ? 'غرامة انخفاض الرصيد' : safeLang === 'cn' ? '低于最低余额罚金' : 'Fall-Below Penalty Fee',
+            feeType: 'penalty',
+            amount: penAmt,
+            paidAmount: paidPen,
+            pendingAmount: pendingPen,
+            currency: accCurr,
+            date: dateStr,
+            note:
+              pendingPen > 0
+                ? `${t.pendingLabel}: ${formatNumberWithSeparator(pendingPen)}`
                 : '',
-            ]
-              .filter(Boolean)
-              .join(' + '),
             createdAt: now.toISOString(),
           });
 
-          if (paidNow > 0) {
+          if (paidPen > 0) {
             pushAdminTxToRecent({
-              logId: `fee_${acc.id}_${currentMonth}`,
+              logId: `pen_min_${acc.id}_${currentMonth}`,
               accountName: acc.name,
-              amount: paidNow,
-              currency: acc.currency || 'IDR',
-              date: `${currentMonth}-${String(day).padStart(2, '0')}`,
-              note: logNote.length
-                ? `Biaya Admin Bulanan (${logNote.join(' + ')})`
-                : `Biaya Admin Bulanan - ${acc.name}`,
+              amount: paidPen,
+              currency: accCurr,
+              date: dateStr,
+              note: `Penalti Saldo < Minimum - ${acc.name}`,
               createdAt: now.toISOString(),
               userId,
               encryptFn,
             });
           }
-
-          return {
-            ...acc,
-            balance: Math.max(0, bal - paidNow),
-            pending_admin_fee: nextPending,
-            last_admin_fee_month: currentMonth,
-            updated_at: now.toISOString(),
-          };
         }
-        return acc;
+
+        // 3. Potong & catat Denda Gagal Admin (TERPISAH)
+        if (!skipPenalty && acc.guard_mode && acc.guard_mode !== 'off' && guard.cannotCoverAdmin && Number(acc.failed_admin_penalty) > 0) {
+          const failAmt = Number(acc.failed_admin_penalty);
+          const paidFail = Math.min(remainingBal, failAmt);
+          const pendingFail = failAmt - paidFail;
+          remainingBal -= paidFail;
+          nextPending += pendingFail;
+
+          newLogs.push({
+            id: `pen_fail_${acc.id}_${currentMonth}`,
+            accountId: acc.id,
+            accountName: acc.name,
+            title: safeLang === 'id' ? 'Denda Gagal Potong Admin' : safeLang === 'jp' ? '引落失敗違約金' : safeLang === 'ar' ? 'غرامة فشل خصم الرسوم' : safeLang === 'cn' ? '扣费失败滞纳金' : 'Failed Admin Late Fee',
+            feeType: 'penalty',
+            amount: failAmt,
+            paidAmount: paidFail,
+            pendingAmount: pendingFail,
+            currency: accCurr,
+            date: dateStr,
+            note:
+              pendingFail > 0
+                ? `${t.pendingLabel}: ${formatNumberWithSeparator(pendingFail)}`
+                : '',
+            createdAt: now.toISOString(),
+          });
+
+          if (paidFail > 0) {
+            pushAdminTxToRecent({
+              logId: `pen_fail_${acc.id}_${currentMonth}`,
+              accountName: acc.name,
+              amount: paidFail,
+              currency: accCurr,
+              date: dateStr,
+              note: `Denda Gagal Potong Admin - ${acc.name}`,
+              createdAt: now.toISOString(),
+              userId,
+              encryptFn,
+            });
+          }
+        }
+
+        return {
+          ...acc,
+          balance: Math.max(0, remainingBal),
+          pending_admin_fee: nextPending,
+          last_admin_fee_month: currentMonth,
+          updated_at: now.toISOString(),
+        };
+      
       });
 
       if (newLogs.length > 0) {
@@ -1038,7 +1110,8 @@
                 admin_fee: Number(r.admin_fee || 0),
                 admin_fee_day: Number(r.admin_fee_day || 0),
                 pending_admin_fee: Number(r.pending_admin_fee || 0),
-                ...parseGuardFromRow(r),
+               ...parseGuardFromRow(r),
+                skip_penalty_month: r.skip_penalty_month || '',
                 last_admin_fee_month: r.last_admin_fee_month || '',
                 active: Number(r.active) !== 0,
                 created_at: r.created_at || new Date().toISOString(),
@@ -1193,7 +1266,8 @@
       setCurrency(baseCurrency || 'IDR');
       setAdminFee('0');
       setAdminFeeDay('0');
-      setAdminFeeDeductedThisMonth(false);
+     setAdminFeeDeductedThisMonth(false);
+      setSkipPenaltyThisMonth(false);
       setGuardMode('off');
       setMinBalance('0');
       setPenaltyFee('0');
@@ -1221,6 +1295,8 @@
       setAdminFee(String(acc.admin_fee ?? '0'));
       setAdminFeeDay(String(acc.admin_fee_day ?? '0'));
       setGuardMode(acc.guard_mode || 'off');
+      const thisMonth = new Date().toISOString().slice(0, 7);
+      setSkipPenaltyThisMonth(acc.skip_penalty_month === thisMonth);
       setMinBalance(String(acc.min_balance ?? '0'));
       setPenaltyFee(String(acc.penalty_fee ?? '0'));
       setFailedAdminPenalty(String(acc.failed_admin_penalty ?? '0'));
@@ -1308,6 +1384,7 @@
         guard_mode: guardMode,
         min_balance: guardMode === 'off' ? 0 : cleanMinBalance,
         penalty_fee: guardMode === 'off' ? 0 : cleanPenaltyFee,
+        skip_penalty_month: skipPenaltyThisMonth ? new Date().toISOString().slice(0, 7) : '',
         failed_admin_penalty: guardMode === 'off' ? 0 : cleanFailPenalty,
         last_admin_fee_month: lastAdminMonth,
         active: existing ? existing.active !== false : true,
@@ -1328,12 +1405,12 @@
           const storedName = encryptFn ? encryptFn(payload.name) : payload.name;
           const storedOwner = encryptFn ? encryptFn(payload.ownerName) : payload.ownerName;
           const storedNumber = encryptFn ? encryptFn(payload.number) : payload.number;
-          await turso.execute({
+         await turso.execute({
             sql: `INSERT OR REPLACE INTO wgen_accounts (
               id, user_id, logo_id, color, country, type, name, owner_name, number, balance, currency,
               admin_fee, admin_fee_day, guard_mode, min_balance, penalty_fee, failed_admin_penalty,
-              last_admin_fee_month, active, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              skip_penalty_month, last_admin_fee_month, active, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             args: [
               payload.id,
               userId,
@@ -1352,12 +1429,13 @@
               payload.min_balance,
               payload.penalty_fee,
               payload.failed_admin_penalty,
+              payload.skip_penalty_month,
               payload.last_admin_fee_month,
               payload.active ? 1 : 0,
               payload.created_at,
               payload.updated_at,
             ],
-          });
+          });ss
         } catch (err) {
           console.warn('Turso save account failed:', err?.message || err);
         }
@@ -2181,6 +2259,8 @@
                 setPenaltyFee={setPenaltyFee}
                 failedAdminPenalty={failedAdminPenalty}
                 setFailedAdminPenalty={setFailedAdminPenalty}
+                skipInitialAdmin={skipPenaltyThisMonth}
+                setSkipInitialAdmin={setSkipPenaltyThisMonth}
                 currentBalance={balance}
                 adminFee={adminFee}
                 currency={currency}

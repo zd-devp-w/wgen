@@ -493,6 +493,7 @@ export default function AccountHistory({
       const isAutoAdminTx =
         txId.startsWith('tx_fee_') ||
         txId.startsWith('tx_pending_') ||
+        txId.startsWith('tx_pen_') ||
         String(tx.category || '').toLowerCase() === 'admin bank';
       if (isAutoAdminTx) return; // jangan dobel di AccountHistory, tetap tampil di Recent
 
