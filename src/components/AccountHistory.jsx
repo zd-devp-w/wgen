@@ -489,6 +489,13 @@ export default function AccountHistory({
     const txList = [];
     transactions.forEach((tx, idx) => {
       if (!tx) return;
+      const txId = String(tx.id || '');
+      const isAutoAdminTx =
+        txId.startsWith('tx_fee_') ||
+        txId.startsWith('tx_pending_') ||
+        String(tx.category || '').toLowerCase() === 'admin bank';
+      if (isAutoAdminTx) return; // jangan dobel di AccountHistory, tetap tampil di Recent
+
       const pm = String(tx.payment_method || tx.paymentMethod || '')
         .trim()
         .toLowerCase();
@@ -752,7 +759,7 @@ export default function AccountHistory({
         const dec = c === 'IDR' || c === 'JPY' || c === 'KRW' ? 0 : 2;
         const sym = getCurrencySymbolDynamic(c);
         const typeLabel = isInc ? t.typeIn : isFee ? t.typeFee : t.typeOut;
-        const color = isInc ? '#059669' : isFee ? '#d97706' : '#e11d48';
+        const color = isInc ? '#059669' : '#e11d48';
         return `
           <tr>
             <td>${String(m.date || '-').slice(0, 10)}</td>
@@ -1165,15 +1172,11 @@ export default function AccountHistory({
                         className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
                           isInc
                             ? 'bg-emerald-500/15 text-emerald-500'
-                            : isFee
-                              ? 'bg-amber-500/15 text-amber-500'
-                              : 'bg-rose-500/15 text-rose-500'
+                            : 'bg-rose-500/15 text-rose-500'
                         }`}
                       >
                         {isInc ? (
                           <TrendingUp className="w-3.5 h-3.5" />
-                        ) : isFee ? (
-                          <Receipt className="w-3.5 h-3.5" />
                         ) : (
                           <TrendingDown className="w-3.5 h-3.5" />
                         )}
@@ -1222,11 +1225,9 @@ export default function AccountHistory({
                               ? isDark
                                 ? 'text-emerald-400'
                                 : 'text-emerald-600'
-                              : isFee
-                                ? 'text-amber-500'
-                                : isDark
-                                  ? 'text-rose-400'
-                                  : 'text-rose-600'
+                              : isDark
+                                ? 'text-rose-400'
+                                : 'text-rose-600'
                           }`}
                         >
                           {amtText}
