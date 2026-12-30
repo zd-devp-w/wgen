@@ -38,6 +38,8 @@ import {
 } from '../lib/currencyService';
 import AccountHistory from './AccountHistory';
 import BankTransferModal from './BankTransferModal';
+import MultiTotalBalance from './MultiTotalBalance';
+
 const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
 const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
 const STORAGE_KEY_LIVE_CURRENCY = 'wgen_acc_live_currency';
@@ -1347,6 +1349,13 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     </div>
   </div>
 </div>
+      <MultiTotalBalance
+        accounts={accounts}
+        transactions={sourceTransactions}
+        lang={safeLang}
+        isDark={isDark}
+        theme={theme}
+      />
       {/* Panel Toggle Live Currency & Multi Currency */}
       <div className={`border rounded-2xl p-3.5 space-y-3 transition-colors ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-gray-200 shadow-sm'}`}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
