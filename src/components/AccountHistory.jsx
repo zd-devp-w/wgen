@@ -245,14 +245,20 @@ export const ensureAdminLogsTable = async () => {
         amount TEXT,
         currency TEXT DEFAULT 'IDR',
         fee_date TEXT,
+        note TEXT DEFAULT '',
         created_at TEXT
       )
     `);
+    // Auto-migrate untuk server Turso lama yang belum punya kolom note
+    try {
+      await turso.execute(`ALTER TABLE wgen_admin_fee_logs ADD COLUMN note TEXT DEFAULT ''`);
+    } catch {
+      // Abaikan jika kolom note sudah ada
+    }
   } catch (err) {
     console.warn('Turso ensureAdminLogsTable skipped:', err?.message || err);
   }
 };
-
 const extractTxDate = (tx, decFn) => {
   const raw =
     tx?.date ||
@@ -389,11 +395,11 @@ export default function AccountHistory({
         }
       }
 
-      for (const log of validLocalLogs) {
+    for (const log of validLocalLogs) {
         await turso.execute({
           sql: `INSERT OR REPLACE INTO wgen_admin_fee_logs (
-            id, user_id, account_id, account_name, amount, currency, fee_date, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, user_id, account_id, account_name, amount, currency, fee_date, note, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [
             log.id,
             userId,
@@ -402,11 +408,11 @@ export default function AccountHistory({
             safeEnc(String(log.amount ?? 0)),
             log.currency || 'IDR',
             log.date || '',
+            safeEnc(log.note || log.detail || ''),
             log.createdAt || new Date().toISOString(),
           ],
         });
       }
-
       const res = await turso.execute({
         sql: `SELECT * FROM wgen_admin_fee_logs WHERE user_id = ? ORDER BY fee_date DESC`,
         args: [userId],
@@ -426,6 +432,7 @@ export default function AccountHistory({
             amount: Number(String(safeDec(r.amount)).replace(/[^\d.-]/g, '')) || 0,
             currency: r.currency || 'IDR',
             date: r.fee_date || '',
+            note: safeDec(r.note || ''),
             createdAt: r.created_at || '',
           });
         }
