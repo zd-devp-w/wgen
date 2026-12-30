@@ -1,5 +1,5 @@
 // src/components/MultiTotalBalance.jsx
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Landmark,
   TrendingUp,
@@ -118,12 +118,12 @@ const getAmountSizeClass = (text, variant = 'hero') => {
     if (len > 13) return 'text-[10px]';
     return 'text-xs';
   }
-  // hero (Total Saldo utama)
   if (len > 22) return 'text-[11px] sm:text-xs';
   if (len > 18) return 'text-xs sm:text-sm';
   if (len > 14) return 'text-sm sm:text-base';
   return 'text-base sm:text-lg';
 };
+
 const getTitleSizeClass = (title, expanded) => {
   const len = String(title || '').length;
   if (!expanded) return 'text-[10px]';
@@ -131,6 +131,7 @@ const getTitleSizeClass = (title, expanded) => {
   if (len > 14) return 'text-[9px] sm:text-[10px]';
   return 'text-[10px]';
 };
+
 export default function MultiTotalBalance({
   accounts = [],
   transactions = [],
@@ -138,11 +139,11 @@ export default function MultiTotalBalance({
   lang = 'id',
   isDark = false,
   theme,
+  convertAmount = null,
 }) {
   const t = LABELS[lang] || LABELS.id;
   const isRTL = lang === 'ar';
 
-  // Ikuti mainCurrency dari Settings.jsx (via prop atau localStorage)
   const settingsMainCurrency = useMemo(() => {
     if (mainCurrency) return String(mainCurrency).toUpperCase();
     try {
@@ -197,16 +198,14 @@ export default function MultiTotalBalance({
       return [];
     }
   });
-  
-  const [activeSlide, setActiveSlide] = useState(0);
 
+  const [activeSlide, setActiveSlide] = useState(0);
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => a && a.active !== false),
     [accounts]
   );
 
-  // Daftar mata uang unik dari akun yang aktif, dengan mainCurrency di urutan pertama
   const availableCurrencies = useMemo(() => {
     const set = new Set();
     activeAccounts.forEach((acc) => {
@@ -221,7 +220,6 @@ export default function MultiTotalBalance({
     return list;
   }, [activeAccounts, settingsMainCurrency]);
 
-  // Sinkronisasi otomatis: utamakan mainCurrency dari Settings.jsx (maks 3)
   useEffect(() => {
     if (availableCurrencies.length === 0) return;
     setSelectedCurrencies((prev) => {
@@ -235,7 +233,6 @@ export default function MultiTotalBalance({
       ) {
         return [settingsMainCurrency, ...valid].slice(0, 3);
       }
-      // Pastikan mainCurrency selalu di posisi pertama
       const ordered = [...valid].sort((a, b) => {
         if (a === settingsMainCurrency) return -1;
         if (b === settingsMainCurrency) return 1;
@@ -295,7 +292,6 @@ export default function MultiTotalBalance({
 
   const maskMoney = (text) => (hideBalance ? '••••••' : text);
 
-  // Hitung maksimal 3 kartu Total Saldo sesuai mata uang & bank aktif yang dipilih
   const summaryCards = useMemo(() => {
     const chosenBanks =
       selectedBankIds.length === 0
@@ -335,17 +331,30 @@ export default function MultiTotalBalance({
           );
           if (!matched) return;
 
-          const txCurr = String(tx.currency || curr).toUpperCase();
-          if (txCurr !== curr) return;
-
           const rawAmt = Math.abs(parseFloat(tx.amount || tx.nominal || tx.total) || 0);
           if (!rawAmt) return;
 
+          const txCurr = String(tx.currency || settingsMainCurrency || curr).toUpperCase();
+          let finalAmt = rawAmt;
+
+          if (txCurr !== curr) {
+            const storedConverted = Math.abs(
+              parseFloat(tx.converted_amount || tx.convertedAmount || 0) || 0
+            );
+            if (storedConverted > 0) {
+              finalAmt = storedConverted;
+            } else if (typeof convertAmount === 'function') {
+              finalAmt = convertAmount(rawAmt, txCurr, curr);
+            } else if (Number(tx.exchange_rate) > 0) {
+              finalAmt = rawAmt * Number(tx.exchange_rate);
+            }
+          }
+
           const typeStr = String(tx.type || '').toLowerCase().trim();
           if (typeStr === 'income' || typeStr === 'pemasukan') {
-            totalIncome += rawAmt;
+            totalIncome += finalAmt;
           } else {
-            totalExpense += rawAmt;
+            totalExpense += finalAmt;
           }
         });
       }
@@ -365,7 +374,14 @@ export default function MultiTotalBalance({
         names: banksInCurr.map((a) => a.name).filter(Boolean),
       };
     });
-  }, [activeAccounts, selectedBankIds, selectedCurrencies, transactions, settingsMainCurrency]);
+  }, [
+    activeAccounts,
+    selectedBankIds,
+    selectedCurrencies,
+    transactions,
+    settingsMainCurrency,
+    convertAmount,
+  ]);
 
   const safeSlide = Math.min(activeSlide, Math.max(0, summaryCards.length - 1));
   const currentCard = summaryCards[safeSlide] || null;
@@ -387,7 +403,6 @@ export default function MultiTotalBalance({
           : 'bg-white border-emerald-200 shadow-sm'
       }`}
     >
-      {/* Header: Judul + Tombol Filter + Hide + ON/OFF + Minimize */}
       <div className="flex items-center justify-between gap-2">
         <div
           role="button"
@@ -456,7 +471,6 @@ export default function MultiTotalBalance({
             </>
           )}
 
-          {/* Switch ON / OFF hanya tampil saat expanded */}
           {expanded && (
             <button
               type="button"
@@ -476,7 +490,6 @@ export default function MultiTotalBalance({
             </button>
           )}
 
-          {/* Minimize / Expand */}
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -486,7 +499,7 @@ export default function MultiTotalBalance({
           </button>
         </div>
       </div>
-      {/* Isi Kartu saat expanded */}
+
       {expanded && (
         <>
           {!enabled ? (
@@ -499,7 +512,6 @@ export default function MultiTotalBalance({
             </p>
           ) : (
             <div className="space-y-2">
-              {/* Daftar Kartu Total Saldo (1 kartu aktif penuh, pindah pakai tombol < >) */}
               {currentCard && (() => {
                 const heroText = maskMoney(
                   `${currentCard.symbol} ${formatNum(currentCard.totalBalance, currentCard.decimals)}`
@@ -581,7 +593,6 @@ export default function MultiTotalBalance({
                 );
               })()}
 
-              {/* Navigasi tombol < dots > saat lebih dari 1 mata uang */}
               {summaryCards.length > 1 && (
                 <div className="flex items-center justify-center gap-3 pt-0.5">
                   <button
@@ -627,7 +638,7 @@ export default function MultiTotalBalance({
                   </button>
                 </div>
               )}
-           {/* Panel Pilih Mata Uang & Bank Aktif */}
+
               {showFilter && (
                 <div
                   className={`border-t pt-2 space-y-2 ${
@@ -713,7 +724,6 @@ export default function MultiTotalBalance({
           )}
         </>
       )}
-
     </div>
   );
 }

@@ -1396,12 +1396,16 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     </div>
   </div>
 </div>
-      <MultiTotalBalance
+     <MultiTotalBalance
         accounts={accounts}
         transactions={sourceTransactions}
+        mainCurrency={baseCurrency}
         lang={safeLang}
         isDark={isDark}
         theme={theme}
+        convertAmount={(amount, fromCurr, toCurr) =>
+          convertCurrencyDynamic(amount, fromCurr, toCurr, liveRates)
+        }
       />
       {/* Panel Toggle Live Currency & Multi Currency */}
       <div className={`border rounded-2xl p-3.5 space-y-3 transition-colors ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-gray-200 shadow-sm'}`}>

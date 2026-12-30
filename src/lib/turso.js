@@ -20,8 +20,8 @@ export function setTursoMasterKey(key) {
   }
 }
 
-// Otomatis tunggu max 5 detik sampai kunci E2EE siap
-async function waitForMasterKey(timeoutMs = 5000) {
+// Otomatis tunggu max 3 detik sampai kunci E2EE siap
+async function waitForMasterKey(timeoutMs = 3000) {
   if (activeMasterKey) return activeMasterKey;
   return Promise.race([
     keyReadyPromise,
@@ -123,13 +123,17 @@ async function decryptResultRows(result) {
   if (!result?.rows?.length) return result;
   const key = await waitForMasterKey();
   if (!key) {
-    console.warn("[E2EE] activeMasterKey timeout / belum siap saat SELECT, data masih terenkripsi!");
+    console.warn("[E2EE] activeMasterKey timeout / belum siap saat SELECT!");
     return result;
   }
+
+  let failRows = 0;
 
   const decryptedRows = await Promise.all(
     result.rows.map(async (row) => {
       const nextRow = { ...row };
+      let rowFailed = false;
+
       for (const [k, val] of Object.entries(nextRow)) {
         if (typeof val === "string" && val.startsWith("enc:v1:")) {
           try {
@@ -137,18 +141,24 @@ async function decryptResultRows(result) {
             nextRow[k] = NUMERIC_COLUMNS.has(k.toLowerCase())
               ? Number(plain)
               : plain;
-          } catch (err) {
-            console.warn(`[E2EE] Gagal dekripsi kolom "${k}":`, err.message);
+          } catch {
+            rowFailed = true;
+            nextRow[k] = NUMERIC_COLUMNS.has(k.toLowerCase()) ? 0 : "";
           }
         }
       }
+
+      if (rowFailed) failRows++;
       return nextRow;
     })
   );
 
+  if (failRows > 0) {
+    console.warn(`[E2EE] ${failRows} baris transaksi lama pakai kunci berbeda (dilewati).`);
+  }
+
   return { ...result, rows: decryptedRows };
 }
-
 // 3. OTOMATIS ENKRIPSI SEMUA KOLOM (KECUALI BLACKLIST) SAAT INSERT
 async function encryptStatementArgs(stmt) {
   if (!stmt?.sql || !Array.isArray(stmt.args)) return stmt;
@@ -244,7 +254,7 @@ function getLiveRegion() {
 
 export function setTursoServerOverride(srvCode) {
   const clean = String(srvCode || "").toUpperCase();
-  if (clean !== "SG1" && clean !== "JP1") return;
+  if (!["SG1", "SG2", "JP1", "JP2"].includes(clean)) return;
 
   localStorage.setItem("turso_active_server", clean);
   localStorage.setItem("turso_preferred_server", clean);
@@ -259,7 +269,6 @@ export function setTursoServerOverride(srvCode) {
     );
   }
 }
-
 const getServerWord = () => {
   const lang = localStorage.getItem("wgen_lang") || "id";
   const words = {
@@ -608,15 +617,151 @@ export async function migrateLegacyDataToE2EE(uid) {
     }
   }
 }
+// --- 7. RETENTION GUARD HELPERS (MULTI-SERVER 4 SLOT: SG1, SG2, JP1, JP2) ---
+export function getTursoClientBySlot(slot) {
+  switch (String(slot || "").toUpperCase()) {
+    case "SG1":
+      return sgPrimary;
+    case "SG2":
+      return sgSecondary;
+    case "JP1":
+      return jpPrimary;
+    case "JP2":
+      return jpSecondary;
+    default:
+      return null;
+  }
+}
 
-export async function getUserSecurityRow(uid) {
-  const client = await resolveClientForUser(uid);
-  await ensureUserSecurityTable(client);
+export function getAllAvailableServerSlots() {
+  const slots = ["SG1", "JP1"];
+  if (sgSecondary) slots.push("SG2");
+  if (jpSecondary) slots.push("JP2");
+  return slots;
+}
+
+// 1. Hitung jumlah transaksi dalam 1 tahun (365 hari) terakhir pada 1 slot server
+export async function countTransactionsLastYearBySlot(uid, slot) {
+  const client = getTursoClientBySlot(slot);
+  if (!client || !uid || uid === "guest") return 0;
+
+  const hashedUid = await hashUidForDb(uid);
+  const oneYearAgo = new Date();
+  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+
   const res = await client.execute({
+    sql: `SELECT COUNT(*) as total FROM transactions WHERE user_id IN (?, ?) AND date >= ?`,
+    args: [uid, hashedUid, oneYearAgo.toISOString()],
+  });
+  return Number(res.rows[0]?.total || 0);
+}
+
+// 2. Ambil tanggal transaksi paling lama pada 1 slot server
+export async function getOldestTransactionDateBySlot(uid, slot) {
+  const client = getTursoClientBySlot(slot);
+  if (!client || !uid || uid === "guest") return null;
+
+  const hashedUid = await hashUidForDb(uid);
+  const res = await client.execute({
+    sql: `SELECT MIN(date) as oldest FROM transactions WHERE user_id IN (?, ?)`,
+    args: [uid, hashedUid],
+  });
+  return res.rows[0]?.oldest || null;
+}
+
+// 3. Hapus transaksi lebih tua dari 5 tahun (tahun ke-6) pada 1 slot server
+export async function deleteTransactionsBeforeBySlot(uid, cutoffIso, slot) {
+  const client = getTursoClientBySlot(slot);
+  if (!client || !uid || uid === "guest") return 0;
+
+  const hashedUid = await hashUidForDb(uid);
+  const res = await client.execute({
+    sql: `DELETE FROM transactions WHERE user_id IN (?, ?) AND date < ?`,
+    args: [uid, hashedUid, cutoffIso],
+  });
+  return Number(res.rowsAffected || 0);
+}
+
+// 4. Hapus seluruh data user di 1 slot server (aturan 1 tahun penuh < 10 transaksi)
+export async function deleteAllUserDataBySlot(uid, slot) {
+  const client = getTursoClientBySlot(slot);
+  if (!client || !uid || uid === "guest") return;
+
+  const hashedUid = await hashUidForDb(uid);
+  const tables = [
+    "transactions",
+    "wgen_accounts",
+    "savings_goals",
+    "budgets",
+    "debts",
+    "user_security",
+    "wgen_admin_fee_logs",
+  ];
+
+  for (const table of tables) {
+    try {
+      await client.execute({
+        sql: `DELETE FROM ${table} WHERE user_id IN (?, ?)`,
+        args: [uid, hashedUid],
+      });
+    } catch {
+      // Abaikan jika tabel tersebut belum ada di slot ini
+    }
+  }
+}
+// --- 8. AUTO-SYNC USER SECURITY (1 UID = 1 KUNCI DI SEMUA SERVER SG1/SG2/JP1/JP2) ---
+export async function getUserSecurityRow(uid) {
+  if (!uid || uid === "guest") return null;
+
+  // 1. Cek server aktif dulu
+  const activeClient = await resolveClientForUser(uid);
+  await ensureUserSecurityTable(activeClient);
+  const res = await activeClient.execute({
     sql: "SELECT * FROM user_security WHERE user_id = ? LIMIT 1",
     args: [uid],
   });
-  return res.rows[0] || null;
+  if (res.rows[0]) return res.rows[0];
+
+  // 2. Jika belum ada di server aktif, cari di server lain (SG1, JP1, SG2, JP2)
+  const slots = getAllAvailableServerSlots();
+  for (const slot of slots) {
+    const client = getTursoClientBySlot(slot);
+    if (!client || client === activeClient) continue;
+    try {
+      await ensureUserSecurityTable(client);
+      const otherRes = await client.execute({
+        sql: "SELECT * FROM user_security WHERE user_id = ? LIMIT 1",
+        args: [uid],
+      });
+      if (otherRes.rows[0]) {
+        const found = otherRes.rows[0];
+        // Otomatis salin ke server aktif supaya berikutnya langsung ketemu!
+        await activeClient.execute({
+          sql: `
+            INSERT INTO user_security (user_id, kdf_salt, wrapped_key_pin, wrapped_key_recovery, updated_at)
+            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET
+              kdf_salt = excluded.kdf_salt,
+              wrapped_key_pin = excluded.wrapped_key_pin,
+              wrapped_key_recovery = excluded.wrapped_key_recovery,
+              updated_at = CURRENT_TIMESTAMP
+          `,
+          args: [
+            found.user_id,
+            found.kdf_salt,
+            found.wrapped_key_pin,
+            found.wrapped_key_recovery,
+          ],
+        });
+        console.log(`[E2EE Sync] Kunci UID disalin otomatis dari ${slot} ke server aktif ✅`);
+        return found;
+      }
+    } catch {
+      // Abaikan jika slot lain gagal diakses sementara
+    }
+  }
+
+  return null;
 }
 
 export async function saveUserSecurityRow({
@@ -625,31 +770,49 @@ export async function saveUserSecurityRow({
   wrappedKeyPin,
   wrappedKeyRecovery,
 }) {
-  const client = await resolveClientForUser(uid);
-  await ensureUserSecurityTable(client);
-  await client.execute({
-    sql: `
-      INSERT INTO user_security (user_id, kdf_salt, wrapped_key_pin, wrapped_key_recovery, updated_at)
-      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(user_id) DO UPDATE SET
-        kdf_salt = excluded.kdf_salt,
-        wrapped_key_pin = excluded.wrapped_key_pin,
-        wrapped_key_recovery = excluded.wrapped_key_recovery,
-        updated_at = CURRENT_TIMESTAMP
-    `,
-    args: [uid, kdfSalt, wrappedKeyPin, wrappedKeyRecovery],
-  });
+  if (!uid || uid === "guest") return;
+
+  // Simpan ke SEMUA server sekaligus (SG1, SG2, JP1, JP2) agar 1 UID selalu 1 kunci
+  const slots = getAllAvailableServerSlots();
+  await Promise.allSettled(
+    slots.map(async (slot) => {
+      const client = getTursoClientBySlot(slot);
+      if (!client) return;
+      await ensureUserSecurityTable(client);
+      await client.execute({
+        sql: `
+          INSERT INTO user_security (user_id, kdf_salt, wrapped_key_pin, wrapped_key_recovery, updated_at)
+          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(user_id) DO UPDATE SET
+            kdf_salt = excluded.kdf_salt,
+            wrapped_key_pin = excluded.wrapped_key_pin,
+            wrapped_key_recovery = excluded.wrapped_key_recovery,
+            updated_at = CURRENT_TIMESTAMP
+        `,
+        args: [uid, kdfSalt, wrappedKeyPin, wrappedKeyRecovery],
+      });
+    })
+  );
 }
 
 export async function updateUserWrappedPin({ uid, wrappedKeyPin }) {
-  const client = await resolveClientForUser(uid);
-  await ensureUserSecurityTable(client);
-  await client.execute({
-    sql: `
-      UPDATE user_security
-      SET wrapped_key_pin = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = ?
-    `,
-    args: [wrappedKeyPin, uid],
-  });
+  if (!uid || uid === "guest") return;
+
+  // Update PIN ke SEMUA server sekaligus
+  const slots = getAllAvailableServerSlots();
+  await Promise.allSettled(
+    slots.map(async (slot) => {
+      const client = getTursoClientBySlot(slot);
+      if (!client) return;
+      await ensureUserSecurityTable(client);
+      await client.execute({
+        sql: `
+          UPDATE user_security
+          SET wrapped_key_pin = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE user_id = ?
+        `,
+        args: [wrappedKeyPin, uid],
+      });
+    })
+  );
 }

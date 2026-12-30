@@ -576,6 +576,65 @@ export default function App() {
     };
   }, [isIsolatedMode]);
 
+  // --- RETENTION GUARD (AUTO-CLEANUP 1 TAHUN < 100 TX & 5 TAHUN KE BELAKANG) ---
+  const hasCheckedRetention = useRef(false);
+
+  useEffect(() => {
+    if (isIsolatedMode || isInitializing || !session?.uid || hasCheckedRetention.current) return;
+    hasCheckedRetention.current = true;
+
+    const checkDataRetention = async () => {
+      try {
+        const { runRetentionGuard } = await import('./lib/retentionGuard');
+        const {
+          getAllAvailableServerSlots,
+          countTransactionsLastYearBySlot,
+          getOldestTransactionDateBySlot,
+          deleteTransactionsBeforeBySlot,
+          deleteAllUserDataBySlot,
+        } = await import('./lib/turso');
+
+        const slots = getAllAvailableServerSlots();
+        console.log(
+          `[Retention Guard] 🟢 AKTIF OTOMATIS | Mengecek ${slots.length} slot server (${slots.join(', ')})...`
+        );
+
+        const result = await runRetentionGuard({
+          user: session,
+          serverSlots: slots,
+          countTxLastYear: countTransactionsLastYearBySlot,
+          getOldestTxDate: getOldestTransactionDateBySlot,
+          deleteOldTxBefore: deleteTransactionsBeforeBySlot,
+          deleteAllUserData: deleteAllUserDataBySlot,
+        });
+
+        console.log(`[Retention Guard] ✅ Selesai | Action: "${result.action}"`, result.status || '');
+
+        if (result.action === 'account_purged') {
+          console.warn('[Retention Guard] 🗑️ Akun & semua data dihapus (1 tahun penuh < 100 transaksi)');
+          alert(t.retentionPurgedMsg || 'Akun dan data telah dihapus otomatis karena kurang dari 100 transaksi dalam 1 tahun penuh.');
+          setSession(null);
+          setUserName('');
+          setActiveTab('settings');
+        } else if (result.action === 'old_data_pruned' && result.deletedCount > 0) {
+          console.log(`[Retention Guard] 🧹 ${result.deletedCount} transaksi > 5 tahun dihapus otomatis.`);
+          alert((t.retentionPrunedMsg || '{count} transaksi berusia lebih dari 5 tahun telah dihapus otomatis.').replace('{count}', String(result.deletedCount)));
+          setRefreshTrigger((prev) => prev + 1);
+        } else if (result.action === 'warning_near_purge') {
+          console.warn(`[Retention Guard] ⚠️ Peringatan: ${result.status.daysLeftToPurge} hari lagi, butuh ${result.status.txNeeded} transaksi.`);
+          alert(
+            (t.retentionWarnDesc || 'Akun kamu akan terhapus dalam {days} hari jika belum mencapai 100 transaksi dalam 1 tahun. Butuh {needed} transaksi lagi.')
+              .replace('{days}', String(result.status.daysLeftToPurge))
+              .replace('{needed}', String(result.status.txNeeded))
+          );
+        }
+      } catch (err) {
+        console.warn('[Retention Guard] ⏸️ Dilewati (offline / error):', err);
+      }
+    };
+
+    checkDataRetention();
+  }, [isIsolatedMode, isInitializing, session]);
   // Auto-open Quick Add Modal setelah login siap
   useEffect(() => {
     if (!isIsolatedMode && !isInitializing && session && currentUserName.trim() && !hasAutoOpened.current) {
