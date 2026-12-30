@@ -25,6 +25,7 @@ import {
   Receipt,
   Eye, EyeOff,
   AlertCircle,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { BANK_LOGOS, COUNTRY_LABELS } from '../data/bankLogos';
 import { turso } from '../lib/turso';
@@ -36,7 +37,7 @@ import {
   getCurrencySymbolDynamic,
 } from '../lib/currencyService';
 import AccountHistory from './AccountHistory';
-
+import BankTransferModal from './BankTransferModal';
 const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
 const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
 const STORAGE_KEY_LIVE_CURRENCY = 'wgen_acc_live_currency';
@@ -57,8 +58,11 @@ const formatNumberWithSeparator = (value, maxDecimals = 0) => {
       maximumFractionDigits: maxDecimals,
     });
   }
-  const cleanValue = String(value).replace(/\D/g, '');
-  return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const str = String(value);
+  const isNegative = str.trim().startsWith('-');
+  const cleanValue = str.replace(/\D/g, '');
+  const formatted = cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return isNegative && formatted ? `-${formatted}` : formatted;
 };
 // Auto-kecilkan ukuran font kalau nominal panjang supaya tidak kepotong
 const getAmountSizeClass = (text, variant = 'card') => {
@@ -148,15 +152,37 @@ export const ensureAccountsTable = async () => {
   }
 };
 
-// Update saldo otomatis saat add/edit/hapus transaksi
-export const adjustAccountBalance = async (accountId, deltaAmount, userId = null) => {
+// Update saldo otomatis saat add/edit/hapus transaksi (auto-konversi mata uang!)
+export const adjustAccountBalance = async (
+  accountId,
+  deltaAmount,
+  userId = null,
+  txCurrency = null,
+  liveRates = null
+) => {
   if (!accountId || !isAccountFeatureEnabled()) return;
   const accounts = getStoredAccounts();
   let updatedAcc = null;
 
   const next = accounts.map((acc) => {
     if (acc.id !== accountId) return acc;
-    const newBalance = Number(acc.balance || 0) + Number(deltaAmount || 0);
+
+    const rawDelta = Number(deltaAmount || 0);
+    const accCurr = (acc.currency || 'IDR').toUpperCase();
+    const srcCurr = (txCurrency || accCurr).toUpperCase();
+
+    // Konversi otomatis jika mata uang transaksi != mata uang akun
+    let convertedDelta = rawDelta;
+    if (srcCurr !== accCurr) {
+      const sign = rawDelta < 0 ? -1 : 1;
+      convertedDelta =
+        sign * convertCurrencyDynamic(Math.abs(rawDelta), srcCurr, accCurr, liveRates);
+      if (['IDR', 'JPY', 'KRW'].includes(accCurr)) {
+        convertedDelta = Math.round(convertedDelta);
+      }
+    }
+
+    const newBalance = Number(acc.balance || 0) + convertedDelta;
     updatedAcc = { ...acc, balance: newBalance, updated_at: new Date().toISOString() };
     return updatedAcc;
   });
@@ -176,7 +202,6 @@ export const adjustAccountBalance = async (accountId, deltaAmount, userId = null
     }
   }
 };
-
 // ================= KAMUS 5 BAHASA =================
 const TRANSLATIONS = {
   id: {
@@ -203,6 +228,8 @@ const TRANSLATIONS = {
     adminSection: 'Biaya Admin Bulanan (khusus akun ini)',
     adminFee: 'Biaya Admin / Bulan',
     adminDay: 'Tgl Potong (1-31)',
+    adminAlreadyDeducted: 'Admin bulan ini sudah terpotong di saldo',
+    adminWillDeductNow: 'Jika tidak dicentang & tgl sudah lewat, admin bulan ini akan otomatis dipotong saat disimpan.',
     adminHint: 'Tiap akun bisa beda tanggal. Ketik 0 = tanpa potongan otomatis.',
     statusActive: 'Aktif',
     statusInactive: 'Nonaktif',
@@ -253,6 +280,8 @@ const TRANSLATIONS = {
     adminSection: '月額手数料設定（この口座のみ）',
     adminFee: '月額手数料',
     adminDay: '引落日 (1-31)',
+    adminAlreadyDeducted: '今月分の手数料は残高から引落済み',
+    adminWillDeductNow: 'チェックを外し引落日を過ぎている場合、保存時に今月分が自動引落されます。',
     adminHint: '口座ごとに設定可能。0を入力 = 自動引落なし',
     statusActive: '有効',
     statusInactive: '無効',
@@ -303,6 +332,8 @@ const TRANSLATIONS = {
     adminSection: 'Monthly Admin Fee (for this account)',
     adminFee: 'Monthly Fee',
     adminDay: 'Deduction Day (1-31)',
+    adminAlreadyDeducted: 'This month\'s fee is already deducted from balance',
+    adminWillDeductNow: 'If unchecked and deduction day has passed, this month\'s fee will be deducted upon saving.',
     adminHint: 'Each account can have a different day. Type 0 = no auto deduction.',
     statusActive: 'Active',
     statusInactive: 'Inactive',
@@ -353,6 +384,8 @@ const TRANSLATIONS = {
     adminSection: 'الرسوم الشهرية (لهذا الحساب فقط)',
     adminFee: 'الرسوم الشهرية',
     adminDay: 'يوم الخصم (1-31)',
+    adminAlreadyDeducted: 'تم خصم رسوم هذا الشهر من الرصيد بالفعل',
+    adminWillDeductNow: 'إذا لم يتم التحديد ومضى يوم الخصم، سيتم خصم رسوم هذا الشهر تلقائيًا عند الحفظ.',
     adminHint: 'يمكن تحديد يوم مختلف لكل حساب. 0 = بدون خصم تلقائي.',
     statusActive: 'نشط',
     statusInactive: 'غير نشط',
@@ -403,6 +436,8 @@ const TRANSLATIONS = {
     adminSection: '月管理费（仅限此账户）',
     adminFee: '月管理费',
     adminDay: '扣款日 (1-31)',
+    adminAlreadyDeducted: '本月管理费已从余额中扣除',
+    adminWillDeductNow: '若未勾选且已过扣款日，保存时将自动扣除本月管理费。',
     adminHint: '每个账户可设置不同日期，输入 0 = 不自动扣款。',
     statusActive: '启用',
     statusInactive: '停用',
@@ -501,7 +536,7 @@ export default function AccountInfo({
     const target = adminLogs.find((l) => l.id === logId);
     if (!target) return;
     setAdminLogs((prev) => prev.filter((l) => l.id !== logId));
-    await adjustAccountBalance(target.accountId, Number(target.amount || 0), userId);
+    await adjustAccountBalance(target.accountId, Number(target.amount || 0), userId, target.currency);
     if (turso && userId) {
       await turso
         .execute({
@@ -514,6 +549,7 @@ export default function AccountInfo({
   const [dbTransactions, setDbTransactions] = useState([]);
   const [filterType, setFilterType] = useState('all');
   const [showModal, setShowModal] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
@@ -562,6 +598,7 @@ export default function AccountInfo({
   const [currency, setCurrency] = useState('IDR');
   const [adminFee, setAdminFee] = useState('0');
   const [adminFeeDay, setAdminFeeDay] = useState('0');
+  const [adminFeeDeductedThisMonth, setAdminFeeDeductedThisMonth] = useState(false);
   const [inputDate, setInputDate] = useState(getTodayDate());
   const [inputTime, setInputTime] = useState(getCurrentTime());
   const [errorMsg, setErrorMsg] = useState('');
@@ -694,8 +731,7 @@ export default function AccountInfo({
     const now = new Date();
     const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const today = now.getDate();
-    let changed = false;
-
+  let changed = false;
     const newLogs = [];
     const updated = list.map((acc) => {
       const fee = Number(acc.admin_fee || 0);
@@ -912,13 +948,26 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       if (isIncome) totalIncome += amt;
       else totalExpense += amt;
     });
-        return { totalBalance, totalIncome, totalExpense };
+       return { totalBalance, totalIncome, totalExpense };
   }, [accounts, sourceTransactions, multiCurrencyEnabled, baseCurrency, liveRates]);
 
-  const summaryDecimals =
-    baseCurrency === 'IDR' || baseCurrency === 'JPY' || baseCurrency === 'KRW' ? 0 : 2;
-  const openAddModal = () => {
-    setEditingId(null);
+  const mainCurrencyFromSettings =
+    localStorage.getItem('wgen_main_currency') || baseCurrency || 'IDR';
+
+  const summaryDecimals = useMemo(() => {
+    try {
+      const opts = new Intl.NumberFormat('en', {
+        style: 'currency',
+        currency: mainCurrencyFromSettings,
+      }).resolvedOptions();
+      return opts.maximumFractionDigits ?? 0;
+    } catch {
+      return 0;
+    }
+  }, [mainCurrencyFromSettings]);
+
+  const openAddModal = () => {   
+     setEditingId(null);
     setCountry('ID');
     setBankSearch('');
     setSelectedLogoId('');
@@ -930,13 +979,14 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     setCurrency(baseCurrency || 'IDR');
     setAdminFee('0');
     setAdminFeeDay('0');
+    setAdminFeeDeductedThisMonth(false);
     setInputDate(getTodayDate());
     setInputTime(getCurrentTime());
     setErrorMsg('');
     setShowModal(true);
   };
 
-  const openEditModal = (acc) => {
+    const openEditModal = (acc) => {
     setEditingId(acc.id);
     setCountry(acc.country || 'ID');
     setBankSearch('');
@@ -945,10 +995,18 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     setName(acc.name || '');
     setOwnerName(acc.ownerName || '');
     setNumber(acc.number || '');
-    setBalance(String(acc.balance ?? ''));
-    setCurrency(acc.currency || 'IDR');
+    const rawBal = Number(acc.balance ?? 0);
+    const safeBal = ['IDR', 'JPY', 'KRW'].includes(acc.currency || 'IDR')
+      ? Math.round(rawBal)
+      : Number(rawBal.toFixed(2));
+    setBalance(String(safeBal));    setCurrency(acc.currency || 'IDR');
     setAdminFee(String(acc.admin_fee ?? '0'));
     setAdminFeeDay(String(acc.admin_fee_day ?? '0'));
+
+    // Cek apakah bulan ini sudah ditandai terpotong
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    setAdminFeeDeductedThisMonth(acc.last_admin_fee_month === currentMonth);
 
     if (acc.created_at) {
       const d = new Date(acc.created_at);
@@ -967,17 +1025,22 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     setErrorMsg('');
     setShowModal(true);
   };
-
   const handleSelectBank = (bank) => {
     setSelectedLogoId(bank.id);
+    if (bank.type) setFormType(bank.type);
     setName(bank.name);
-    setFormType(bank.type || 'bank');
+    if (bank.currency) setCurrency(bank.currency);
   };
-
   const handleSave = async (e) => {
     e.preventDefault();
     if (!name.trim() || !number.trim()) {
       setErrorMsg(t.fillRequired);
+      const targetId = !name.trim() ? 'wgen-acc-name-input' : 'wgen-acc-number-input';
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus();
+      }
       return;
     }
 
@@ -992,11 +1055,17 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     const cleanAdminFee = Number(String(adminFee).replace(/\D/g, '')) || 0;
     const cleanAdminDay = Math.min(31, Math.max(0, Number(String(adminFeeDay).replace(/\D/g, '')) || 0));
 
-    // Skip bulan ini jika akun baru & tanggal potong sudah lewat/sama dengan hari ini
     const now = new Date();
     const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const shouldSkipThisMonth = !editingId && cleanAdminDay > 0 && now.getDate() >= cleanAdminDay;
-
+// Jika checkbox dicentang -> kunci bulan ini (potong mulai bulan depan)
+    // Jika TIDAK dicentang -> pertahankan status lama jika memang sudah pernah terpotong bulan ini (biar tidak kepotong 2x),
+    // kecuali memang belum pernah terpotong bulan ini.
+    const alreadyDeductedInDb = existing && existing.last_admin_fee_month === currentMonth;
+    const lastAdminMonth = adminFeeDeductedThisMonth
+      ? currentMonth
+      : alreadyDeductedInDb
+        ? currentMonth
+        : '';
     const payload = {
       id: editingId || `acc_${Date.now()}`,
       logoId: selectedLogoId || null,
@@ -1011,13 +1080,12 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       currency,
       admin_fee: cleanAdminFee,
       admin_fee_day: cleanAdminDay,
-      last_admin_fee_month: existing
-        ? (existing.last_admin_fee_month || '')
-        : (shouldSkipThisMonth ? currentMonth : ''),
+      last_admin_fee_month: lastAdminMonth,
       active: existing ? existing.active !== false : true,
       created_at: createdAtIso,
       updated_at: nowIso,
     };
+
     const nextList = editingId
       ? accounts.map((a) => (a.id === editingId ? payload : a))
       : [payload, ...accounts];
@@ -1060,8 +1128,12 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
         console.warn('Turso save account failed:', err?.message || err);
       }
     }
-  };
 
+   // Langsung cek & potong admin bulan ini HANYA jika belum pernah terpotong bulan ini
+    if (!adminFeeDeductedThisMonth && !alreadyDeductedInDb && cleanAdminFee > 0 && cleanAdminDay > 0) {
+      await applyMonthlyAdminFees(nextList);
+    }
+  };
   const toggleAccountActive = async (id) => {
     const next = accounts.map((a) =>
       a.id === id ? { ...a, active: a.active === false, updated_at: new Date().toISOString() } : a
@@ -1144,14 +1216,28 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
           <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{t.subtitle}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r ${theme.btn} text-white transition cursor-pointer shadow-sm`}
-        >
-          <Plus className="w-4 h-4" />
-          {t.addAccount}
-        </button>
+       <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTransferModal(true)}
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              isDark
+                ? 'bg-slate-800 border-slate-700 text-emerald-400 hover:bg-slate-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+            }`}
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+            {safeLang === 'id' ? 'Transfer' : safeLang === 'jp' ? '振替' : 'Transfer'}
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r ${theme.btn} text-white transition cursor-pointer shadow-sm`}
+          >
+            <Plus className="w-4 h-4" />
+            {t.addAccount}
+          </button>
+        </div>
       </div>
      {/* Ringkasan Total Saldo, Pemasukan & Pengeluaran (Compact) */}
 <div
@@ -1643,8 +1729,21 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             </div>
 
             <div>
-              <label className={labelClass}>{t.accountName}</label>
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={`${inputClass} text-sm`} />
+              <label className={labelClass}>
+                {t.accountName} <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <input
+                id="wgen-acc-name-input"
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                className={`${inputClass} text-sm ${
+                  errorMsg && !name.trim() ? '!border-rose-500 ring-2 ring-rose-500/30' : ''
+                }`}
+              />
             </div>
 
             <div>
@@ -1658,9 +1757,22 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
               />
             </div>
 
-            <div>
-              <label className={labelClass}>{t.accountNumber}</label>
-              <input type="text" value={number} onChange={(e) => setNumber(e.target.value)} className={`${inputClass} text-sm font-mono`} />
+           <div>
+              <label className={labelClass}>
+                {t.accountNumber} <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <input
+                id="wgen-acc-number-input"
+                type="text"
+                value={number}
+                onChange={(e) => {
+                  setNumber(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                className={`${inputClass} text-sm font-mono ${
+                  errorMsg && !number.trim() ? '!border-rose-500 ring-2 ring-rose-500/30' : ''
+                }`}
+              />
             </div>
 
             {/* Tanggal & Waktu Update Saldo Awal */}
@@ -1737,9 +1849,36 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
                   />
                 </div>
               </div>
-              <span className={`text-[10px] block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>{t.adminHint}</span>
-            </div>
 
+              {/* Checkbox Pengaman: Sudah terpotong bulan ini atau belum */}
+              {Number(String(adminFee).replace(/\D/g, '')) > 0 &&
+                Number(String(adminFeeDay).replace(/\D/g, '')) > 0 && (
+                  <label
+                    className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 hover:border-emerald-600'
+                        : 'bg-white border-gray-200 hover:border-emerald-500'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={adminFeeDeductedThisMonth}
+                      onChange={(e) => setAdminFeeDeductedThisMonth(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <span className={`text-[11px] font-semibold block ${isDark ? 'text-slate-100' : 'text-gray-800'}`}>
+                        {t.adminAlreadyDeducted}
+                      </span>
+                      <span className={`text-[10px] block leading-snug ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                        {t.adminWillDeductNow}
+                      </span>
+                    </div>
+                  </label>
+                )}
+
+              <span className={`text-[10px] block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>{t.adminHint}</span>
+            </div>              
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -1813,7 +1952,23 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             </div>
           </div>
         </div>
-      )}   
-      </div>
+      )}
+
+      <BankTransferModal
+        isOpen={showTransferModal}
+        onClose={() => setShowTransferModal(false)}
+        accounts={accounts}
+        userId={userId}
+        liveRates={liveRates}
+        encryptFn={encryptFn}
+        lang={safeLang}
+        isDark={isDark}
+        theme={theme}
+        onTransferComplete={({ accounts: nextAcc, newFeeLog }) => {
+          setAccounts(nextAcc);
+          if (newFeeLog) setAdminLogs((prev) => [newFeeLog, ...prev]);
+        }}
+      />
+    </div>
   );
 }

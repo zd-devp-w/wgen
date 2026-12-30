@@ -12,7 +12,8 @@ import {
   Cloud,
   Calendar,
   X,
-  Eye, EyeOff
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { turso } from '../lib/turso';
 import {
@@ -22,6 +23,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { getTranslatedCategory } from '../categoryHelper';
+
 const LABELS = {
   id: {
     title: 'Riwayat Mutasi Akun',
@@ -53,7 +55,7 @@ const LABELS = {
     allPeriod: 'Semua Periode',
     generatedAt: 'Dicetak pada',
     popupBlocked: 'Popup diblokir browser. Izinkan popup untuk download PDF.',
-    generatedFooter: 'WGen Note • E-Statement Dibuat Otomatis'
+    generatedFooter: 'WGen Note • E-Statement Dibuat Otomatis',
   },
   jp: {
     title: '口座取引履歴',
@@ -85,7 +87,7 @@ const LABELS = {
     allPeriod: '全期間',
     generatedAt: '出力日時',
     popupBlocked: 'ポップアップがブロックされました。PDFをダウンロードするには許可してください。',
-    generatedFooter: 'WGen Note • 自動生成された取引明細表'
+    generatedFooter: 'WGen Note • 自動生成された取引明細表',
   },
   en: {
     title: 'Account History',
@@ -149,7 +151,7 @@ const LABELS = {
     allPeriod: 'كل الفترات',
     generatedAt: 'تاريخ الإصدار',
     popupBlocked: 'تم حظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة لتحميل PDF.',
-    generatedFooter: 'WGen Note • كشف حساب إلكتروني تم إنشاؤه تلقائيًا'
+    generatedFooter: 'WGen Note • كشف حساب إلكتروني تم إنشاؤه تلقائيًا',
   },
   cn: {
     title: '账户交易明细',
@@ -181,7 +183,7 @@ const LABELS = {
     allPeriod: '全部时间',
     generatedAt: '生成时间',
     popupBlocked: '弹窗被浏览器拦截，请允许弹窗以下载 PDF。',
-    generatedFooter: 'WGen Note • 系统自动生成的电子对账单'
+    generatedFooter: 'WGen Note • 系统自动生成的电子对账单',
   },
 };
 
@@ -193,8 +195,14 @@ const formatNum = (val, decimals = 0) => {
     maximumFractionDigits: decimals,
   });
 };
-
-// Auto-create tabel log biaya admin di Turso (aman dipanggil berulang)
+// Otomatis perkecil font judul mutasi jika lebih dari 18 karakter (termasuk simbol)
+const getTitleSizeClass = (text) => {
+  const len = String(text || '').length;
+  if (len > 30) return 'text-[9.5px] leading-tight';
+  if (len > 24) return 'text-[10.5px] leading-tight';
+  if (len > 18) return 'text-[11px] leading-tight';
+  return 'text-xs';
+};
 export const ensureAdminLogsTable = async () => {
   if (!turso) return;
   try {
@@ -214,7 +222,7 @@ export const ensureAdminLogsTable = async () => {
     console.warn('Turso ensureAdminLogsTable skipped:', err?.message || err);
   }
 };
-// Ambil & normalisasi tanggal transaksi dari berbagai kemungkinan nama field + decrypt E2EE
+
 const extractTxDate = (tx, decFn) => {
   const raw =
     tx?.date ||
@@ -229,7 +237,6 @@ const extractTxDate = (tx, decFn) => {
 
   if (!raw) return '';
 
-  // Kalau berupa angka timestamp (ms / detik)
   if (typeof raw === 'number') {
     const ms = raw < 1e12 ? raw * 1000 : raw;
     return new Date(ms).toISOString().slice(0, 10);
@@ -238,14 +245,11 @@ const extractTxDate = (tx, decFn) => {
   const dec = decFn ? String(decFn(raw)).trim() : String(raw).trim();
   if (!dec) return '';
 
-  // Format ISO "2026-12-29T..." atau "2026-12-29 ..."
   if (/^\d{4}-\d{2}-\d{2}/.test(dec)) return dec.slice(0, 10);
 
-  // Format "DD/MM/YYYY" atau "DD-MM-YYYY"
   const dmy = dec.match(/^(\d{2})[/-](\d{2})[/-](\d{4})/);
   if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
 
-  // Fallback parse Date JS
   const parsed = new Date(dec);
   if (!isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
 
@@ -269,13 +273,12 @@ export default function AccountHistory({
 }) {
   const t = LABELS[lang] || LABELS.id;
   const [selectedAccId, setSelectedAccId] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all'); // all | income | expense | admin_fee
+  const [typeFilter, setTypeFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
-
   const [hideHistoryBalance, setHideHistoryBalance] = useState(() => {
     try {
       return localStorage.getItem('wgen_hide_history_balance') === 'true';
@@ -296,6 +299,7 @@ export default function AccountHistory({
   };
 
   const maskMoney = (text) => (hideHistoryBalance ? '••••••' : text);
+
   const safeEnc = useCallback(
     (val) => {
       const str = String(val ?? '');
@@ -324,11 +328,11 @@ export default function AccountHistory({
     [decryptFn]
   );
 
-  // Sync dua arah log biaya admin ke Turso (dengan enkripsi E2EE)
   const activeAccounts = useMemo(
     () => accounts.filter((a) => a.active !== false),
     [accounts]
   );
+
   const syncAdminLogsWithTurso = useCallback(async () => {
     if (!turso || !userId) return;
     setSyncing(true);
@@ -336,8 +340,6 @@ export default function AccountHistory({
       await ensureAdminLogsTable();
 
       const validAccIds = new Set(activeAccounts.map((a) => a.id));
-
-      // 1. Pisahkan log yang masih valid vs yatim (akun sudah dihapus)
       const validLocalLogs = [];
       const orphanIds = [];
 
@@ -350,7 +352,6 @@ export default function AccountHistory({
         }
       }
 
-      // 2. Upload hanya log yang akunnya masih aktif
       for (const log of validLocalLogs) {
         await turso.execute({
           sql: `INSERT OR REPLACE INTO wgen_admin_fee_logs (
@@ -369,7 +370,6 @@ export default function AccountHistory({
         });
       }
 
-      // 3. Tarik semua log dari Turso & tandai juga log yatim yang ada di server
       const res = await turso.execute({
         sql: `SELECT * FROM wgen_admin_fee_logs WHERE user_id = ? ORDER BY fee_date DESC`,
         args: [userId],
@@ -394,7 +394,6 @@ export default function AccountHistory({
         }
       }
 
-      // 4. Hapus permanen semua log yatim dari Turso
       const uniqueOrphanIds = [...new Set(orphanIds)];
       for (const id of uniqueOrphanIds) {
         await turso.execute({
@@ -403,7 +402,6 @@ export default function AccountHistory({
         });
       }
 
-      // 5. Update state lokal agar UI langsung bersih
       if (onAdminLogsSynced) {
         const map = new Map();
         [...cloudLogs, ...validLocalLogs].forEach((item) => {
@@ -424,13 +422,13 @@ export default function AccountHistory({
       setSyncing(false);
     }
   }, [userId, adminLogs, activeAccounts, safeEnc, safeDec, onAdminLogsSynced]);
+
   useEffect(() => {
     if (turso && userId) {
       syncAdminLogsWithTurso();
     }
   }, [userId, adminLogs.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Gabungkan transaksi bank + log biaya admin ke 1 timeline mutasi + filter bank, jenis, tanggal
   const mutations = useMemo(() => {
     const targetAcc =
       selectedAccId === 'all'
@@ -478,18 +476,27 @@ export default function AccountHistory({
         ? convertCurrencyDynamic(Math.abs(rawAmt), origCurr, baseCurrency, liveRates)
         : Math.abs(rawAmt);
 
+      const isTransfer =
+        String(tx.category || '').toLowerCase().includes('transfer') ||
+        String(tx.id || '').startsWith('trf_');
+
       txList.push({
         id: tx.id || `tx_${idx}`,
         kind: isIncome ? 'income' : 'expense',
-        title: tx.category
-          ? getTranslatedCategory(tx.category, lang)
-          : tx.payment_method || 'Transaction',        subtitle: tx.payment_method || '',
+        title: isTransfer && tx.note
+          ? tx.note.split('•')[0].trim()
+          : tx.category
+            ? getTranslatedCategory(tx.category, lang)
+            : tx.payment_method || 'Transaction',
+        subtitle: isTransfer
+          ? (tx.note && tx.note.includes('•') ? tx.note.split('•').slice(1).join('•').trim() : tx.payment_method || '')
+          : tx.payment_method || '',
         note: tx.note || '',
         amount: amt,
         currency: displayCurr,
         date: extractTxDate(tx, safeDec),
       });
-    });
+     });
 
     const validAccIds = new Set(activeAccounts.map((a) => a.id));
 
@@ -499,7 +506,7 @@ export default function AccountHistory({
         return targetAcc ? log.accountId === targetAcc.id : true;
       })
       .map((log) => {
-       const origCurr = log.currency || 'IDR';
+        const origCurr = log.currency || 'IDR';
         const displayCurr = multiCurrencyEnabled ? baseCurrency : origCurr;
         const amt = multiCurrencyEnabled
           ? convertCurrencyDynamic(
@@ -510,11 +517,28 @@ export default function AccountHistory({
             )
           : Math.abs(Number(log.amount || 0));
 
+        const isTransferFee =
+          log.feeType === 'transfer_fee' || String(log.id || '').startsWith('trf_fee_');
+        const transferFeeLabel =
+          lang === 'id'
+            ? 'Biaya Transfer'
+            : lang === 'jp'
+              ? '振込手数料'
+              : lang === 'ar'
+                ? 'رسوم التحويل'
+                : lang === 'cn'
+                  ? '转账手续费'
+                  : 'Transfer Fee';
+
         return {
           id: log.id,
           kind: 'admin_fee',
-          title: t.adminFee,
-          subtitle: log.accountName,
+          title: log.title
+            ? log.title
+            : isTransferFee
+              ? `${log.methodName ? `${log.methodName} • ` : ''}${transferFeeLabel}`
+              : t.adminFee,
+          subtitle: log.accountName || '',
           note: '',
           amount: amt,
           currency: displayCurr,
@@ -544,10 +568,10 @@ export default function AccountHistory({
     baseCurrency,
     liveRates,
     t.adminFee,
-    lang
+    lang,
+    safeDec,
   ]);
 
-  // Ringkasan Total Masuk & Keluar sesuai hasil filter
   const totals = useMemo(() => {
     let totalIn = 0;
     let totalOut = 0;
@@ -573,9 +597,8 @@ export default function AccountHistory({
     setDateTo('');
   };
 
-  // Download PDF E-Statement ala rekening koran bank asli
- const handleDownloadPDF = async () => {
-      const targetAcc =
+  const handleDownloadPDF = async () => {
+    const targetAcc =
       selectedAccId === 'all'
         ? null
         : activeAccounts.find((a) => a.id === selectedAccId);
@@ -675,7 +698,7 @@ export default function AccountHistory({
             <tbody>${rowsHtml}</tbody>
           </table>
 
-          <div class="footer">WGen Note • E-Statement Generated Automatically</div>
+          <div class="footer">${t.generatedFooter}</div>
         </body>
       </html>
     `;
@@ -709,7 +732,6 @@ export default function AccountHistory({
         });
         alert(`✅ Berhasil diunduh ke Download/WGen Note/${filename}`);
       } else {
-        // Di Web: langsung download file (tidak diblokir popup blocker)
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.style.display = 'none';
@@ -741,7 +763,7 @@ export default function AccountHistory({
           : 'bg-white border-gray-200 shadow-sm'
       }`}
     >
-     {/* Header collapsible */}
+      {/* Header collapsible */}
       <div
         role="button"
         tabIndex={0}
@@ -805,6 +827,7 @@ export default function AccountHistory({
           )}
         </span>
       </div>
+
       {expanded && (
         <>
           {/* Filter per bank + Tombol Sync & Download PDF */}
@@ -871,7 +894,7 @@ export default function AccountHistory({
             </div>
           </div>
 
-          {/* Filter Jenis Mutasi & Rentang Tanggal ala Bank Asli */}
+          {/* Filter Jenis Mutasi & Rentang Tanggal */}
           <div
             className={`flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl border ${
               isDark ? 'bg-slate-950/40 border-slate-800' : 'bg-gray-50/80 border-gray-200'
@@ -944,7 +967,7 @@ export default function AccountHistory({
                 <span>{t.totalIn}</span>
                 <span className="font-mono font-bold">
                   {maskMoney(`+${refSym} ${formatNum(totals.totalIn, refDecimals)}`)}
-               </span>
+                </span>
               </div>
               <div
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-[10px] ${
@@ -1006,8 +1029,8 @@ export default function AccountHistory({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div
-                          className={`text-xs font-semibold truncate ${
+                       <div
+                          className={`${getTitleSizeClass(m.title)} font-semibold truncate ${
                             isDark ? 'text-white' : 'text-gray-900'
                           }`}
                         >
@@ -1046,7 +1069,7 @@ export default function AccountHistory({
               })}
             </div>
           )}
-      </>
+        </>
       )}
     </div>
   );
