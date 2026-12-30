@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Download, ShieldCheck, RefreshCw, CheckCircle2, Calculator } from 'lucide-react';
+import { Download, ShieldCheck, RefreshCw, CheckCircle2, Calculator, Lock } from 'lucide-react';
 import logoWGen from './assets/logo-w.png';
 
 const GITHUB_API_URL = 'https://api.github.com/repos/zd-devp-w/wgen/releases/latest';
@@ -8,7 +8,7 @@ const FALLBACK_DOWNLOAD_URL = 'https://github.com/zd-devp-w/wgen/releases/latest
 const TRANSLATIONS = {
   id: {
     badge: 'Rilis Resmi Android',
-    desc: 'Jurnal keuangan modern dengan akses offline, keamanan biometrik sidik jari, dan pencatatan cepat.',
+    desc: 'Jurnal keuangan modern dengan akses offline, keamanan biometrik sidik jari, enkripsi end-to-end, dan pencatatan cepat.',
     versionLabel: 'Versi',
     sizeLabel: 'Ukuran File',
     downloadBtn: 'Download APK (Android)',
@@ -16,10 +16,11 @@ const TRANSLATIONS = {
     feat2: 'Kunci aplikasi aman dengan Fingerprint / Biometrik',
     feat3: 'Bebas iklan & ringan di perangkat Android',
     feat4: 'Widget & Kalkulator Mata Uang: 7+ mata uang dunia, emas, & crypto',
+    feat5: 'Enkripsi End-to-End (E2EE): Data keuangan terenkripsi penuh & hanya bisa dibuka olehmu',
   },
   jp: {
     badge: 'Android 公式リリース',
-    desc: 'オフライン記録、指紋認証セキュリティ、スピーディーな家計管理を備えたモダンな財務ジャーナル。',
+    desc: 'オフライン記録、指紋認証セキュリティ、エンドツーエンド暗号化、スピーディーな家計管理を備えたモダンな財務ジャーナル。',
     versionLabel: 'バージョン',
     sizeLabel: 'ファイルサイズ',
     downloadBtn: 'APKをダウンロード (Android)',
@@ -27,10 +28,11 @@ const TRANSLATIONS = {
     feat2: '指紋・生体認証による安全なアプリロック',
     feat3: '広告なし＆Android端末で軽快に動作',
     feat4: 'ウィジェット＆通貨計算機：7以上の世界通貨・金・暗号資産に対応',
+    feat5: 'エンドツーエンド暗号化 (E2EE)：財務データは完全に暗号化され、本人以外は閲覧不可',
   },
   en: {
     badge: 'Official Android Release',
-    desc: 'Modern finance journal featuring offline access, fingerprint biometric security, and fast expense tracking.',
+    desc: 'Modern finance journal featuring offline access, fingerprint biometric security, end-to-end encryption, and fast expense tracking.',
     versionLabel: 'Version',
     sizeLabel: 'File Size',
     downloadBtn: 'Download APK (Android)',
@@ -38,10 +40,11 @@ const TRANSLATIONS = {
     feat2: 'Secure app lock with Fingerprint / Biometrics',
     feat3: 'Ad-free & lightweight on Android devices',
     feat4: 'Widget & Currency Calculator: 7+ world currencies, gold, & crypto',
+    feat5: 'End-to-End Encryption (E2EE): Financial data is fully encrypted & accessible only by you',
   },
   ar: {
     badge: 'إصدار أندرويد الرسمي',
-    desc: 'مجلة مالية حديثة توفر العمل بدون إنترنت، وأمان البصمة الحيوية، وتسجيل المعاملات بسرعة.',
+    desc: 'مجلة مالية حديثة توفر العمل بدون إنترنت، وأمان البصمة الحيوية، والتشفير التام بين الطرفين، وتسجيل المعاملات بسرعة.',
     versionLabel: 'الإصدار',
     sizeLabel: 'حجم الملف',
     downloadBtn: 'تحميل APK (أندرويد)',
@@ -49,10 +52,11 @@ const TRANSLATIONS = {
     feat2: 'قفل آمن للتطبيق ببصمة الإصبع / القياسات الحيوية',
     feat3: 'بدون إعلانات وخفيف على أجهزة أندرويد',
     feat4: 'ويدجت وحاسبة العملات: أكثر من 7 عملات عالمية، الذهب، والعملات الرقمية',
+    feat5: 'تشفير تام بين الطرفين (E2EE): بياناتك المالية مشفرة بالكامل ولا يمكن لأحد غيرك فتحها',
   },
   cn: {
     badge: 'Android 官方发布',
-    desc: '支持离线记账、指纹生物识别安全以及快速账单管理的现代财务日志应用。',
+    desc: '支持离线记账、指纹生物识别安全、端到端加密以及快速账单管理的现代财务日志应用。',
     versionLabel: '版本',
     sizeLabel: '文件大小',
     downloadBtn: '下载 APK (Android)',
@@ -60,6 +64,7 @@ const TRANSLATIONS = {
     feat2: '支持指纹 / 生物识别安全应用锁',
     feat3: '无广告，在 Android 设备上流畅运行',
     feat4: '小组件与货币计算器：支持7+多种世界货币、黄金及加密货币',
+    feat5: '端到端加密 (E2EE)：财务数据全程加密，仅您本人可解锁查看',
   },
 };
 
@@ -201,6 +206,10 @@ export default function ApkPortalPage() {
           <div className="flex items-center gap-2.5">
             <Calculator className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat4}</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Lock className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+            <span>{t.feat5}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <ShieldCheck className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
