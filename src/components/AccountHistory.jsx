@@ -635,11 +635,11 @@ export default function AccountHistory({
             : isTransferFee
               ? `${log.methodName ? `${log.methodName} • ` : ''}${transferFeeLabel}`
               : t.adminFee,
-          subtitle: isTransferFee && log.accountName
+         subtitle: isTransferFee && log.accountName
             ? log.accountName
             : (feeAcc ? formatAccBadge(feeAcc) : (log.accountName || '')),
-          detail: '',
-          note: '',
+          detail: log.note || log.detail || '',
+          note: log.note || '',
           amount: amt,
           currency: displayCurr,
           date: extractTxDate(log, safeDec),

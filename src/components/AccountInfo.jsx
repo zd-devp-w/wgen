@@ -39,7 +39,11 @@ import {
 import AccountHistory from './AccountHistory';
 import BankTransferModal from './BankTransferModal';
 import MultiTotalBalance from './MultiTotalBalance';
-
+import MinimumBalanceGuard, {
+  evaluateBalanceGuard,
+  ensureGuardColumns,
+  parseGuardFromRow,
+} from './MinimumBalanceGuard';
 const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
 const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
 const STORAGE_KEY_LIVE_CURRENCY = 'wgen_acc_live_currency';
@@ -143,12 +147,13 @@ export const ensureAccountsTable = async () => {
         updated_at TEXT
       )
     `);
-    // Migrasi aman untuk tabel yang sudah terlanjur dibuat tanpa kolom owner_name
+    // Migrasi aman untuk tabel yang sudah terlanjur dibuat tanpa kolom owner_name & guard
     try {
       await turso.execute(`ALTER TABLE wgen_accounts ADD COLUMN owner_name TEXT DEFAULT ''`);
     } catch {
       // Abaikan jika kolom sudah ada
     }
+    await ensureGuardColumns(turso);
   } catch (err) {
     console.warn('Turso ensureAccountsTable skipped:', err?.message || err);
   }
@@ -623,6 +628,10 @@ export default function AccountInfo({
   const [adminFee, setAdminFee] = useState('0');
   const [adminFeeDay, setAdminFeeDay] = useState('0');
   const [adminFeeDeductedThisMonth, setAdminFeeDeductedThisMonth] = useState(false);
+  const [guardMode, setGuardMode] = useState('off'); // 'off' | 'warn_only' | 'active'
+  const [minBalance, setMinBalance] = useState('0');
+  const [penaltyFee, setPenaltyFee] = useState('0');
+  const [failedAdminPenalty, setFailedAdminPenalty] = useState('0');
   const [inputDate, setInputDate] = useState(getTodayDate());
   const [inputTime, setInputTime] = useState(getCurrentTime());
   const [errorMsg, setErrorMsg] = useState('');
@@ -765,23 +774,41 @@ export default function AccountInfo({
       // Kasus 1: Bulan ini belum dipotong & tanggal sudah sampai/lewat -> potong saldo + catat log
       if (today >= day && acc.last_admin_fee_month !== currentMonth) {
         changed = true;
+        const bal = Number(acc.balance || 0);
+        const guard = evaluateBalanceGuard(acc);
+
+        let totalDeduct = fee;
+        const logNote = [];
+
+        if (acc.guard_mode && acc.guard_mode !== 'off') {
+          if (guard.isBelowMin && Number(acc.penalty_fee) > 0) {
+            totalDeduct += Number(acc.penalty_fee);
+            logNote.push(`Penalti < Min (${acc.penalty_fee})`);
+          }
+          if (guard.cannotCoverAdmin && Number(acc.failed_admin_penalty) > 0) {
+            totalDeduct += Number(acc.failed_admin_penalty);
+            logNote.push(`Denda Gagal Admin (${acc.failed_admin_penalty})`);
+          }
+        }
+
         newLogs.push({
           id: `fee_${acc.id}_${currentMonth}`,
           accountId: acc.id,
           accountName: acc.name,
-          amount: fee,
+          amount: totalDeduct,
           currency: acc.currency || 'IDR',
           date: `${currentMonth}-${String(day).padStart(2, '0')}`,
+          note: logNote.length ? logNote.join(' + ') : '',
           createdAt: now.toISOString(),
         });
+
         return {
           ...acc,
-          balance: Number(acc.balance || 0) - fee,
+          balance: Math.max(0, bal - totalDeduct),
           last_admin_fee_month: currentMonth,
           updated_at: now.toISOString(),
         };
       }
-
       return acc;
     });
 
@@ -848,6 +875,7 @@ export default function AccountInfo({
               currency: r.currency || 'IDR',
               admin_fee: Number(r.admin_fee || 0),
               admin_fee_day: Number(r.admin_fee_day || 0),
+              ...parseGuardFromRow(r),
               last_admin_fee_month: r.last_admin_fee_month || '',
               active: Number(r.active) !== 0,
               created_at: r.created_at || new Date().toISOString(),
@@ -1003,6 +1031,10 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     setAdminFee('0');
     setAdminFeeDay('0');
     setAdminFeeDeductedThisMonth(false);
+    setGuardMode('off');
+    setMinBalance('0');
+    setPenaltyFee('0');
+    setFailedAdminPenalty('0');
     setInputDate(getTodayDate());
     setInputTime(getCurrentTime());
     setErrorMsg('');
@@ -1025,6 +1057,10 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
     setBalance(String(safeBal));    setCurrency(acc.currency || 'IDR');
     setAdminFee(String(acc.admin_fee ?? '0'));
     setAdminFeeDay(String(acc.admin_fee_day ?? '0'));
+    setGuardMode(acc.guard_mode || 'off');
+    setMinBalance(String(acc.min_balance ?? '0'));
+    setPenaltyFee(String(acc.penalty_fee ?? '0'));
+    setFailedAdminPenalty(String(acc.failed_admin_penalty ?? '0'));
 
     // Cek apakah bulan ini sudah ditandai terpotong
     const now = new Date();
@@ -1066,7 +1102,9 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       }
       return;
     }
-
+    const cleanMinBalance = Number(String(minBalance).replace(/\D/g, '')) || 0;
+    const cleanPenaltyFee = Number(String(penaltyFee).replace(/\D/g, '')) || 0;
+    const cleanFailPenalty = Number(String(failedAdminPenalty).replace(/\D/g, '')) || 0;
     const nowIso = new Date().toISOString();
     const chosenDateObj = new Date(`${inputDate || getTodayDate()}T${inputTime || '00:00'}:00`);
     const createdAtIso = !isNaN(chosenDateObj.getTime()) ? chosenDateObj.toISOString() : nowIso;
@@ -1103,6 +1141,10 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
       currency,
       admin_fee: cleanAdminFee,
       admin_fee_day: cleanAdminDay,
+      guard_mode: guardMode,
+      min_balance: guardMode === 'off' ? 0 : cleanMinBalance,
+      penalty_fee: guardMode === 'off' ? 0 : cleanPenaltyFee,
+      failed_admin_penalty: guardMode === 'off' ? 0 : cleanFailPenalty,
       last_admin_fee_month: lastAdminMonth,
       active: existing ? existing.active !== false : true,
       created_at: createdAtIso,
@@ -1125,8 +1167,9 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
         await turso.execute({
           sql: `INSERT OR REPLACE INTO wgen_accounts (
             id, user_id, logo_id, color, country, type, name, owner_name, number, balance, currency,
-            admin_fee, admin_fee_day, last_admin_fee_month, active, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            admin_fee, admin_fee_day, guard_mode, min_balance, penalty_fee, failed_admin_penalty,
+            last_admin_fee_month, active, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [
             payload.id,
             userId,
@@ -1141,6 +1184,10 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
             payload.currency,
             payload.admin_fee,
             payload.admin_fee_day,
+            payload.guard_mode,
+            payload.min_balance,
+            payload.penalty_fee,
+            payload.failed_admin_penalty,
             payload.last_admin_fee_month,
             payload.active ? 1 : 0,
             payload.created_at,
@@ -1614,17 +1661,60 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
                   </span>
                 </div>
                       
-                {/* Tanggal Update Saldo & Info Admin Otomatis (per akun) */}
-                <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-                  <span className="inline-flex items-center gap-1">
-                    <CalendarClock className={`w-3 h-3 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
-                    {t.inputDate}: {formatDateTime(acc.created_at)}
-                  </span>
-                  {Number(acc.admin_fee) > 0 && Number(acc.admin_fee_day) > 0 && (
-                    <span className={`px-1.5 py-0.5 rounded border ${isDark ? 'bg-cyan-950/70 border-cyan-800 text-cyan-300' : 'bg-cyan-50 border-cyan-200 text-cyan-700'}`}>
-                      {t.adminBadge}: {acc.currency} {formatNumberWithSeparator(acc.admin_fee)} ({t.dayPrefix} {acc.admin_fee_day})
+               {/* Tanggal Update Saldo, Info Admin & Guard (per akun) */}
+                <div className={`flex flex-col gap-1.5 text-[10px] ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarClock className={`w-3 h-3 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                      {t.inputDate}: {formatDateTime(acc.created_at)}
                     </span>
-                  )}
+                    {Number(acc.admin_fee) > 0 && Number(acc.admin_fee_day) > 0 && (
+                      <span className={`px-1.5 py-0.5 rounded border ${isDark ? 'bg-cyan-950/70 border-cyan-800 text-cyan-300' : 'bg-cyan-50 border-cyan-200 text-cyan-700'}`}>
+                        {t.adminBadge}: {acc.currency} {formatNumberWithSeparator(acc.admin_fee)} ({t.dayPrefix} {acc.admin_fee_day})
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Status Minimum Balance Guard */}
+                  {acc.guard_mode && acc.guard_mode !== 'off' && (() => {
+                    const g = evaluateBalanceGuard(acc);
+                    const isDanger = g?.status === 'below_min' || g?.status === 'cannot_pay_admin';
+                    return (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-medium ${
+                          isDanger
+                            ? isDark
+                              ? 'bg-rose-950/50 border-rose-800/80 text-rose-300'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                            : isDark
+                              ? 'bg-amber-950/40 border-amber-800/70 text-amber-300'
+                              : 'bg-amber-50 border-amber-200 text-amber-700'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          {safeLang === 'id' ? 'Min Saldo' : safeLang === 'jp' ? '最低残高' : 'Min Balance'}:{' '}
+                          <strong className="font-mono">
+                            {acc.currency} {formatNumberWithSeparator(acc.min_balance || 0)}
+                          </strong>
+                        </span>
+
+                        {Number(acc.penalty_fee) > 0 && (
+                          <span className="font-mono">
+                            {safeLang === 'id' ? 'Denda' : safeLang === 'jp' ? '違約金' : 'Penalty'}:{' '}
+                            {acc.currency} {formatNumberWithSeparator(acc.penalty_fee)}
+                          </span>
+                        )}
+
+                        {Number(acc.failed_admin_penalty) > 0 && (
+                          <span className="font-mono">
+                            {safeLang === 'id' ? 'Gagal Admin' : safeLang === 'jp' ? '手数料失敗' : 'Fail Admin'}:{' '}
+                            {acc.currency} {formatNumberWithSeparator(acc.failed_admin_penalty)}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-gray-100'}`}>
@@ -1886,36 +1976,52 @@ console.log('TX PAYMENT METHODS:', sourceTransactions.map((x) => ({
                 </div>
               </div>
 
-              {/* Checkbox Pengaman: Sudah terpotong bulan ini atau belum */}
-              {Number(String(adminFee).replace(/\D/g, '')) > 0 &&
-                Number(String(adminFeeDay).replace(/\D/g, '')) > 0 && (
-                  <label
-                    className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition ${
-                      isDark
-                        ? 'bg-slate-900 border-slate-700 hover:border-emerald-600'
-                        : 'bg-white border-gray-200 hover:border-emerald-500'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={adminFeeDeductedThisMonth}
-                      onChange={(e) => setAdminFeeDeductedThisMonth(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <span className={`text-[11px] font-semibold block ${isDark ? 'text-slate-100' : 'text-gray-800'}`}>
-                        {t.adminAlreadyDeducted}
-                      </span>
-                      <span className={`text-[10px] block leading-snug ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-                        {t.adminWillDeductNow}
-                      </span>
-                    </div>
-                  </label>
-                )}
+            {/* Checkbox Pengaman: Sudah terpotong bulan ini atau belum */}
+              <label
+                className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 hover:border-emerald-600'
+                    : 'bg-white border-gray-200 hover:border-emerald-500'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={adminFeeDeductedThisMonth}
+                  onChange={(e) => setAdminFeeDeductedThisMonth(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0">
+                  <span className={`text-[11px] font-semibold block ${isDark ? 'text-slate-100' : 'text-gray-800'}`}>
+                    {t.adminAlreadyDeducted}
+                  </span>
+                  <span className={`text-[10px] block leading-snug ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                    {t.adminWillDeductNow}
+                  </span>
+                </div>
+              </label>
 
               <span className={`text-[10px] block ${isDark ? 'text-slate-500' : 'text-gray-400'}`}>{t.adminHint}</span>
-            </div>              
-            <div className="flex justify-end gap-2 pt-1">
+            </div>
+
+            {/* Pindahkan ke sini: di luar kotak Biaya Admin Bulanan */}
+            <MinimumBalanceGuard
+              guardMode={guardMode}
+              setGuardMode={setGuardMode}
+              minBalance={minBalance}
+              setMinBalance={setMinBalance}
+              penaltyFee={penaltyFee}
+              setPenaltyFee={setPenaltyFee}
+              failedAdminPenalty={failedAdminPenalty}
+              setFailedAdminPenalty={setFailedAdminPenalty}
+              currentBalance={balance}
+              adminFee={adminFee}
+              currency={currency}
+              lang={safeLang}
+              isDark={isDark}
+              theme={theme}
+            />
+
+           <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
