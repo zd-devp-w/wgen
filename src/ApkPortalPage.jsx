@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Download, ShieldCheck, RefreshCw, CheckCircle2, Calculator, Lock } from 'lucide-react';
+import { Download, ShieldCheck, RefreshCw, CheckCircle2, Calculator, Lock, Landmark } from 'lucide-react';
 import logoWGen from './assets/logo-w.png';
 
 const GITHUB_API_URL = 'https://api.github.com/repos/zd-devp-w/wgen/releases/latest';
@@ -17,6 +17,7 @@ const TRANSLATIONS = {
     feat3: 'Bebas iklan & ringan di perangkat Android',
     feat4: 'Widget & Kalkulator Mata Uang: 7+ mata uang dunia, emas, & crypto',
     feat5: 'Enkripsi End-to-End (E2EE): Data keuangan terenkripsi penuh & hanya bisa dibuka olehmu',
+    feat6: 'Manajemen Rekening Cerdas: Pantau & kalkulasi saldo otomatis tanpa perlu koneksi API bank',
   },
   jp: {
     badge: 'Android 公式リリース',
@@ -29,6 +30,7 @@ const TRANSLATIONS = {
     feat3: '広告なし＆Android端末で軽快に動作',
     feat4: 'ウィジェット＆通貨計算機：7以上の世界通貨・金・暗号資産に対応',
     feat5: 'エンドツーエンド暗号化 (E2EE)：財務データは完全に暗号化され、本人以外は閲覧不可',
+    feat6: 'スマート口座管理：銀行API連携不要で、残高の自動計算と一括管理を実現',
   },
   en: {
     badge: 'Official Android Release',
@@ -41,6 +43,7 @@ const TRANSLATIONS = {
     feat3: 'Ad-free & lightweight on Android devices',
     feat4: 'Widget & Currency Calculator: 7+ world currencies, gold, & crypto',
     feat5: 'End-to-End Encryption (E2EE): Financial data is fully encrypted & accessible only by you',
+    feat6: 'Smart Account Management: Automated balance tracking and calculation with zero bank API access required',
   },
   ar: {
     badge: 'إصدار أندرويد الرسمي',
@@ -53,6 +56,7 @@ const TRANSLATIONS = {
     feat3: 'بدون إعلانات وخفيف على أجهزة أندرويد',
     feat4: 'ويدجت وحاسبة العملات: أكثر من 7 عملات عالمية، الذهب، والعملات الرقمية',
     feat5: 'تشفير تام بين الطرفين (E2EE): بياناتك المالية مشفرة بالكامل ولا يمكن لأحد غيرك فتحها',
+    feat6: 'إدارة ذكية للحسابات: تتبع وحساب الأرصدة تلقائياً دون الحاجة لربط API البنكي',
   },
   cn: {
     badge: 'Android 官方发布',
@@ -65,6 +69,7 @@ const TRANSLATIONS = {
     feat3: '无广告，在 Android 设备上流畅运行',
     feat4: '小组件与货币计算器：支持7+多种世界货币、黄金及加密货币',
     feat5: '端到端加密 (E2EE)：财务数据全程加密，仅您本人可解锁查看',
+    feat6: '智能账户管理：无需银行API授权，实现余额自动核算与实时追踪',
   },
 };
 
@@ -202,6 +207,10 @@ export default function ApkPortalPage() {
           <div className="flex items-center gap-2.5">
             <RefreshCw className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>{t.feat1}</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Landmark className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+            <span>{t.feat6}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <Calculator className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />

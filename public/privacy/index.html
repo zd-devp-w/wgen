@@ -5,9 +5,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Privacy Policy - WGen Note</title>
     <style>
-      body { font-family: system-ui, sans-serif; background: #0a0f1c; color: #e2e8f0; max-width: 720px; margin: 0 auto; padding: 2rem 1.25rem; line-height: 1.6; }
-      h1, h2 { color: #10b981; }
-      a { color: #10b981; }
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --text: #1e293b;
+        --accent: #059669;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0a0f1c;
+          --text: #e2e8f0;
+          --accent: #10b981;
+        }
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 2rem 1.25rem;
+        line-height: 1.6;
+        transition: background-color 0.2s, color 0.2s;
+      }
+      h1, h2 { color: var(--accent); }
+      a { color: var(--accent); }
     </style>
   </head>
   <body>
@@ -22,6 +44,10 @@
 
     <h2>3. Data Deletion &amp; Contact</h2>
     <p>You can request deletion of your account data at any time by contacting the developer (Z.D Dev) through the app.</p>
+
+    <h2>4. Disclaimer</h2>
+    <p>WGen Note is a personal finance journaling and record-keeping tool provided "as is" without warranties of any kind. It does not connect to your bank accounts via banking APIs, does not execute financial transactions, and does not provide professional financial, investment, tax, or legal advice.</p>
+    <p>All account balances, currency conversions, admin fees, and summaries displayed in the app are calculated automatically based on the data you enter and publicly available exchange rate estimates, which may differ slightly from actual bank or market figures. Users are solely responsible for verifying their financial records, maintaining backups, and keeping their device credentials secure. The developer (Z.D Dev) shall not be held liable for any financial loss, data loss, or decisions made based on information within the app.</p>
 
     <p><a href="/">← Back to link download WGen Note</a></p>
   </body>
