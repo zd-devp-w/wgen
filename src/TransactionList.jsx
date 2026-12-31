@@ -270,8 +270,25 @@ const downloadFileBlob = async (blob, filename) => {
   };
   const formatNumberWithSeparator = (value) => {
     if (value === undefined || value === null || value === '') return '';
-    const cleanValue = String(value).replace(/\D/g, '');
-    return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const str = String(value);
+    const hasComma = str.includes(',');
+    const [intPart, decPart = ''] = str.split(',');
+    const cleanInt = intPart.replace(/\D/g, '');
+    const formattedInt = cleanInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return hasComma ? `${formattedInt},${decPart.slice(0, 2)}` : formattedInt;
+  };
+
+  const sanitizeDecimalInput = (raw) => {
+    const cleaned = String(raw || '').replace(/[^\d,]/g, '');
+    const parts = cleaned.split(',');
+    if (parts.length <= 1) return parts[0];
+    return `${parts[0]},${parts.slice(1).join('').slice(0, 2)}`;
+  };
+
+  const parseDecimalInput = (raw) => {
+    const str = String(raw || '').replace(/\./g, '').replace(',', '.');
+    const num = parseFloat(str);
+    return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
   };
 
   const formatDateByLang = (dateStr) => {
@@ -1295,8 +1312,8 @@ const reverseTransactionBalance = async (trx, userId) => {
       const expenseNatureVal = editingTrx.type === 'income'
         ? (editingTrx.expense_nature || 'salary')
         : (editingTrx.expense_nature || 'operational');
-      // 3. Clean Nominal
-      const cleanAmount = parseFloat(String(editingTrx.amount).replace(/[^0-9.]/g, '')) || 0;
+      // 3. Clean Nominal (support koma, contoh: "2.000,50" -> 2000.5)
+      const cleanAmount = parseDecimalInput(editingTrx.amount);
 
       // 4. FIX ID: Ambil target ID (UUID String)
       const targetId = editingTrx.id;
@@ -1471,7 +1488,7 @@ const reverseTransactionBalance = async (trx, userId) => {
       filteredTransactions.forEach(tr => {
         const isInc = normalizeType(tr.type) === 'income';
         const amt = convertCurrency(tr.amount, tr.currency, mainCurrency);
-        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString()}`;
+        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
         const timeStr = formatTimeByLang(tr.date);
         const fullDateDisplay = timeStr ? `${formatDateByLang(tr.date)} ${timeStr}` : formatDateByLang(tr.date);
 
@@ -1551,7 +1568,7 @@ const reverseTransactionBalance = async (trx, userId) => {
       filteredTransactions.forEach(tr => {
         const isInc = normalizeType(tr.type) === 'income';
         const amt = convertCurrency(tr.amount, tr.currency, mainCurrency);
-        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString()}`;
+        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
         const paymentLabel = getPaymentMethodLabel(tr.payment_method, language);
         const categoryLabel = getTranslatedCategory(tr.category, language);
         const typeLabel = isInc ? expT.income : expT.expense;
@@ -1670,7 +1687,7 @@ const reverseTransactionBalance = async (trx, userId) => {
       const tableRows = filteredTransactions.map(tr => {
         const isInc = normalizeType(tr.type) === 'income';
         const amt = convertCurrency(tr.amount, tr.currency, mainCurrency);
-        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString()}`;
+        const amtText = `${isInc ? '+' : '-'}${currencySymbol}${amt.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
         const timeStr = formatTimeByLang(tr.date);
         const fullDateDisplay = timeStr ? `${formatDateByLang(tr.date)} ${timeStr}` : formatDateByLang(tr.date);
 
@@ -1805,9 +1822,13 @@ const reverseTransactionBalance = async (trx, userId) => {
           ? 'text-[8.5px]'
           : 'text-[10px]';
     const isIncome = normalizeType(trx.type) === 'income';
-    const baseAmount = Number(trx.amount) || 0;
-    const baseCurr = trx.currency || mainCurrency;
-    const convertedAmount = convertCurrency(baseAmount, baseCurr, mainCurrency);
+const baseAmount =
+  typeof trx.amount === 'string'
+    ? Number(trx.amount.replace(/\./g, '').replace(',', '.')) || 0
+    : Number(trx.amount) || 0;
+const baseCurr = trx.currency || mainCurrency;
+const convertedAmount =
+  Math.round(convertCurrency(baseAmount, baseCurr, mainCurrency) * 100) / 100;
 
   return (
     <div key={`${trx.id}-${index}`} className="flex items-start justify-between p-2.5 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-800 gap-2.5">
@@ -1846,7 +1867,10 @@ const reverseTransactionBalance = async (trx, userId) => {
           {/* BARIS 2: NOMINAL */}
           <div className="leading-snug">
             <span className={`font-black text-xs sm:text-sm tracking-tight ${isIncome ? 'text-emerald-500' : 'text-rose-500'}`}>
-              {isIncome ? '+' : '-'}{currencySymbol}{convertedAmount.toLocaleString()}
+              {isIncome ? '+' : '-'}{currencySymbol}{convertedAmount.toLocaleString('id-ID', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2,
+              })}
             </span>
           </div>
 
@@ -1942,6 +1966,7 @@ const matchedWdAcc = isAccEnabled && isCashBank
               setEditingTrx({
                 ...trx,
                 id: currentId,
+                amount: String(Math.round((Number(trx.amount) || 0) * 100) / 100).replace('.', ','),
                 payment_method: isCashBank ? 'Cash' : rawPm,
                 expense_nature: nature,
                 category: isStandard ? translatedActiveCat : '',
@@ -2678,10 +2703,10 @@ const matchedWdAcc = isAccEnabled && isCashBank
                 </label>
                 <input 
                   type="text" 
-                  inputMode="numeric"
+                  inputMode="decimal"
                   value={formatNumberWithSeparator(editingTrx.amount)} 
                   onChange={(e) => {
-                    const rawValue = e.target.value.replace(/\D/g, '');
+                    const rawValue = sanitizeDecimalInput(e.target.value);
                     setEditingTrx({ ...editingTrx, amount: rawValue });
                   }} 
                   disabled={!isCatSelected} 

@@ -60,6 +60,7 @@ const LABELS = {
     showLast30: 'Kembali ke 30 Hari',
     badge30d: '30 Hari Terakhir',
     badgeAll: 'Semua (max 100)',
+    totalBalance: 'Saldo Akhir',
   },
   jp: {
     title: '口座取引履歴',
@@ -96,6 +97,7 @@ const LABELS = {
     showLast30: '直近30日に戻す',
     badge30d: '直近30日',
     badgeAll: 'すべて (最大100件)',
+    totalBalance: '最終残高',
   },
   en: {
     title: 'Account History',
@@ -132,6 +134,7 @@ const LABELS = {
     showLast30: 'Back to 30 Days',
     badge30d: 'Last 30 Days',
     badgeAll: 'All (max 100)',
+    totalBalance: 'Balance',
   },
   ar: {
     title: 'سجل معاملات الحساب',
@@ -168,6 +171,7 @@ const LABELS = {
     showLast30: 'العودة إلى 30 يومًا',
     badge30d: 'آخر 30 يومًا',
     badgeAll: 'الكل (بحد أقصى 100)',
+    totalBalance: 'الرصيد النهائي',
   },
   cn: {
     title: '账户交易明细',
@@ -204,6 +208,7 @@ const LABELS = {
     showLast30: '返回最近30天',
     badge30d: '最近30天',
     badgeAll: '全部 (最多100条)',
+    totalBalance: '期末余额',
   },
 };
 
@@ -627,6 +632,10 @@ export default function AccountHistory({
             )
           : Math.abs(Number(log.amount || 0));
 
+        const isInitialBalance =
+          log.feeType === 'initial_balance' ||
+          String(log.id || '').startsWith('fee_init_') ||
+          String(log.id || '').startsWith('init_');
         const isTransferFee =
           log.feeType === 'transfer_fee' || String(log.id || '').startsWith('trf_fee_');
         const transferFeeLabel =
@@ -642,24 +651,42 @@ export default function AccountHistory({
 
         const feeAcc = activeAccounts.find((a) => a.id === log.accountId);
 
+        const rawDetail = String(log.note || log.detail || '');
+        const hasActivePending =
+          Number(feeAcc?.pendingAdminFee || feeAcc?.pending_admin_fee || 0) > 0;
+        const cleanDetail =
+          !hasActivePending && /^pending\s*:/i.test(rawDetail.trim())
+            ? ''
+            : rawDetail;
+
         return {
           id: log.id,
-          kind: 'admin_fee',
+          kind: isInitialBalance ? 'initial_balance' : 'admin_fee',
           title: log.title
             ? log.title
-            : isTransferFee
-              ? `${log.methodName ? `${log.methodName} • ` : ''}${transferFeeLabel}`
-              : t.adminFee,
-         subtitle: isTransferFee && log.accountName
+            : isInitialBalance
+              ? lang === 'id'
+                ? 'Saldo Awal'
+                : lang === 'jp'
+                  ? '初期残高'
+                  : lang === 'ar'
+                    ? 'الرصيد الافتتاحي'
+                    : lang === 'cn'
+                      ? '初始余额'
+                      : 'Initial Balance'
+              : isTransferFee
+                ? `${log.methodName ? `${log.methodName} • ` : ''}${transferFeeLabel}`
+                : t.adminFee,
+          subtitle: isTransferFee && log.accountName
             ? log.accountName
             : (feeAcc ? formatAccBadge(feeAcc) : (log.accountName || '')),
-          detail: log.note || log.detail || '',
-          note: log.note || '',
+          detail: cleanDetail,
+          note: cleanDetail,
           amount: amt,
           currency: displayCurr,
           date: extractTxDate(log, safeDec),
         };
-      });
+        });
 
     const allSorted = [...txList, ...feeList]
       .filter((m) => {
@@ -714,6 +741,7 @@ export default function AccountHistory({
     let totalIn = 0;
     let totalOut = 0;
     mutations.forEach((m) => {
+      if (m.kind === 'initial_balance') return;
       if (m.kind === 'income') totalIn += m.amount;
       else totalOut += m.amount;
     });
@@ -723,8 +751,7 @@ export default function AccountHistory({
     return { totalIn, totalOut, curr: refCurr };
   }, [mutations, multiCurrencyEnabled, baseCurrency]);
 
-  const refDecimals =
-    totals.curr === 'IDR' || totals.curr === 'JPY' || totals.curr === 'KRW' ? 0 : 2;
+  const refDecimals = 2;
   const refSym = getCurrencySymbolDynamic(totals.curr);
 
   const hasActiveFilter = typeFilter !== 'all' || dateFrom || dateTo;
@@ -751,22 +778,48 @@ export default function AccountHistory({
         : showAllMode
           ? t.badgeAll
           : t.badge30d;
+          // Hitung total saldo sekarang sesuai akun yang dipilih
+    const targetAccsForBalance = targetAcc ? [targetAcc] : activeAccounts;
+    const totalBalance = targetAccsForBalance.reduce((sum, acc) => {
+      const rawBal = Number(acc?.balance ?? acc?.saldo ?? 0) || 0;
+      const origCurr = acc?.currency || 'IDR';
+      const val = multiCurrencyEnabled
+        ? convertCurrencyDynamic(rawBal, origCurr, baseCurrency, liveRates)
+        : rawBal;
+      return sum + val;
+    }, 0);
 
     const rowsHtml = mutations
       .map((m) => {
         const isInc = m.kind === 'income';
         const isFee = m.kind === 'admin_fee';
+        const isInit = m.kind === 'initial_balance';
         const c = m.currency || 'IDR';
-        const dec = c === 'IDR' || c === 'JPY' || c === 'KRW' ? 0 : 2;
+        const dec = 2;
         const sym = getCurrencySymbolDynamic(c);
-        const typeLabel = isInc ? t.typeIn : isFee ? t.typeFee : t.typeOut;
-        const color = isInc ? '#059669' : '#e11d48';
+        const typeLabel = isInit
+          ? lang === 'id'
+            ? 'Saldo Awal'
+            : lang === 'jp'
+              ? '初期残高'
+              : lang === 'ar'
+                ? 'رصيد افتتاحي'
+                : lang === 'cn'
+                  ? '初始余额'
+                  : 'Initial'
+          : isInc
+            ? t.typeIn
+            : isFee
+              ? t.typeFee
+              : t.typeOut;
+        const color = isInit ? '#0891b2' : isInc ? '#059669' : '#e11d48';
+        const prefix = isInit ? '' : isInc ? '+' : '-';
         return `
           <tr>
             <td>${String(m.date || '-').slice(0, 10)}</td>
             <td><strong>${m.title}</strong><br/><span class="sub">${m.subtitle || ''}${m.detail ? ` • ${m.detail}` : ''}${m.note && !m.detail ? ` • ${m.note}` : ''}</span></td>
             <td><span class="badge" style="color:${color};border-color:${color}33;background:${color}12">${typeLabel}</span></td>
-            <td class="amt" style="color:${color}">${isInc ? '+' : '-'}${sym} ${formatNum(m.amount, dec)}</td>
+            <td class="amt" style="color:${color}">${prefix}${sym} ${formatNum(m.amount, dec)}</td>
           </tr>
         `;
       })
@@ -774,7 +827,7 @@ export default function AccountHistory({
 
     const html = `
       <!DOCTYPE html>
-      <html>
+      <html dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
         <head>
           <meta charset="utf-8" />
           <title>E-Statement - ${accLabel}</title>
@@ -787,9 +840,10 @@ export default function AccountHistory({
             .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
             .meta div span { display: block; font-size: 10px; color: #64748b; text-transform: uppercase; }
             .meta div strong { font-size: 12px; color: #0f172a; }
-            .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
-            .sum-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
-            .sum-box span { font-size: 10px; color: #64748b; display: block; }
+            .summary { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; margin-bottom: 12px; margin-left: auto; max-width: 320px; }
+            .sum-box { display: flex; justify-content: space-between; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+            .sum-box.balance { background: #ecfdf5; border-color: #a7f3d0; }
+            .sum-box span { font-size: 11px; color: #475569; font-weight: 600; }
             .sum-box strong { font-size: 14px; font-family: monospace; }
             table { width: 100%; border-collapse: collapse; margin-top: 6px; }
             th { text-align: left; font-size: 10px; text-transform: uppercase; color: #475569; background: #f1f5f9; padding: 8px; border-bottom: 1px solid #cbd5e1; }
@@ -818,17 +872,6 @@ export default function AccountHistory({
             ${targetAcc ? `<div><span>${t.owner}</span><strong>${ownerLabel}</strong></div>` : ''}
           </div>
 
-          <div class="summary">
-            <div class="sum-box">
-              <span>${t.totalIn}</span>
-              <strong style="color:#059669">+${refSym} ${formatNum(totals.totalIn, refDecimals)}</strong>
-            </div>
-            <div class="sum-box">
-              <span>${t.totalOut}</span>
-              <strong style="color:#e11d48">-${refSym} ${formatNum(totals.totalOut, refDecimals)}</strong>
-            </div>
-          </div>
-
           <table>
             <thead>
               <tr>
@@ -840,6 +883,21 @@ export default function AccountHistory({
             </thead>
             <tbody>${rowsHtml}</tbody>
           </table>
+
+          <div class="summary">
+         <div class="sum-box">
+           <span>${t.totalIn}</span>
+           <strong style="color:#059669">+${refSym} ${formatNum(totals.totalIn, refDecimals)}</strong>
+         </div>
+         <div class="sum-box">
+           <span>${t.totalOut}</span>
+           <strong style="color:#e11d48">-${refSym} ${formatNum(totals.totalOut, refDecimals)}</strong>
+         </div>
+         <div class="sum-box balance">
+           <span>${t.totalBalance}</span>
+           <strong style="color:${totalBalance >= 0 ? '#047857' : '#e11d48'}">${refSym} ${formatNum(totalBalance, refDecimals)}</strong>
+         </div>
+       </div>
 
           <div class="footer">${t.generatedFooter}</div>
         </body>
@@ -1155,10 +1213,10 @@ export default function AccountHistory({
             <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
               {mutations.map((m) => {
                 const isInc = m.kind === 'income';
+                const isInit = m.kind === 'initial_balance';
                 const isFee = m.kind === 'admin_fee';
                 const itemCurr = m.currency || 'IDR';
-                const itemDecimals =
-                  itemCurr === 'IDR' || itemCurr === 'JPY' || itemCurr === 'KRW' ? 0 : 2;
+                const itemDecimals = 2;
                 return (
                   <div
                     key={m.id}
@@ -1171,12 +1229,16 @@ export default function AccountHistory({
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <div
                         className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
-                          isInc
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500'
+                          isInit
+                            ? 'bg-cyan-500/15 text-cyan-500'
+                            : isInc
+                              ? 'bg-emerald-500/15 text-emerald-500'
+                              : 'bg-rose-500/15 text-rose-500'
                         }`}
                       >
-                        {isInc ? (
+                        {isInit ? (
+                          <Receipt className="w-3.5 h-3.5" />
+                        ) : isInc ? (
                           <TrendingUp className="w-3.5 h-3.5" />
                         ) : (
                           <TrendingDown className="w-3.5 h-3.5" />
@@ -1215,20 +1277,25 @@ export default function AccountHistory({
                       </div>
                     </div>
 
-                   {(() => {
+                  {(() => {
+                      const prefix = isInit ? '' : isInc ? '+' : '-';
                       const amtText = maskMoney(
-                        `${isInc ? '+' : '-'}${getCurrencySymbolDynamic(itemCurr)} ${formatNum(m.amount, itemDecimals)}`
+                        `${prefix}${getCurrencySymbolDynamic(itemCurr)} ${formatNum(m.amount, itemDecimals)}`
                       );
                       return (
                         <span
                           className={`${getAmountSizeClass(amtText)} font-bold font-mono shrink-0 pt-0.5 ${
-                            isInc
+                            isInit
                               ? isDark
-                                ? 'text-emerald-400'
-                                : 'text-emerald-600'
-                              : isDark
-                                ? 'text-rose-400'
-                                : 'text-rose-600'
+                                ? 'text-cyan-300'
+                                : 'text-cyan-700'
+                              : isInc
+                                ? isDark
+                                  ? 'text-emerald-400'
+                                  : 'text-emerald-600'
+                                : isDark
+                                  ? 'text-rose-400'
+                                  : 'text-rose-600'
                           }`}
                         >
                           {amtText}

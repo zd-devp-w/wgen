@@ -60,8 +60,20 @@ async function ensureUidMigrated(rawUid, client) {
 
   migratedUidSet.add(rawUid);
   const hashedUid = await hashUidForDb(rawUid);
-  const tables = ["transactions", "wgen_accounts", "savings_goals", "budgets", "debts"];
-
+  const tables = [
+    "app_config",
+    "budgets",
+    "collateral_drop_proofs",
+    "debts",
+    "deleted_loan_tickets",
+    "lender_qr_links",
+    "loan_applications",
+    "savings_goals",
+    "transactions",
+    "user_security",
+    "wgen_accounts",
+    "wgen_admin_fee_logs",
+  ];
   for (const table of tables) {
     try {
       await client.execute({
@@ -416,23 +428,32 @@ const QR_LOAN_TABLES = [
   "deleted_loan_tickets",
 ];
 
+const ROW_ID_PREFIXES = /^(acc_|fee_|init_|pen_|trf_|tx_|pending_|enc:v1:)/i;
+
 function extractUserIdFromQuery(sql, args) {
   const lowerSql = (sql || "").toLowerCase();
   if (QR_LOAN_TABLES.some((tbl) => lowerSql.includes(tbl))) {
     return null;
   }
-  if (Array.isArray(args)) {
-    const uidCandidate = args.find(
-      (arg) =>
-        typeof arg === "string" &&
-        /^[a-zA-Z0-9_-]{20,36}$/.test(arg) &&
-        !arg.includes("-")
-    );
-    if (uidCandidate) return uidCandidate;
-  }
+  if (!Array.isArray(args)) return null;
+
+  // 1. Prioritas: cari yang sudah format hash u_...
+  const hashedUid = args.find(
+    (arg) => typeof arg === "string" && /^u_[a-f0-9]{32}$/i.test(arg)
+  );
+  if (hashedUid) return hashedUid;
+
+  // 2. Fallback: cari Firebase UID asli (20-36 char, TIDAK mengandung _ atau -, bukan row ID)
+  const rawUid = args.find(
+    (arg) =>
+      typeof arg === "string" &&
+      /^[a-zA-Z0-9]{20,36}$/.test(arg) &&
+      !ROW_ID_PREFIXES.test(arg)
+  );
+  if (rawUid) return rawUid;
+
   return null;
 }
-
 // Ekspor 'turso' tetap sama cara pakainya di seluruh aplikasi!
 export const turso = {
   async execute(stmt) {
@@ -448,7 +469,7 @@ export const turso = {
 
     // 2. Auto-migrasi sekali jalan (ubah j2x... lama jadi u_... otomatis!)
     await ensureUidMigrated(targetUserId, client);
-
+    
     // 3. Enkripsi E2EE untuk kolom data
     const encryptedStmt = await encryptStatementArgs(stmt);
 

@@ -43,18 +43,29 @@ const getDynamicCategoryIcon = (catName, trxType) => {
       return `${hours}:${minutes}`;
     };
 
-// --- TAMBAHKAN INI (Helper Format Angka dengan Titik Ribuan) ---
+// Helper Format Angka dengan Titik Ribuan + support koma (maks 2 desimal)
   const formatNumberWithSeparator = (value) => {
-    if (!value) return '';
-    const cleanValue = String(value).replace(/\D/g, '');
-    return cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    if (value === null || value === undefined || value === '') return '';
+    const str = String(value);
+    const hasComma = str.includes(',');
+    const [intPart, decPart = ''] = str.split(',');
+    const cleanInt = intPart.replace(/\D/g, '');
+    const formattedInt = cleanInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return hasComma ? `${formattedInt},${decPart.slice(0, 2)}` : formattedInt;
+  };
+
+  const parseDecimalInput = (raw) => {
+    const str = String(raw || '').replace(/\./g, '').replace(',', '.');
+    const num = parseFloat(str);
+    return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
   };
 
   const handleAmountChange = (e) => {
-    const rawValue = e.target.value.replace(/\D/g, '');
+    const cleaned = String(e.target.value || '').replace(/[^\d,]/g, '');
+    const parts = cleaned.split(',');
+    const rawValue = parts.length <= 1 ? parts[0] : `${parts[0]},${parts.slice(1).join('').slice(0, 2)}`;
     setAmount(rawValue);
   };
-
 
     const [type, setType] = useState('expense');
     const [expenseNature, setExpenseNature] = useState('operational'); // 'operational' | 'asset'
@@ -370,12 +381,14 @@ const getDynamicCategoryIcon = (catName, trxType) => {
             }
           }
 
+      const parsedAmount = parseDecimalInput(amount);
+
       // 1. Buat Objek Transaksi
       const newTrxData = {
         id,
         user_id: userId,
         type,
-        amount: parseFloat(amount),
+        amount: parsedAmount,
         currency: mainCurrency,
         category: finalCategory,
         payment_method: finalPaymentMethod,
@@ -404,7 +417,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
             : selectedAccountId;
 
         if (targetAccountId) {
-          const delta = type === 'income' ? parseFloat(amount) : -parseFloat(amount);
+          const delta = type === 'income' ? parsedAmount : -parsedAmount;
           await adjustAccountBalance(targetAccountId, delta, userId, mainCurrency);
         }
       }
@@ -718,7 +731,7 @@ const getDynamicCategoryIcon = (catName, trxType) => {
           </label>
           <input
             type="text"
-            inputMode="numeric"
+            inputMode="decimal"
             value={formatNumberWithSeparator(amount)}
             onChange={handleAmountChange}
             placeholder={isCategorySelected ? "0" : t.amtPlaceholder}

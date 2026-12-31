@@ -231,6 +231,60 @@ export const evaluateBalanceGuard = (input = {}) => {
   };
 };
 
+// ================= PENGAMAN TUNGGU 3 MENIT (GRACE PERIOD) =================
+export const ADMIN_GRACE_MS = 3 * 60 * 1000; // 3 menit
+
+const getGraceKey = (accountId) => `wgen_admin_grace_${accountId}`;
+
+export const checkAdminFeeGrace = (accountId, hasRecentIncome = false) => {
+  if (!accountId) return { canDeduct: false, isWaiting: false, remainingMs: 0 };
+  const key = getGraceKey(accountId);
+
+  if (hasRecentIncome) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+    return { canDeduct: true, isWaiting: false, remainingMs: 0 };
+  }
+
+  let startedAt = 0;
+  try {
+    startedAt = Number(localStorage.getItem(key) || 0);
+  } catch {
+    startedAt = 0;
+  }
+
+  const now = Date.now();
+
+  if (!startedAt) {
+    try {
+      localStorage.setItem(key, String(now));
+    } catch {}
+    return { canDeduct: false, isWaiting: true, remainingMs: ADMIN_GRACE_MS };
+  }
+
+  const elapsed = now - startedAt;
+  if (elapsed < ADMIN_GRACE_MS) {
+    return {
+      canDeduct: false,
+      isWaiting: true,
+      remainingMs: ADMIN_GRACE_MS - elapsed,
+    };
+  }
+
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+  return { canDeduct: true, isWaiting: false, remainingMs: 0 };
+};
+
+export const clearAdminFeeGrace = (accountId) => {
+  if (!accountId) return;
+  try {
+    localStorage.removeItem(getGraceKey(accountId));
+  } catch {}
+};
+
 export default function MinimumBalanceGuard({
   guardMode = 'off',
   setGuardMode,

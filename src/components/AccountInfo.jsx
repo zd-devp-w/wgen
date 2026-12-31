@@ -43,6 +43,8 @@
     evaluateBalanceGuard,
     ensureGuardColumns,
     parseGuardFromRow,
+    checkAdminFeeGrace,
+    clearAdminFeeGrace,
   } from './MinimumBalanceGuard';
   const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
   const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
@@ -53,7 +55,7 @@
 
   const CURRENCY_OPTIONS = ['IDR', 'JPY', 'USD', 'CNY', 'KRW', 'SGD', 'MYR', 'EUR', 'GBP', 'AUD', 'SAR'];
 
-  // Helper format angka dengan titik ribuan (bisa support desimal ringan untuk mata uang asing)
+ // Helper format angka dengan titik ribuan (bisa support desimal ringan untuk mata uang asing)
   const formatNumberWithSeparator = (value, maxDecimals = 0) => {
     if (value === null || value === undefined || value === '') return '';
     if (typeof value === 'number' || maxDecimals > 0) {
@@ -70,6 +72,33 @@
     const formatted = cleanValue.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     return isNegative && formatted ? `-${formatted}` : formatted;
   };
+
+  // Izinkan input angka + koma (maks 2 digit desimal), contoh: "2000,50" -> "2000,50"
+  const sanitizeDecimalInput = (raw) => {
+    const cleaned = String(raw || '').replace(/[^\d,]/g, '');
+    const parts = cleaned.split(',');
+    if (parts.length <= 1) return parts[0];
+    return `${parts[0]},${parts.slice(1).join('').slice(0, 2)}`;
+  };
+
+  // Ubah string input koma "2000,50" -> Number 2000.5
+  const parseDecimalInput = (raw) => {
+    const str = String(raw || '').replace(/\./g, '').replace(',', '.');
+    const num = parseFloat(str);
+    return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
+  };
+
+  // Format tampilan input saat user mengetik: "2000,50" -> "2.000,50"
+  const formatDecimalInputDisplay = (raw) => {
+    if (raw === null || raw === undefined || raw === '') return '';
+    const str = String(raw);
+    const hasComma = str.includes(',');
+    const [intPart, decPart = ''] = str.split(',');
+    const cleanInt = intPart.replace(/\D/g, '');
+    const formattedInt = cleanInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return hasComma ? `${formattedInt},${decPart.slice(0, 2)}` : formattedInt;
+  };
+
   // Auto-kecilkan ukuran font kalau nominal panjang supaya tidak kepotong
   const getAmountSizeClass = (text, variant = 'card') => {
     const len = String(text || '').length;
@@ -216,6 +245,10 @@
       }
 
       appliedDelta = convertedDelta;
+      // Jika ada transaksi pemasukan masuk ke bank ini, hentikan masa tunggu 3 menit
+      if (convertedDelta > 0) {
+        clearAdminFeeGrace(acc.id);
+      }
       const currentBal = Number(acc.balance || 0);
       let pendingFee = Number(acc.pending_admin_fee || 0);
       let rawNext = currentBal + convertedDelta;
@@ -905,6 +938,40 @@
         // Jika bulan ini sudah dipotong atau belum masuk tanggal potong, lewati
         if (today < day || acc.last_admin_fee_month === currentMonth) return acc;
 
+        // Cek apakah sudah ada transaksi pemasukan ke akun ini
+        const accNameLower = String(acc.name || '').trim().toLowerCase();
+        const hasIncomeToAcc = (Array.isArray(transactions) && transactions.length > 0
+          ? transactions
+          : dbTransactions
+        ).some((tx) => {
+          if (!tx) return false;
+          const typeStr = String(tx.type || '').toLowerCase().trim();
+          const isInc = typeStr === 'income' || typeStr === 'pemasukan';
+          const pm = String(tx.payment_method || tx.paymentMethod || '').toLowerCase();
+          return isInc && accNameLower && pm.includes(accNameLower);
+        });
+
+       // Masa tunggu maksimal 3 menit sebelum sistem memotong otomatis
+        const grace = checkAdminFeeGrace(acc.id, hasIncomeToAcc);
+        if (!grace.canDeduct) {
+          // Tetap tampilkan di Account History sebagai Pending (saldo BELUM dipotong)
+          const pendingDateStr = `${currentMonth}-${String(day).padStart(2, '0')}`;
+          const waitMins = Math.ceil((grace.remainingMs || 0) / 60000);
+          newLogs.push({
+            id: `fee_${acc.id}_${currentMonth}`,
+            accountId: acc.id,
+            accountName: acc.name,
+            amount: fee,
+            paidAmount: 0,
+            pendingAmount: fee,
+            currency: acc.currency || 'IDR',
+            date: pendingDateStr,
+            note: `${t.pendingLabel}: ${formatNumberWithSeparator(fee)} (${waitMins}m)`,
+            createdAt: now.toISOString(),
+          });
+          return acc; // Saldo & last_admin_fee_month belum diubah
+        }
+
         const bal = Number(acc.balance || 0);
         const existingPending = Number(acc.pending_admin_fee || 0);
         const guard = evaluateBalanceGuard(acc);
@@ -1077,8 +1144,8 @@
           }
         }
       }
-      return updated;
-    }, [userId, encryptFn]);
+     return updated;
+    }, [userId, encryptFn, transactions, dbTransactions, safeLang, t.pendingLabel]);
     
     // Sync awal dari Turso
     useEffect(() => {
@@ -1296,11 +1363,11 @@
       setOwnerName(acc.ownerName || '');
       setNumber(acc.number || '');
       const rawBal = Number(acc.balance ?? 0);
-      const safeBal = ['IDR', 'JPY', 'KRW'].includes(acc.currency || 'IDR')
-        ? Math.round(rawBal)
-        : Number(rawBal.toFixed(2));
-      setBalance(String(safeBal));    setCurrency(acc.currency || 'IDR');
-      setAdminFee(String(acc.admin_fee ?? '0'));
+      const safeBal = Math.round(rawBal * 100) / 100;
+      setBalance(String(safeBal).replace('.', ','));
+      setCurrency(acc.currency || 'IDR');
+      const rawFee = Number(acc.admin_fee ?? 0);
+      setAdminFee(String(Math.round(rawFee * 100) / 100).replace('.', ','));
       setAdminFeeDay(String(acc.admin_fee_day ?? '0'));
       setIncludeHeldInDisplay(Boolean(acc.include_held_in_display));
       setGuardMode(acc.guard_mode || 'off');
@@ -1360,8 +1427,8 @@
       const chosenBank = BANK_LOGOS.find((b) => b.id === selectedLogoId);
       const existing = editingId ? accounts.find((a) => a.id === editingId) : null;
 
-      const cleanBalance = Number(String(balance).replace(/\D/g, '')) || 0;
-      const cleanAdminFee = Number(String(adminFee).replace(/\D/g, '')) || 0;
+      const cleanBalance = parseDecimalInput(balance);
+      const cleanAdminFee = parseDecimalInput(adminFee);
       const cleanAdminDay = Math.min(31, Math.max(0, Number(String(adminFeeDay).replace(/\D/g, '')) || 0));
 
       const now = new Date();
@@ -1462,6 +1529,37 @@
       setAccounts(nextList);
       setShowModal(false);
 
+      // Catat / update baris Saldo Awal di Account History (pakai prefix fee_init_ biar aman dari router Turso)
+      const initLogId = `fee_init_${payload.id}`;
+      const initDateStr = inputDate || getTodayDate();
+      const initLog = {
+        id: initLogId,
+        accountId: payload.id,
+        accountName: payload.name,
+        feeType: 'initial_balance',
+        title:
+          safeLang === 'id'
+            ? 'Saldo Awal'
+            : safeLang === 'jp'
+              ? '初期残高'
+              : safeLang === 'ar'
+                ? 'الرصيد الافتتاحي'
+                : safeLang === 'cn'
+                  ? '初始余额'
+                  : 'Initial Balance',
+        amount: cleanBalance,
+        currency: payload.currency,
+        date: initDateStr,
+        note: '',
+        createdAt: payload.created_at,
+      };
+      setAdminLogs((prev) => {
+        const exists = prev.some((l) => l.id === initLogId);
+        if (exists) {
+          return prev.map((l) => (l.id === initLogId ? { ...l, ...initLog } : l));
+        }
+        return [initLog, ...prev];
+      });
       if (turso && userId) {
         try {
           await ensureAccountsTable();
@@ -1981,7 +2079,7 @@
                       </span>
                       {Number(acc.admin_fee) > 0 && Number(acc.admin_fee_day) > 0 && (
                         <span className={`px-1.5 py-0.5 rounded border ${isDark ? 'bg-cyan-950/70 border-cyan-800 text-cyan-300' : 'bg-cyan-50 border-cyan-200 text-cyan-700'}`}>
-                          {t.adminBadge}: {acc.currency} {formatNumberWithSeparator(acc.admin_fee)} ({t.dayPrefix} {acc.admin_fee_day})
+                         {t.adminBadge}: {acc.currency} {formatNumberWithSeparator(acc.admin_fee, 2)} ({t.dayPrefix} {acc.admin_fee_day})
                         </span>
                       )}
                     </div>
@@ -2039,7 +2137,7 @@
                         const isBriMode = Boolean(acc.include_held_in_display) && minBal > 0;
                         const availableBal = isBriMode ? Math.max(0, rawBal - minBal) : rawBal;
 
-                        const balText = `${acc.currency} ${formatNumberWithSeparator(rawBal)}`;
+                        const balText = `${acc.currency} ${formatNumberWithSeparator(rawBal, 2)}`;
                         const shownBal = maskMoney(balText);
                         const convText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
                           convertedVal,
@@ -2246,9 +2344,9 @@
                   <label className={labelClass}>{t.balance}</label>
                   <input
                     type="text"
-                    inputMode="numeric"
-                    value={formatNumberWithSeparator(balance)}
-                    onChange={(e) => setBalance(e.target.value.replace(/\D/g, ''))}
+                    inputMode="decimal"
+                    value={formatDecimalInputDisplay(balance)}
+                    onChange={(e) => setBalance(sanitizeDecimalInput(e.target.value))}
                     placeholder="0"
                     className={`${inputClass} text-sm font-mono`}
                   />
@@ -2275,9 +2373,9 @@
                     <label className={labelClass}>{t.adminFee}</label>
                     <input
                       type="text"
-                      inputMode="numeric"
-                      value={formatNumberWithSeparator(adminFee)}
-                      onChange={(e) => setAdminFee(e.target.value.replace(/\D/g, ''))}
+                      inputMode="decimal"
+                      value={formatDecimalInputDisplay(adminFee)}
+                      onChange={(e) => setAdminFee(sanitizeDecimalInput(e.target.value))}
                       placeholder="0"
                       className={`${inputClass} text-sm font-mono`}
                     />
