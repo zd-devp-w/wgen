@@ -32,6 +32,7 @@ import {
 import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric';
 import ServerUidBadge from './ServerUidBadge';
 import { UserPhotoSetting } from './HeaderLogo';
+import AccountInfoDisclaimerModal from './components/AccountInfoDisclaimerModal';
 
 export const getThemeStyles = (themeId) => {
   const styles = {
@@ -97,14 +98,37 @@ export default function Settings({
   const [showSplitBill, setShowSplitBill] = useState(() => {
     return localStorage.getItem('wgen_show_split_bill') === 'true';
   });
-  const [showAccountInfo, setShowAccountInfo] = useState(() => {
-  return localStorage.getItem('wgen_show_account_info') === 'true';
-});
+  const [showAccountInfo, setShowAccountInfo] = useState(
+  () => localStorage.getItem('wgen_show_account_info') === 'true'
+);
+const [showAccDisclaimer, setShowAccDisclaimer] = useState(false);
 
-const handleToggleAccountInfo = (e) => {
-  const isChecked = e.target.checked;
-  setShowAccountInfo(isChecked);
-  localStorage.setItem('wgen_show_account_info', isChecked ? 'true' : 'false');
+const handleToggleAccountInfo = () => {
+  if (showAccountInfo) {
+    // Matikan langsung
+    setShowAccountInfo(false);
+    localStorage.setItem('wgen_show_account_info', 'false');
+    window.dispatchEvent(new Event('accounts-updated'));
+    window.dispatchEvent(new Event('account-info-setting-changed'));
+  } else {
+    // Mau menyalakan -> wajib lewat Disclaimer dulu
+    setShowAccDisclaimer(true);
+  }
+};
+
+const handleAcceptDisclaimer = () => {
+  setShowAccDisclaimer(false);
+  setShowAccountInfo(true);
+  localStorage.setItem('wgen_show_account_info', 'true');
+  window.dispatchEvent(new Event('accounts-updated'));
+  window.dispatchEvent(new Event('account-info-setting-changed'));
+};
+
+const handleCloseDisclaimer = () => {
+  // Tidak dicentang / dibatalkan -> tutup & pastikan toggle tetap OFF
+  setShowAccDisclaimer(false);
+  setShowAccountInfo(false);
+  localStorage.setItem('wgen_show_account_info', 'false');
   window.dispatchEvent(new Event('account-info-setting-changed'));
 };
 
@@ -1234,7 +1258,16 @@ const handleToggleAccountInfo = (e) => {
             </form>
           </div>
         </div>
+        
       )}
+      <AccountInfoDisclaimerModal
+        isOpen={showAccDisclaimer}
+        onClose={handleCloseDisclaimer}
+        onAccept={handleAcceptDisclaimer}
+        lang={language}
+        isDark={isDarkMode}
+        theme={currentTheme}
+      />
     </div>
   );
 }

@@ -34,6 +34,7 @@ import {
 import { fetchLiveExchangeRates, convertCurrencyDynamic, getCurrencySymbolDynamic } from './lib/currencyService';
 import { showConfirm } from './lib/dialog';
 import { isAccountFeatureEnabled, getActiveAccounts, adjustAccountBalance } from './components/AccountInfo';
+import NatureFilter, { matchesNatureFilter } from './components/NatureFilter';
 
 export default function TransactionList({ allowEdit, mainCurrency, language, twoToneTheme }) {
   const [transactions, setTransactions] = useState([]);
@@ -74,6 +75,7 @@ export default function TransactionList({ allowEdit, mainCurrency, language, two
 
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [filterNature, setFilterNature] = useState('all'); // 'all' | 'routine' | 'non_routine'
 
   const activeThemeId = twoToneTheme || 'emerald';
   const currentTheme = getThemeStyles(activeThemeId);
@@ -330,7 +332,7 @@ const downloadFileBlob = async (blob, filename) => {
 
   const tList = {
     id: {
-      title: 'Riwayat Transaksi', subtitle: 'Kelola catatan Anda.', empty: 'Belum ada transaksi tercatat.', confirmDel: 'Yakin ingin menghapus transaksi ini?', editTitle: 'Edit Transaksi', saveBtn: 'Simpan', cancelBtn: 'Batal', note: 'Catatan', nominalLabel: 'Nominal', payLabel: 'Metode Pembayaran', catLabel: 'Pilih Kategori', customToggle: '+ Ketik Kategori Lain', selectToggle: '« Pilih dari Daftar', customPlaceholder: 'Nama kategori baru...', warningMsg: '⚠️ Pilih atau ketik kategori terlebih dahulu.', addBtn: 'Baru', btnReceipt: 'Struk', filterAllType: 'Semua Tipe', filterInc: 'Pemasukan', filterExp: 'Pengeluaran', filterAllCat: 'Semua Kategori', selectedCats: 'kategori dipilih', labelFrom: 'Dari', labelTo: 'Sampai', dateLabel: 'Tanggal', timeLabel: 'Waktu', seeAll: 'Lihat Semua', allTxTitle: 'Semua Transaksi', uploadReceipt: ' ', removeReceipt: 'Hapus Struk', receipt: 'Bukti Struk', recent: 'Terbaru', billText: 'Tagihan',
+      title: 'Riwayat Transaksi', subtitle: 'Kelola catatan Anda.', empty: 'Belum ada transaksi tercatat.', confirmDel: 'Yakin ingin menghapus transaksi ini?', editTitle: 'Edit Transaksi', saveBtn: 'Simpan', cancelBtn: 'Batal', note: 'Catatan', nominalLabel: 'Nominal', payLabel: 'Metode Pembayaran', catLabel: 'Pilih Kategori', customToggle: '+ Ketik Kategori Lain', selectToggle: '« Pilih dari Daftar', customPlaceholder: 'Nama kategori baru...', warningMsg: '⚠️ Pilih atau ketik kategori terlebih dahulu.', addBtn: 'Baru', btnReceipt: 'Struk', filterAllType: 'Semua Tipe', filterInc: 'Pemasukan', filterExp: 'Pengeluaran',filterRoutine: 'Rutin (Operasional / Gaji)', filterNonRoutine: 'Non-Rutin (Aset / Lainnya)', filterAllCat: 'Semua Kategori', selectedCats: 'kategori dipilih', labelFrom: 'Dari', labelTo: 'Sampai', dateLabel: 'Tanggal', timeLabel: 'Waktu', seeAll: 'Lihat Semua', allTxTitle: 'Semua Transaksi', uploadReceipt: ' ', removeReceipt: 'Hapus Struk', receipt: 'Bukti Struk', recent: 'Terbaru', billText: 'Tagihan',
       filterLockBanner: 'Mode Filter Hapus Aktif! Silakan pilih filter di bawah.',
       expenseNatureLabel: 'Sifat Pengeluaran',
       opCostTitle: 'Pengeluaran Rutin (Operasional)', opCostDesc: 'Makanan, listrik, kebutuhan harian, dll.',
@@ -377,7 +379,7 @@ const downloadFileBlob = async (blob, filename) => {
       selectDestBank: '-- Pilih bank tujuan --',
     },
     jp: { 
-      title: '取引履歴', subtitle: '記録を管理します。', empty: '取引がありません。', confirmDel: '削除しますか？', editTitle: '取引の編集', saveBtn: '保存', cancelBtn: 'キャンセル', note: 'メモ', nominalLabel: '金額', payLabel: '支払い', catLabel: 'カテゴリーを選択', customToggle: '+ カスタム入力', selectToggle: '« リストから選択', customPlaceholder: '新しいカテゴリー名...', warningMsg: '⚠️ カテゴリーを選択または入力してください。', addBtn: '新規', btnReceipt: 'レシート', filterAllType: 'すべてのタイプ', filterInc: '収入', filterExp: '支出', filterAllCat: 'すべてのカテゴリー', selectedCats: '件選択中', labelFrom: '開始', labelTo: '終了', dateLabel: '日付', timeLabel: '時間', seeAll: 'すべて見る', allTxTitle: '全取引', uploadReceipt: ' ', removeReceipt: '削除', receipt: 'レシート', recent: '最新', billText: '請求書',
+      title: '取引履歴', subtitle: '記録を管理します。', empty: '取引がありません。', confirmDel: '削除しますか？', editTitle: '取引の編集', saveBtn: '保存', cancelBtn: 'キャンセル', note: 'メモ', nominalLabel: '金額', payLabel: '支払い', catLabel: 'カテゴリーを選択', customToggle: '+ カスタム入力', selectToggle: '« リストから選択', customPlaceholder: '新しいカテゴリー名...', warningMsg: '⚠️ カテゴリーを選択または入力してください。', addBtn: '新規', btnReceipt: 'レシート', filterAllType: 'すべてのタイプ', filterInc: '収入', filterExp: '支出', filterRoutine: '定期 (運用 / 給与)', filterNonRoutine: '非定期 (資産 / その他)', filterAllCat: 'すべてのカテゴリー', selectedCats: '件選択中', labelFrom: '開始', labelTo: '終了', dateLabel: '日付', timeLabel: '時間', seeAll: 'すべて見る', allTxTitle: '全取引', uploadReceipt: ' ', removeReceipt: '削除', receipt: 'レシート', recent: '最新', billText: '請求書',
       filterLockBanner: '削除フィルターモード有効！下のフィルターを選択してください。',
       expenseNatureLabel: '支出の性質',
       opCostTitle: '日常の定期支出 (運用コスト)', opCostDesc: '食費、光熱費、日用品など',
@@ -424,7 +426,7 @@ const downloadFileBlob = async (blob, filename) => {
       selectDestBank: '-- 入金先口座を選択 --',
     },
     en: { 
-      title: 'Transaction History', subtitle: 'Manage your records.', empty: 'No transactions yet.', confirmDel: 'Delete this transaction?', editTitle: 'Edit Transaction', saveBtn: 'Save', cancelBtn: 'Cancel', note: 'Note', nominalLabel: 'Amount', payLabel: 'Payment', catLabel: 'Select Category', customToggle: '+ Custom Category', selectToggle: '« Select from list', customPlaceholder: 'New category name...', warningMsg: '⚠️ Select or type a category first.', addBtn: 'New', btnReceipt: 'Receipt', filterAllType: 'All Types', filterInc: 'Income', filterExp: 'Expense', filterAllCat: 'All Categories', selectedCats: 'categories selected', labelFrom: 'From', labelTo: 'To', dateLabel: 'Date', timeLabel: 'Time', seeAll: 'See All', allTxTitle: 'All Transactions', uploadReceipt: ' ', removeReceipt: 'Remove Receipt', receipt: 'Receipt', recent: 'Recent', billText: 'Bill',
+      title: 'Transaction History', subtitle: 'Manage your records.', empty: 'No transactions yet.', confirmDel: 'Delete this transaction?', editTitle: 'Edit Transaction', saveBtn: 'Save', cancelBtn: 'Cancel', note: 'Note', nominalLabel: 'Amount', payLabel: 'Payment', catLabel: 'Select Category', customToggle: '+ Custom Category', selectToggle: '« Select from list', customPlaceholder: 'New category name...', warningMsg: '⚠️ Select or type a category first.', addBtn: 'New', btnReceipt: 'Receipt', filterAllType: 'All Types', filterInc: 'Income', filterExp: 'Expense', filterRoutine: 'Routine (Operational / Salary)', filterNonRoutine: 'Non-Routine (Asset / Other)', filterAllCat: 'All Categories', selectedCats: 'categories selected', labelFrom: 'From', labelTo: 'To', dateLabel: 'Date', timeLabel: 'Time', seeAll: 'See All', allTxTitle: 'All Transactions', uploadReceipt: ' ', removeReceipt: 'Remove Receipt', receipt: 'Receipt', recent: 'Recent', billText: 'Bill',
       filterLockBanner: 'Delete Filter Mode Active! Please select a filter below.',
       expenseNatureLabel: 'Expense Nature',
       opCostTitle: 'Operational Expenses', opCostDesc: 'Food, electricity, daily needs, etc.',
@@ -471,7 +473,7 @@ const downloadFileBlob = async (blob, filename) => {
       selectDestBank: '-- Select destination bank --',
     },
     ar: { 
-      title: 'سجل المعاملات', subtitle: 'إدارة سجلاتك.', empty: 'لا توجد معاملات.', confirmDel: 'حذف هذه المعاملة؟', editTitle: 'تعديل المعاملة', saveBtn: 'حفظ', cancelBtn: 'إلغاء', note: 'ملاحظة', nominalLabel: 'المبلغ', payLabel: 'الدفع', catLabel: 'اختر الفئة', customToggle: '+ فئة مخصصة', selectToggle: '« اختر من القائمة', customPlaceholder: 'اسم الفئة الجديدة...', warningMsg: '⚠️ اختر أو اكتب الفئة أولاً.', addBtn: 'جديد', btnReceipt: 'إيصال', filterAllType: 'كل الأنواع', filterInc: 'دخل', filterExp: 'مصروف', filterAllCat: 'جميع الفئات', selectedCats: 'فئات محددة', labelFrom: 'من', labelTo: 'إلى', dateLabel: 'التاريخ', timeLabel: 'الوقت', seeAll: 'عرض الكل', allTxTitle: 'كل المعاملات', uploadReceipt: ' ', removeReceipt: 'حذف', receipt: 'إيصال', recent: 'الأخيرة', billText: 'فاتورة',
+      title: 'سجل المعاملات', subtitle: 'إدارة سجلاتك.', empty: 'لا توجد معاملات.', confirmDel: 'حذف هذه المعاملة؟', editTitle: 'تعديل المعاملة', saveBtn: 'حفظ', cancelBtn: 'إلغاء', note: 'ملاحظة', nominalLabel: 'المبلغ', payLabel: 'الدفع', catLabel: 'اختر الفئة', customToggle: '+ فئة مخصصة', selectToggle: '« اختر من القائمة', customPlaceholder: 'اسم الفئة الجديدة...', warningMsg: '⚠️ اختر أو اكتب الفئة أولاً.', addBtn: 'جديد', btnReceipt: 'إيصال', filterAllType: 'كل الأنواع', filterInc: 'دخل', filterExp: 'مصروف', filterRoutine: 'روتيني (تشغيلي / راتب)', filterNonRoutine: 'غير روتيني (أصول / أخرى)', filterAllCat: 'جميع الفئات', selectedCats: 'فئات محددة', labelFrom: 'من', labelTo: 'إلى', dateLabel: 'التاريخ', timeLabel: 'الوقت', seeAll: 'عرض الكل', allTxTitle: 'كل المعاملات', uploadReceipt: ' ', removeReceipt: 'حذف', receipt: 'إيصال', recent: 'الأخيرة', billText: 'فاتورة',
       filterLockBanner: 'وضع تصفية الحذف نشط! يرجى تحديد التصفية أدناه.',
       expenseNatureLabel: 'طبيعة المصروفات',
       opCostTitle: 'المصروفات التشغيلية اليومية', opCostDesc: 'الطعام، الكهرباء، الاحتياجات اليومية، إلخ.',
@@ -518,7 +520,7 @@ const downloadFileBlob = async (blob, filename) => {
       selectDestBank: '-- اختر البنك الوجهة --',
     },
     cn: { 
-      title: '交易记录', subtitle: '管理您的记录。', empty: '暂无交易。', confirmDel: '确定删除？', editTitle: '编辑交易', saveBtn: '保存', cancelBtn: '取消', note: '备注', nominalLabel: '金额', payLabel: '支付方式', catLabel: '选择类别', customToggle: '+ 自定义类别', selectToggle: '« 从列表中选择', customPlaceholder: '新类别名称...', warningMsg: '⚠️ 请先选择或输入类别。', addBtn: '新增', btnReceipt: '收据', filterAllType: '所有类型', filterInc: '收入', filterExp: '支出', filterAllCat: '所有类别', selectedCats: '个已选择类别', labelFrom: '开始', labelTo: '结束', dateLabel: '日期', timeLabel: '时间', seeAll: '查看所有', allTxTitle: '所有交易', uploadReceipt: ' ', removeReceipt: '删除收据', receipt: '收据', recent: '最新', billText: '账单',
+      title: '交易记录', subtitle: '管理您的记录。', empty: '暂无交易。', confirmDel: '确定删除？', editTitle: '编辑交易', saveBtn: '保存', cancelBtn: '取消', note: '备注', nominalLabel: '金额', payLabel: '支付方式', catLabel: '选择类别', customToggle: '+ 自定义类别', selectToggle: '« 从列表中选择', customPlaceholder: '新类别名称...', warningMsg: '⚠️ 请先选择或输入类别。', addBtn: '新增', btnReceipt: '收据', filterAllType: '所有类型', filterInc: '收入', filterExp: '支出', filterRoutine: '常规 (运营 / 工资)', filterNonRoutine: '非常规 (资产 / 其他)', filterAllCat: '所有类别', selectedCats: '个已选择类别', labelFrom: '开始', labelTo: '结束', dateLabel: '日期', timeLabel: '时间', seeAll: '查看所有', allTxTitle: '所有交易', uploadReceipt: ' ', removeReceipt: '删除收据', receipt: '收据', recent: '最新', billText: '账单',
       filterLockBanner: '删除筛选模式已激活！请在下方选择筛选条件。',
       expenseNatureLabel: '支出性质',
       opCostTitle: '日常定期支出 (运营成本)', opCostDesc: '餐饮、水电费、日用品等',
@@ -867,7 +869,7 @@ const getPaymentMethodLabel = (pmKey, lang) => {
     const isIncome = normalizeType(trx.type) === 'income';
     if (filterType === 'income' && !isIncome) return false;
     if (filterType === 'expense' && isIncome) return false;
-      
+      if (!matchesNatureFilter(trx, filterNature)) return false;
     if (filterCategory.length > 0) {
       const translatedCat = getTranslatedCategory(trx.category, language);
       const isMatch = filterCategory.some(
@@ -1052,8 +1054,13 @@ const getPaymentMethodLabel = (pmKey, lang) => {
 
   // 🟠 C. Eksekusi Hapus Sesuai Filter Aktif (Offline-First + Sync Queue)
   const handleConfirmDeleteFiltered = async () => {
-    const hasActiveFilter = filterType !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '';
-
+    const hasActiveFilter =
+      filterType !== 'all' ||
+      filterNature !== 'all' ||
+      filterCategory.length > 0 ||
+      dateFrom !== '' ||
+      dateTo !== '' ||
+      searchQuery !== '';
     if (!hasActiveFilter) {
       setShowDeleteChoiceModal(false);
       setIsFilterDeleteLocked(true);
@@ -2037,15 +2044,15 @@ const matchedWdAcc = isAccEnabled && isCashBank
               <div className="flex items-center gap-1.5 text-gray-500">
                 <Filter className="w-4 h-4" />
               </div>
-              {(filterType !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '') && (
+              {(filterType !== 'all' || filterNature !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '') && (
                 <button 
-                  onClick={() => { setFilterType('all'); setFilterCategory([]); setDateFrom(''); setDateTo(''); setSearchQuery(''); }}
+                  onClick={() => { setFilterType('all'); setFilterNature('all'); setFilterCategory([]); setDateFrom(''); setDateTo(''); setSearchQuery(''); }}
                   className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <X className="w-3 h-3" /> {t.resetFilter}
                 </button>
               )}
-            </div>
+            </div>  
               
             <div className="grid grid-cols-2 gap-2">
               <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
@@ -2059,19 +2066,27 @@ const matchedWdAcc = isAccEnabled && isCashBank
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <select 
-                value={filterType} 
-                onChange={(e) => { 
-                  setFilterType(e.target.value); 
-                  setFilterCategory([]); 
-                }} 
-                className="w-full py-1.5 px-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] sm:text-xs font-semibold focus:outline-none cursor-pointer"
-              >
-                <option value="all">{t.filterAllType}</option>
-                <option value="income">{t.filterInc}</option>
-                <option value="expense">{t.filterExp}</option>
-              </select>
-
+               <select
+  value={filterNature !== 'all' ? filterNature : filterType}
+  onChange={(e) => {
+    const val = e.target.value;
+    if (val === 'routine' || val === 'non_routine') {
+      setFilterType('all');
+      setFilterNature(val);
+    } else {
+      setFilterType(val);
+      setFilterNature('all');
+    }
+    setFilterCategory([]);
+  }}
+  className="w-full py-1.5 px-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] sm:text-xs font-semibold focus:outline-none cursor-pointer"
+>
+  <option value="all">{t.filterAllType}</option>
+  <option value="income">{t.filterInc}</option>
+  <option value="expense">{t.filterExp}</option>
+  <option value="routine">{t.filterRoutine}</option>
+  <option value="non_routine">{t.filterNonRoutine}</option>
+</select>
               <div className="relative" ref={categoryDropdownRef}>
                 <button
                   type="button"
@@ -2995,11 +3010,11 @@ const matchedWdAcc = isAccEnabled && isCashBank
                 type="button"
                 onClick={() => {
                   setFilterType('all');
+                  setFilterNature('all');
                   setFilterCategory([]);
                   setDateFrom('');
                   setDateTo('');
                   setSearchQuery('');
-
                   setIsFilterDeleteLocked(false);
                   setIsCategoryDropdownOpen(false);
                 }}
@@ -3026,9 +3041,9 @@ const matchedWdAcc = isAccEnabled && isCashBank
                 <div className="flex items-center gap-1.5 text-gray-500">
                   <Filter className="w-4 h-4" />
                 </div>
-                {(filterType !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '') && (
+                {(filterType !== 'all' || filterNature !== 'all' || filterCategory.length > 0 || dateFrom !== '' || dateTo !== '' || searchQuery !== '') && (
                   <button 
-                    onClick={() => { setFilterType('all'); setFilterCategory([]); setDateFrom(''); setDateTo(''); setSearchQuery(''); }}
+                    onClick={() => { setFilterType('all'); setFilterNature('all'); setFilterCategory([]); setDateFrom(''); setDateTo(''); setSearchQuery(''); }}
                     className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <X className="w-3 h-3" /> {t.resetFilter}
@@ -3048,19 +3063,27 @@ const matchedWdAcc = isAccEnabled && isCashBank
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <select 
-                  value={filterType} 
-                  onChange={(e) => { 
-                    setFilterType(e.target.value); 
-                    setFilterCategory([]); 
-                  }} 
-                  className="w-full py-1.5 px-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] sm:text-xs font-semibold focus:outline-none cursor-pointer"
-                >
-                  <option value="all">{t.filterAllType}</option>
-                  <option value="income">{t.filterInc}</option>
-                  <option value="expense">{t.filterExp}</option>
-                </select>
-
+                <select
+  value={filterNature !== 'all' ? filterNature : filterType}
+  onChange={(e) => {
+    const val = e.target.value;
+    if (val === 'routine' || val === 'non_routine') {
+      setFilterType('all');
+      setFilterNature(val);
+    } else {
+      setFilterType(val);
+      setFilterNature('all');
+    }
+    setFilterCategory([]);
+  }}
+  className="w-full py-1.5 px-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] sm:text-xs font-semibold focus:outline-none cursor-pointer"
+>
+  <option value="all">{t.filterAllType}</option>
+  <option value="income">{t.filterInc}</option>
+  <option value="expense">{t.filterExp}</option>
+  <option value="routine">{t.filterRoutine}</option>
+  <option value="non_routine">{t.filterNonRoutine}</option>
+</select>
                 <div className="relative" ref={categoryDropdownRef}>
                   <button
                     type="button"
@@ -3088,6 +3111,7 @@ const matchedWdAcc = isAccEnabled && isCashBank
                           >
                             {t.clearAllCats}
                           </button>
+                          
                         )}
                       </div>
                       <div className="space-y-1">
@@ -3113,8 +3137,10 @@ const matchedWdAcc = isAccEnabled && isCashBank
                               <CatIconComp className="w-3.5 h-3.5 shrink-0 text-gray-500" />
                               <span className="truncate">{formattedCatLabel}</span>
                             </div>
+                            
                           );
                         })}
+
                       </div>
                     </div>
                   )}
