@@ -33,6 +33,7 @@ import { isBiometricSupported, registerAndroidBiometric } from './lib/biometric'
 import ServerUidBadge from './ServerUidBadge';
 import { UserPhotoSetting } from './HeaderLogo';
 import AccountInfoDisclaimerModal from './components/AccountInfoDisclaimerModal';
+import DeveloperContact from './components/DeveloperContact';
 
 export const getThemeStyles = (themeId) => {
   const styles = {
@@ -1121,7 +1122,7 @@ const handleCloseDisclaimer = () => {
           </button>
         </div>
       </div>
-
+              <DeveloperContact language={language} twoToneTheme={twoToneTheme} />
       {/* POPUP MODAL CARA LUPA PASSWORD */}
       {isHelpModalOpen && (
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
