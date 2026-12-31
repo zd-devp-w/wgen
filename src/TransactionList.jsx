@@ -955,7 +955,7 @@ const getPaymentMethodLabel = (pmKey, lang) => {
       }
 
       alert(t.successDelete);
-      fetchTransactions(); // Refresh UI dari DB lokal
+      await fetchTransactions(); // Refresh UI dari DB lokal
       // 🧹 Sinkron hapus pasangan di wgen_admin_fee_logs jika ini transaksi admin/penalti
       const strId = String(targetId);
       if (strId.startsWith('tx_fee_') || strId.startsWith('tx_pending_') || strId.startsWith('tx_pen_')) {
@@ -972,8 +972,10 @@ const getPaymentMethodLabel = (pmKey, lang) => {
             args: [logId, currentUser.uid],
           }).catch(() => {});
         }
-        window.dispatchEvent(new Event('accounts-updated'));
       }
+      // Selalu paksa AccountInfo & AccountHistory reload setelah hapus transaksi apa pun
+      window.dispatchEvent(new Event('transaction-added'));
+      window.dispatchEvent(new Event('accounts-updated'));
     } catch (error) {
       console.error('Gagal menghapus transaksi:', error);
       alert(t.failDelete + error.message);
@@ -1041,6 +1043,7 @@ const getPaymentMethodLabel = (pmKey, lang) => {
           args: [currentUser.uid],
         }).catch(() => {});
       }
+      window.dispatchEvent(new Event('transaction-added'));
       window.dispatchEvent(new Event('accounts-updated'));
     } catch (error) {
       alert(t.failDelete + error.message);
@@ -1144,8 +1147,9 @@ const getPaymentMethodLabel = (pmKey, lang) => {
           }));
           await turso.batch(delLogStmts, 'write').catch(() => {});
         }
-        window.dispatchEvent(new Event('accounts-updated'));
       }
+      window.dispatchEvent(new Event('transaction-added'));
+      window.dispatchEvent(new Event('accounts-updated'));
     } catch (error) {
       alert(t.failDelete + error.message);
     }
@@ -1214,9 +1218,10 @@ const findLinkedAccount = (pmStr) => {
     targetName = raw.replace('Cash - DEP:', '').trim();
   }
 
+  const latestActive = getActiveAccounts();
   return (
-    activeAccounts.find(
-      (a) => a.name.toLowerCase() === targetName.toLowerCase()
+    latestActive.find(
+      (a) => String(a.name || '').trim().toLowerCase() === targetName.toLowerCase()
     ) || null
   );
 };

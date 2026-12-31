@@ -158,6 +158,11 @@
       } catch {
         // Abaikan jika kolom sudah ada
       }
+            try {
+        await turso.execute(`ALTER TABLE wgen_accounts ADD COLUMN include_held_in_display INTEGER DEFAULT 0`);
+      } catch {
+        // Abaikan jika kolom sudah ada
+      }
       await ensureGuardColumns(turso);
     } catch (err) {
       console.warn('Turso ensureAccountsTable skipped:', err?.message || err);
@@ -757,6 +762,7 @@
     const [minBalance, setMinBalance] = useState('0');
     const [penaltyFee, setPenaltyFee] = useState('0');
     const [failedAdminPenalty, setFailedAdminPenalty] = useState('0');
+    const [includeHeldInDisplay, setIncludeHeldInDisplay] = useState(false); // false = gaya BCA, true = gaya BRI
     const [inputDate, setInputDate] = useState(getTodayDate());
     const [inputTime, setInputTime] = useState(getCurrentTime());
     const [errorMsg, setErrorMsg] = useState('');
@@ -1111,6 +1117,7 @@
                 admin_fee_day: Number(r.admin_fee_day || 0),
                 pending_admin_fee: Number(r.pending_admin_fee || 0),
                ...parseGuardFromRow(r),
+               include_held_in_display: Number(r.include_held_in_display) === 1,
                 skip_penalty_month: r.skip_penalty_month || '',
                 last_admin_fee_month: r.last_admin_fee_month || '',
                 active: Number(r.active) !== 0,
@@ -1270,6 +1277,7 @@
       setSkipPenaltyThisMonth(false);
       setGuardMode('off');
       setMinBalance('0');
+      setIncludeHeldInDisplay(false);
       setPenaltyFee('0');
       setFailedAdminPenalty('0');
       setInputDate(getTodayDate());
@@ -1294,6 +1302,7 @@
       setBalance(String(safeBal));    setCurrency(acc.currency || 'IDR');
       setAdminFee(String(acc.admin_fee ?? '0'));
       setAdminFeeDay(String(acc.admin_fee_day ?? '0'));
+      setIncludeHeldInDisplay(Boolean(acc.include_held_in_display));
       setGuardMode(acc.guard_mode || 'off');
       const thisMonth = new Date().toISOString().slice(0, 7);
       setSkipPenaltyThisMonth(acc.skip_penalty_month === thisMonth);
@@ -1383,6 +1392,7 @@
         pending_admin_fee: existing ? Number(existing.pending_admin_fee || 0) : 0,
         guard_mode: guardMode,
         min_balance: guardMode === 'off' ? 0 : cleanMinBalance,
+        include_held_in_display: includeHeldInDisplay ? 1 : 0,
         penalty_fee: guardMode === 'off' ? 0 : cleanPenaltyFee,
         skip_penalty_month: skipPenaltyThisMonth ? new Date().toISOString().slice(0, 7) : '',
         failed_admin_penalty: guardMode === 'off' ? 0 : cleanFailPenalty,
@@ -1392,10 +1402,63 @@
         updated_at: nowIso,
       };
 
+      // Jika checkbox "Jangan potong penalti / denda bulan ini" dicentang saat edit,
+      // otomatis batalkan log penalti bulan ini yang terlanjur tercatat & refund saldonya.
+      if (editingId && skipPenaltyThisMonth) {
+        const penIds = [
+          `pen_min_${payload.id}_${currentMonth}`,
+          `pen_fail_${payload.id}_${currentMonth}`,
+        ];
+        const toRefund = adminLogs.filter((l) => penIds.includes(l.id));
+        if (toRefund.length > 0) {
+          const totalPaidRefund = toRefund.reduce(
+            (s, l) => s + Number(l.paidAmount ?? l.amount ?? 0),
+            0
+          );
+          const totalPendingRefund = toRefund.reduce(
+            (s, l) => s + Number(l.pendingAmount || 0),
+            0
+          );
+
+          payload.balance = Number(payload.balance || 0) + totalPaidRefund;
+          payload.pending_admin_fee = Math.max(
+            0,
+            Number(payload.pending_admin_fee || 0) - totalPendingRefund
+          );
+
+          setAdminLogs((prev) => prev.filter((l) => !penIds.includes(l.id)));
+
+          if (turso && userId) {
+            for (const pid of penIds) {
+              turso
+                .execute({
+                  sql: `DELETE FROM wgen_admin_fee_logs WHERE id = ? AND user_id = ?`,
+                  args: [pid, userId],
+                })
+                .catch(() => {});
+              turso
+                .execute({
+                  sql: `DELETE FROM transactions WHERE id = ? AND user_id = ?`,
+                  args: [`tx_${pid}`, userId],
+                })
+                .catch(() => {});
+            }
+          }
+
+          try {
+            const db = await initDB();
+            for (const pid of penIds) {
+              await db.delete('transactions', `tx_${pid}`).catch(() => {});
+            }
+          } catch {}
+
+          window.dispatchEvent(new Event('transaction-added'));
+        }
+      }
+
       const nextList = editingId
         ? accounts.map((a) => (a.id === editingId ? payload : a))
         : [payload, ...accounts];
-
       setAccounts(nextList);
       setShowModal(false);
 
@@ -1408,9 +1471,9 @@
          await turso.execute({
             sql: `INSERT OR REPLACE INTO wgen_accounts (
               id, user_id, logo_id, color, country, type, name, owner_name, number, balance, currency,
-              admin_fee, admin_fee_day, guard_mode, min_balance, penalty_fee, failed_admin_penalty,
+              admin_fee, admin_fee_day, pending_admin_fee, guard_mode, min_balance, include_held_in_display, penalty_fee, failed_admin_penalty,
               skip_penalty_month, last_admin_fee_month, active, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             args: [
               payload.id,
               userId,
@@ -1425,8 +1488,10 @@
               payload.currency,
               payload.admin_fee,
               payload.admin_fee_day,
+              payload.pending_admin_fee,
               payload.guard_mode,
               payload.min_balance,
+              payload.include_held_in_display,
               payload.penalty_fee,
               payload.failed_admin_penalty,
               payload.skip_penalty_month,
@@ -1435,7 +1500,7 @@
               payload.created_at,
               payload.updated_at,
             ],
-          });ss
+          });
         } catch (err) {
           console.warn('Turso save account failed:', err?.message || err);
         }
@@ -1969,7 +2034,12 @@
                         {t.balance}
                       </span>
                       {(() => {
-                        const balText = `${acc.currency} ${formatNumberWithSeparator(acc.balance || 0)}`;
+                        const rawBal = Number(acc.balance || 0);
+                        const minBal = acc.guard_mode !== 'off' ? Number(acc.min_balance || 0) : 0;
+                        const isBriMode = Boolean(acc.include_held_in_display) && minBal > 0;
+                        const availableBal = isBriMode ? Math.max(0, rawBal - minBal) : rawBal;
+
+                        const balText = `${acc.currency} ${formatNumberWithSeparator(rawBal)}`;
                         const shownBal = maskMoney(balText);
                         const convText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
                           convertedVal,
@@ -1985,6 +2055,17 @@
                             >
                               {shownBal}
                             </span>
+                            {isBriMode && (
+                              <span
+                                className={`text-[10px] font-mono block ${
+                                  isDark ? 'text-slate-400' : 'text-gray-500'
+                                }`}
+                              >
+                                {maskMoney(
+                                  `${safeLang === 'id' ? 'Bisa dipakai' : safeLang === 'jp' ? '利用可能' : 'Available'}: ${acc.currency} ${formatNumberWithSeparator(availableBal)}`
+                                )}
+                              </span>
+                            )}
                             {showConverted && (
                               <span
                                 className={`${getAmountSizeClass(shownConv, 'sub')} font-mono block truncate ${
@@ -2255,6 +2336,8 @@
                 setGuardMode={setGuardMode}
                 minBalance={minBalance}
                 setMinBalance={setMinBalance}
+                includeHeldInDisplay={includeHeldInDisplay}
+                setIncludeHeldInDisplay={setIncludeHeldInDisplay}
                 penaltyFee={penaltyFee}
                 setPenaltyFee={setPenaltyFee}
                 failedAdminPenalty={failedAdminPenalty}
@@ -2268,7 +2351,6 @@
                 isDark={isDark}
                 theme={theme}
               />
-
             <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"

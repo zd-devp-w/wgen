@@ -19,6 +19,7 @@ export const ensureGuardColumns = async (client = turso) => {
     `ALTER TABLE wgen_accounts ADD COLUMN penalty_fee REAL DEFAULT 0`,
     `ALTER TABLE wgen_accounts ADD COLUMN failed_admin_penalty REAL DEFAULT 0`,
     `ALTER TABLE wgen_accounts ADD COLUMN skip_penalty_month TEXT DEFAULT ''`,
+    `ALTER TABLE wgen_accounts ADD COLUMN include_held_in_display INTEGER DEFAULT 0`,
   ];
   for (const sql of migrations) {
     try {
@@ -38,6 +39,7 @@ export const syncGuardToTurso = async ({
   minBalance = 0,
   penaltyFee = 0,
   failedAdminPenalty = 0,
+  includeHeldInDisplay = false,
   client = turso,
 }) => {
   if (!client || !accountId || !userId) return false;
@@ -46,19 +48,20 @@ export const syncGuardToTurso = async ({
     const isOff = guardMode === 'off';
     await client.execute({
       sql: `UPDATE wgen_accounts
-            SET guard_mode = ?, min_balance = ?, penalty_fee = ?, failed_admin_penalty = ?, updated_at = ?
+            SET guard_mode = ?, min_balance = ?, penalty_fee = ?, failed_admin_penalty = ?, include_held_in_display = ?, updated_at = ?
             WHERE id = ? AND user_id = ?`,
       args: [
         guardMode,
         isOff ? 0 : Number(minBalance) || 0,
         isOff ? 0 : Number(penaltyFee) || 0,
         isOff ? 0 : Number(failedAdminPenalty) || 0,
+        isOff ? 0 : (includeHeldInDisplay ? 1 : 0),
         new Date().toISOString(),
         accountId,
         userId,
       ],
     });
-    return true;
+        return true;
   } catch (err) {
     console.warn('syncGuardToTurso failed:', err?.message || err);
     return false;
@@ -72,8 +75,8 @@ export const parseGuardFromRow = (r = {}) => ({
   penalty_fee: Number(r.penalty_fee || 0),
   failed_admin_penalty: Number(r.failed_admin_penalty || 0),
   skip_penalty_month: r.skip_penalty_month || '',
+  include_held_in_display: Number(r.include_held_in_display) === 1,
 });
-
 const LABELS = {
   id: {
     section: 'Pengaman Saldo Mengendap & Penalti',
@@ -233,8 +236,10 @@ export default function MinimumBalanceGuard({
   setGuardMode,
   minBalance = '0',
   setMinBalance,
+  includeHeldInDisplay = false,
+  setIncludeHeldInDisplay,
   penaltyFee = '0',
-  setPenaltyFee,
+    setPenaltyFee,
   failedAdminPenalty = '0',
   setFailedAdminPenalty,
   skipInitialAdmin = false,
@@ -386,6 +391,47 @@ export default function MinimumBalanceGuard({
               <span className={`text-[10px] leading-snug ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>
                 {t.skipInitialAdmin}
               </span>
+            </label>
+          )}
+
+          {typeof setIncludeHeldInDisplay === 'function' && (
+            <label
+              className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition ${
+                isDark
+                  ? 'bg-slate-900 border-slate-700 hover:border-cyan-600'
+                  : 'bg-white border-gray-200 hover:border-cyan-500'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(includeHeldInDisplay)}
+                onChange={(e) => setIncludeHeldInDisplay(e.target.checked)}
+                className="mt-0.5 w-3.5 h-3.5 rounded accent-cyan-600 cursor-pointer shrink-0"
+              />
+              <div className="min-w-0">
+                <span className={`text-[11px] font-semibold block ${isDark ? 'text-slate-100' : 'text-gray-800'}`}>
+                  {lang === 'id'
+  ? 'Tampilkan saldo tertahan di total saldo (Mode 2)'
+  : lang === 'jp'
+    ? '保留残高を表示残高に含める (モード2)'
+    : lang === 'ar'
+      ? 'إظهار الرصيد المحجوز ضمن الرصيد الإجمالي (الوضع 2)'
+      : lang === 'cn'
+        ? '在显示余额中包含冻结金额 (模式2)'
+        : 'Show held balance inside total balance (Mode 2)'}
+                </span>
+                <span className={`text-[10px] block leading-snug ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                  {lang === 'id'
+  ? 'Aktif = angka biru menampilkan saldo utuh, sementara nominal yang bisa dipakai otomatis dikurangi saldo minimum.'
+  : lang === 'jp'
+    ? 'オン = メイン残高には全額が表示され、利用可能残高は最低残高を差し引いた金額になります。'
+    : lang === 'ar'
+      ? 'مفعل = يعرض الرصيد الرئيسي المبلغ بالكامل، بينما يتم خصم الحد الأدنى من الرصيد المتاح للإنفاق تلقائيًا.'
+      : lang === 'cn'
+        ? '开启 = 主余额显示全部金额，而可用余额会自动扣除最低留存金额。'
+        : 'On = main balance shows full amount, while spendable balance deducts the minimum held amount.'}
+                </span>
+              </div>
             </label>
           )}
 
