@@ -650,11 +650,11 @@ const getActiveSrvParam = () => {
   return info.region.includes('Japan') ? 'JP1' : 'SG1';
 };
 
-const buildQrApplyUrl = (token) => {
+const buildQrApplyUrl = (token, linkKey = '') => {
   const srv = getActiveSrvParam();
-  return `${PUBLIC_WEB_ORIGIN}/apply?token=${encodeURIComponent(token || '')}&srv=${srv}`;
+  const base = `${PUBLIC_WEB_ORIGIN}/apply?token=${encodeURIComponent(token || '')}&srv=${srv}`;
+  return linkKey ? `${base}#key=${encodeURIComponent(linkKey)}` : base;
 };
-
 const buildQrTicketUrl = (ticketId) => {
   const srv = getActiveSrvParam();
   return `${PUBLIC_WEB_ORIGIN}/apply?ticket=${encodeURIComponent(ticketId || '')}&srv=${srv}`;
@@ -1872,7 +1872,7 @@ export default function QrLoanHub({
     const qrCanvas = document.getElementById('wgen-loan-qr-canvas');
     if (!qrCanvas) return;
 
-    const fullApplyUrl = buildQrApplyUrl(qrLinkData?.token);
+    const fullApplyUrl = buildQrApplyUrl(qrLinkData?.token, qrLinkData?.link_key);
     const posterWidth = 720;
     const posterHeight = 1040;
     const exportCanvas = document.createElement('canvas');
@@ -3344,7 +3344,7 @@ export default function QrLoanHub({
                   >
                     <QRCodeCanvas
                       id="wgen-loan-qr-canvas"
-                      value={buildQrApplyUrl(qrLinkData.token)}
+                      value={buildQrApplyUrl(qrLinkData.token, qrLinkData.link_key)}
                       size={180}
                       fgColor="#064e3b"
                       bgColor="#ffffff"
@@ -3367,7 +3367,7 @@ export default function QrLoanHub({
                   <input
                     type="text"
                     readOnly
-                    value={buildQrApplyUrl(qrLinkData.token)}
+                    value={buildQrApplyUrl(qrLinkData.token, qrLinkData.link_key)}
                     onClick={(e) => e.target.select()}
                     className={`w-full px-3 py-1.5 rounded-lg text-[11px] text-center border ${effectiveInputBg}`}
                   />
@@ -3430,7 +3430,7 @@ export default function QrLoanHub({
                       className={`w-full px-3 py-1.5 rounded-lg text-xs border ${effectiveInputBg}`}
                     />
                     <span className={`text-[10px] block mt-1 font-mono ${isDarkMode ? 'text-emerald-400/80' : 'text-emerald-700'}`}>
-                      Otomatis diikuti link: {buildQrApplyUrl(qrLinkData.token)}
+                     Otomatis diikuti link: {buildQrApplyUrl(qrLinkData.token, qrLinkData.link_key)}
                     </span>
                   </div>
                 </div>
@@ -3469,7 +3469,7 @@ export default function QrLoanHub({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(buildQrApplyUrl(qrLinkData.token));
+                      navigator.clipboard.writeText(buildQrApplyUrl(qrLinkData.token));navigator.clipboard.writeText(buildQrApplyUrl(qrLinkData.token, qrLinkData.link_key));
                       setCopiedQrLink(true);
                       setTimeout(() => setCopiedQrLink(false), 2000);
                     }}

@@ -1,4 +1,9 @@
 import { turso } from '../lib/turso';
+import {
+  generateQrLinkKey,
+  encryptQrField,
+  decryptQrField
+} from '../utils/qrCrypto';
 
 function generateRandomToken(prefix = 'WGN') {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -60,6 +65,7 @@ export async function ensureApplicationExtraColumns() {
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_phone TEXT DEFAULT ''`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_hours TEXT DEFAULT ''`,
     `ALTER TABLE lender_qr_links ADD COLUMN hotline_note TEXT DEFAULT ''`,
+    `ALTER TABLE lender_qr_links ADD COLUMN link_key TEXT DEFAULT ''`,
     `ALTER TABLE loan_applications ADD COLUMN reward_percent REAL DEFAULT 12.5`,
     `ALTER TABLE loan_applications ADD COLUMN contract_type TEXT DEFAULT 'secured_collateral'`,
     `ALTER TABLE loan_applications ADD COLUMN collateral_value REAL DEFAULT 0`,
@@ -126,30 +132,48 @@ export async function getOrCreateLenderQrLink({
 
   if (existing.rows.length > 0) {
     const row = existing.rows[0];
+    let updatedRow = { ...row };
+
+    if (!row.link_key) {
+      const freshKey = generateQrLinkKey();
+      await turso.execute({
+        sql: `UPDATE lender_qr_links SET link_key = ? WHERE token = ?`,
+        args: [freshKey, row.token]
+      });
+      updatedRow.link_key = freshKey;
+    }
+
     if (paymentDestination && !row.payment_destination) {
       await turso.execute({
         sql: `UPDATE lender_qr_links SET payment_destination = ? WHERE token = ?`,
         args: [paymentDestination.trim(), row.token]
       });
-      return { ...row, payment_destination: paymentDestination.trim() };
+      updatedRow.payment_destination = paymentDestination.trim();
     }
-    return row;
+    return updatedRow;
   }
 
   const newToken = generateRandomToken('WGN');
+  const newLinkKey = generateQrLinkKey();
   await turso.execute({
     sql: `INSERT INTO lender_qr_links (
             token, lender_uid, lender_name, default_currency, is_micro,
-            payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
+            payment_destination, link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
           )
-          VALUES (?, ?, ?, ?, ?, ?, 1, 'Hotline Bantuan & Konfirmasi', '', '', '', 1)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     args: [
       newToken,
       lenderUid,
       lenderName,
       defaultCurrency,
       isMicro ? 1 : 0,
-      (paymentDestination || '').trim()
+      resolvedDest,
+      newLinkKey,
+      prevHotline.enabled,
+      prevHotline.label,
+      prevHotline.phone,
+      prevHotline.hours,
+      prevHotline.note
     ]
   });
 
@@ -325,7 +349,7 @@ export async function getQrLinkByToken(token) {
   await ensureQrLinkExtraColumns();
   const res = await turso.execute({
     sql: `SELECT token, lender_uid, lender_name, default_currency, is_micro,
-                 payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
+                 payment_destination,link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
           FROM lender_qr_links
           WHERE UPPER(TRIM(token)) = ? LIMIT 1`,
     args: [token.trim().toUpperCase()]
@@ -339,7 +363,7 @@ export async function getQrLinkByLenderUid(lenderUid) {
   await ensureQrLinkExtraColumns();
   const res = await turso.execute({
     sql: `SELECT token, lender_uid, lender_name, default_currency, is_micro,
-                 payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
+                 payment_destination, link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note, is_active
           FROM lender_qr_links
           WHERE lender_uid = ? AND is_active = 1
           ORDER BY created_at DESC LIMIT 1`,
@@ -389,6 +413,15 @@ export async function submitLoanApplication(payload) {
   const resolvedDebtorFingerprint = payload.debtorFingerprint || payload.debtor_fingerprint || '';
   const resolvedDebtorSignature = payload.debtorSignature || payload.debtor_signature || '';
 
+  const activeKey = payload.linkKey || qrInfo.link_key || '';
+  const encBorrowerName = await encryptQrField(payload.borrowerName.trim(), activeKey);
+  const encDebtorId = await encryptQrField((payload.debtorId || '').trim(), activeKey);
+  const encDebtorAddress = await encryptQrField((payload.debtorAddress || '').trim(), activeKey);
+  const encBorrowerPhone = await encryptQrField(payload.borrowerPhone.trim(), activeKey);
+  const encEmergencyPhone = await encryptQrField((payload.emergencyPhone || '').trim(), activeKey);
+  const encDebtorAccount = await encryptQrField(resolvedDebtorAccount, activeKey);
+  const encNotes = await encryptQrField((payload.notes || '').trim(), activeKey);
+
   await turso.execute({
     sql: `INSERT INTO loan_applications (
             id, qr_token, lender_uid, borrower_name, debtor_id, debtor_address,
@@ -404,11 +437,11 @@ export async function submitLoanApplication(payload) {
       id,
       qrInfo.token,
       qrInfo.lender_uid,
-      payload.borrowerName.trim(),
-      (payload.debtorId || '').trim(),
-      (payload.debtorAddress || '').trim(),
-      payload.borrowerPhone.trim(),
-      (payload.emergencyPhone || '').trim(),
+      encBorrowerName,
+      encDebtorId,
+      encDebtorAddress,
+      encBorrowerPhone,
+      encEmergencyPhone,
       Number(payload.requestedAmount) || 0,
       payload.currency || qrInfo.default_currency || 'IDR',
       resolvedRewardPercent,
@@ -425,9 +458,9 @@ export async function submitLoanApplication(payload) {
       resolvedDebtorSignature,
       isWithCollateral ? (payload.photoCollateral1 || '') : '',
       isWithCollateral ? (payload.photoCollateral2 || '') : '',
-      (payload.notes || '').trim(),
+      encNotes,
       resolvedPaymentDestination,
-      resolvedDebtorAccount,
+      encDebtorAccount,
       nowIso
     ]
   });
@@ -437,6 +470,40 @@ export async function submitLoanApplication(payload) {
     lenderName: qrInfo.lender_name,
     paymentDestination: resolvedPaymentDestination,
     debtorAccountInfo: resolvedDebtorAccount
+  };
+}
+
+// Helper internal dekripsi
+async function decryptAppFields(row, linkKey) {
+  if (!row || !linkKey) return row;
+  const [
+    borrower_name,
+    debtor_id,
+    debtor_address,
+    borrower_phone,
+    emergency_phone,
+    debtor_account_info,
+    notes
+  ] = await Promise.all([
+    decryptQrField(row.borrower_name, linkKey),
+    decryptQrField(row.debtor_id, linkKey),
+    decryptQrField(row.debtor_address, linkKey),
+    decryptQrField(row.borrower_phone, linkKey),
+    decryptQrField(row.emergency_phone, linkKey),
+    decryptQrField(row.debtor_account_info, linkKey),
+    decryptQrField(row.notes, linkKey)
+  ]);
+
+  return {
+    ...row,
+    borrower_name,
+    debtor_id,
+    debtor_address,
+    borrower_phone,
+    emergency_phone,
+    debtor_account_info,
+    debtorAccountInfo: debtor_account_info,
+    notes
   };
 }
 
@@ -466,13 +533,13 @@ async function hydrateApplicationRecord(row) {
   try {
     const qrRes = enriched.qr_token
       ? await turso.execute({
-          sql: `SELECT payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
+          sql: `SELECT payment_destination, link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
                 FROM lender_qr_links
                 WHERE UPPER(TRIM(token)) = ? LIMIT 1`,
           args: [String(enriched.qr_token).trim().toUpperCase()]
         })
       : await turso.execute({
-          sql: `SELECT payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
+          sql: `SELECT payment_destination, link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
                 FROM lender_qr_links
                 WHERE lender_uid = ? ORDER BY created_at DESC LIMIT 1`,
           args: [String(enriched.lender_uid).trim()]
@@ -486,7 +553,7 @@ async function hydrateApplicationRecord(row) {
         ? enriched.payment_destination
         : qrRow.payment_destination || '';
 
-    return {
+    const merged = {
       ...enriched,
       payment_destination: dest,
       hotline_enabled: qrRow.hotline_enabled ?? 1,
@@ -495,11 +562,12 @@ async function hydrateApplicationRecord(row) {
       hotline_hours: qrRow.hotline_hours || '',
       hotline_note: qrRow.hotline_note || ''
     };
+
+    return await decryptAppFields(merged, qrRow.link_key);
   } catch {
     return enriched;
   }
 }
-
 // 6. Ambil daftar pengajuan masuk (ringan & cepat tanpa menarik foto KTP/Selfie raksasa di awal)
 export async function getIncomingApplications(lenderUid, statusFilter = 'pending') {
   if (!lenderUid) return [];
@@ -531,34 +599,37 @@ export async function getIncomingApplications(lenderUid, statusFilter = 'pending
           args: [lenderUid, statusFilter]
         }),
     turso.execute({
-      sql: `SELECT token, payment_destination, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
+      sql: `SELECT token, payment_destination, link_key, hotline_enabled, hotline_label, hotline_phone, hotline_hours, hotline_note
             FROM lender_qr_links WHERE lender_uid = ? ORDER BY created_at DESC LIMIT 1`,
       args: [lenderUid]
     })
   ]);
 
   const qrRow = qrRes.rows?.[0] || {};
-  return res.rows.map((row) => {
-    const resolvedDebtorAcc = row.debtor_account_info || '';
-    return {
-      ...row,
-      debtor_account_info: resolvedDebtorAcc,
-      debtorAccountInfo: resolvedDebtorAcc,
-      debtor_fingerprint: row.debtor_fingerprint || '',
-      debtorFingerprint: row.debtor_fingerprint || '',
-      debtor_signature: row.debtor_signature || '',
-      debtorSignature: row.debtor_signature || '',
-      payment_destination:
-        row.payment_destination && String(row.payment_destination).trim()
-          ? row.payment_destination
-          : qrRow.payment_destination || '',
-      hotline_enabled: qrRow.hotline_enabled ?? 1,
-      hotline_label: qrRow.hotline_label || 'Hotline Bantuan & Konfirmasi',
-      hotline_phone: qrRow.hotline_phone || '',
-      hotline_hours: qrRow.hotline_hours || '',
-      hotline_note: qrRow.hotline_note || ''
-    };
-  });
+  return Promise.all(
+    res.rows.map((row) => {
+      const resolvedDebtorAcc = row.debtor_account_info || '';
+      const merged = {
+        ...row,
+        debtor_account_info: resolvedDebtorAcc,
+        debtorAccountInfo: resolvedDebtorAcc,
+        debtor_fingerprint: row.debtor_fingerprint || '',
+        debtorFingerprint: row.debtor_fingerprint || '',
+        debtor_signature: row.debtor_signature || '',
+        debtorSignature: row.debtor_signature || '',
+        payment_destination:
+          row.payment_destination && String(row.payment_destination).trim()
+            ? row.payment_destination
+            : qrRow.payment_destination || '',
+        hotline_enabled: qrRow.hotline_enabled ?? 1,
+        hotline_label: qrRow.hotline_label || 'Hotline Bantuan & Konfirmasi',
+        hotline_phone: qrRow.hotline_phone || '',
+        hotline_hours: qrRow.hotline_hours || '',
+        hotline_note: qrRow.hotline_note || ''
+      };
+      return decryptAppFields(merged, qrRow.link_key);
+    })
+  );
 }
 
 // 7. Ubah status pengajuan sederhana

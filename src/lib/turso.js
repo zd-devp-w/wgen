@@ -171,34 +171,59 @@ async function decryptResultRows(result) {
 
   return { ...result, rows: decryptedRows };
 }
-// 3. OTOMATIS ENKRIPSI SEMUA KOLOM (KECUALI BLACKLIST) SAAT INSERT
+// 3. OTOMATIS ENKRIPSI SEMUA KOLOM (KECUALI BLACKLIST) SAAT INSERT & UPDATE
 async function encryptStatementArgs(stmt) {
   if (!stmt?.sql || !Array.isArray(stmt.args)) return stmt;
 
-  const key = await waitForMasterKey();
-  if (!key) return stmt;
-
   const sql = stmt.sql;
   const isInsert = /^\s*INSERT\b/i.test(sql);
-  if (!isInsert) return stmt;
+  const isUpdate = /^\s*UPDATE\b/i.test(sql);
+  if (!isInsert && !isUpdate) return stmt;
 
-  // Ambil nama tabel dan daftar kolom: INSERT INTO nama_tabel (col1, col2, ...)
-  const match = sql.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?(\w+)["`]?\s*\(([^)]+)\)/i);
-  if (!match) return stmt;
+  let tableName = "";
+  let columns = [];
 
-  const tableName = match[1].toLowerCase();
+  if (isInsert) {
+    const match = sql.match(
+      /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?(\w+)["`]?\s*\(([^)]+)\)/i
+    );
+    if (!match) return stmt;
+    tableName = match[1].toLowerCase();
+    columns = match[2]
+      .split(",")
+      .map((c) => c.trim().replace(/["`]/g, "").toLowerCase());
+  } else if (isUpdate) {
+    const match = sql.match(
+      /UPDATE\s+(?:OR\s+\w+\s+)?["`]?(\w+)["`]?\s+SET\s+([\s\S]+?)(?:\s+WHERE\b|$)/i
+    );
+    if (!match) return stmt;
+    tableName = match[1].toLowerCase();
+
+    const setClauses = match[2].split(",");
+    for (const clause of setClauses) {
+      if (clause.includes("?")) {
+        const col = clause.split("=")[0].trim().replace(/["`]/g, "").toLowerCase();
+        columns.push(col);
+      }
+    }
+  }
+
   if (SKIP_ENCRYPT_TABLES.has(tableName)) return stmt;
 
-  const columns = match[2]
-    .split(",")
-    .map((c) => c.trim().replace(/["`]/g, "").toLowerCase());
+  const key = await waitForMasterKey();
+  if (!key) {
+    console.warn(
+      `[E2EE] activeMasterKey belum siap saat ${isInsert ? "INSERT" : "UPDATE"} ke "${tableName}"!`
+    );
+    return stmt;
+  }
+
   const nextArgs = [...stmt.args];
 
   for (let i = 0; i < columns.length && i < nextArgs.length; i++) {
     const col = columns[i];
     const val = nextArgs[i];
 
-    // Skip jika masuk blacklist, kosong, atau sudah terenkripsi
     if (
       SKIP_ENCRYPT_COLUMNS.has(col) ||
       val === null ||
@@ -214,7 +239,6 @@ async function encryptStatementArgs(stmt) {
 
   return { ...stmt, args: nextArgs };
 }
-
 // --- 1. FUNGSI CEK REGION SECARA REAL-TIME (PRIORITAS: TIMEZONE > LOCALSTORAGE > URL ?srv=) ---
 function getLiveRegion() {
   const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
