@@ -155,6 +155,15 @@ export async function getOrCreateLenderQrLink({
 
   const newToken = generateRandomToken('WGN');
   const newLinkKey = generateQrLinkKey();
+  const resolvedDest = (paymentDestination || '').trim();
+  const prevHotline = {
+    enabled: 1,
+    label: 'Hotline Bantuan & Konfirmasi',
+    phone: '',
+    hours: '',
+    note: ''
+  };
+
   await turso.execute({
     sql: `INSERT INTO lender_qr_links (
             token, lender_uid, lender_name, default_currency, is_micro,
@@ -176,7 +185,6 @@ export async function getOrCreateLenderQrLink({
       prevHotline.note
     ]
   });
-
   const created = await turso.execute({
     sql: `SELECT * FROM lender_qr_links WHERE token = ?`,
     args: [newToken]

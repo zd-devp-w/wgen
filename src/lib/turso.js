@@ -487,23 +487,31 @@ export const turso = {
       return decryptResultRows(res);
     }
 
+    const lowerSql = (stmt.sql || "").toLowerCase();
+    const isQrTable = QR_LOAN_TABLES.some((tbl) => lowerSql.includes(tbl));
+
     // 1. Routing tetap pakai UID asli agar slot SG1/SG2/JP1/JP2 tidak berubah
     const targetUserId = extractUserIdFromQuery(stmt.sql, stmt.args);
     const client = await resolveClientForUser(targetUserId);
 
     // 2. Auto-migrasi sekali jalan (ubah j2x... lama jadi u_... otomatis!)
-    await ensureUidMigrated(targetUserId, client);
-    
-    // 3. Enkripsi E2EE untuk kolom data
-    const encryptedStmt = await encryptStatementArgs(stmt);
+    if (!isQrTable) {
+      await ensureUidMigrated(targetUserId, client);
+    }
 
-    // 4. Hash UID otomatis sebelum dikirim ke Turso!
-    const safeArgs = Array.isArray(encryptedStmt.args)
-      ? await Promise.all(encryptedStmt.args.map(hashUidForDb))
-      : encryptedStmt.args;
+    // 3. Enkripsi E2EE untuk kolom data (SKIP jika tabel QR)
+    const encryptedStmt = isQrTable ? stmt : await encryptStatementArgs(stmt);
+
+    // 4. Hash UID otomatis sebelum dikirim ke Turso (JANGAN hash argumen tabel QR supaya link_key tidak ikut jadi u_...!)
+    const safeArgs =
+      !isQrTable && Array.isArray(encryptedStmt.args)
+        ? await Promise.all(encryptedStmt.args.map(hashUidForDb))
+        : encryptedStmt.args;
 
     const res = await client.execute({ ...encryptedStmt, args: safeArgs });
-    return decryptResultRows(res);
+
+    // 5. Jangan tunggu activeMasterKey E2EE untuk tabel publik/QR
+    return isQrTable ? res : decryptResultRows(res);
   },
 
   async batch(stmts, mode) {
@@ -519,10 +527,13 @@ export const turso = {
     const safeStmts = await Promise.all(
       (stmts || []).map(async (s) => {
         if (typeof s === "string") return s;
-        const encrypted = await encryptStatementArgs(s);
-        const safeArgs = Array.isArray(encrypted.args)
-          ? await Promise.all(encrypted.args.map(hashUidForDb))
-          : encrypted.args;
+        const lowerSql = (s.sql || "").toLowerCase();
+        const isQrTable = QR_LOAN_TABLES.some((tbl) => lowerSql.includes(tbl));
+        const encrypted = isQrTable ? s : await encryptStatementArgs(s);
+        const safeArgs =
+          !isQrTable && Array.isArray(encrypted.args)
+            ? await Promise.all(encrypted.args.map(hashUidForDb))
+            : encrypted.args;
         return { ...encrypted, args: safeArgs };
       })
     );
@@ -542,7 +553,6 @@ export const turso = {
     if (jpSecondary) jpSecondary.close();
   },
 };
-
 export { resolveClientForUser };
 export const primaryClient = initInfo.primaryClient;
 export const secondaryClient = initInfo.secondaryClient;

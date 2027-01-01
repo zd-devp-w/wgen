@@ -1758,7 +1758,6 @@ export default function QrLoanHub({
       defaultCurrency: managerCurrency || 'IDR',
       isMicro: false
     });
-
     const finalAcc = data?.payment_account_info || savedAcc;
     const mergedData = {
       ...data,
