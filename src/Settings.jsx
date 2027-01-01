@@ -1038,7 +1038,7 @@ const handleCloseDisclaimer = () => {
             ))}
           </select>
         </div>
-
+        
         {/* THEME CARD */}
         <div className={cardStyles}>
           <div className={`flex items-center gap-2 font-bold ${currentTheme.icon}`}>
@@ -1109,7 +1109,7 @@ const handleCloseDisclaimer = () => {
             </div>
           </div>
         </div>
-
+              <DeveloperContact language={language} twoToneTheme={twoToneTheme} />
         {/* TOMBOL DEVELOPER BRAND */}
         <div className="flex justify-center mt-2">
           <button 
@@ -1122,7 +1122,7 @@ const handleCloseDisclaimer = () => {
           </button>
         </div>
       </div>
-              <DeveloperContact language={language} twoToneTheme={twoToneTheme} />
+              
       {/* POPUP MODAL CARA LUPA PASSWORD */}
       {isHelpModalOpen && (
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1208,8 +1208,7 @@ const handleCloseDisclaimer = () => {
           </div>
         </div>
       )}
-
-      {/* DEVELOPER BRAND EDIT MODAL */}
+{/* DEVELOPER BRAND EDIT MODAL */}
       {isDevModalOpen && (
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 w-full max-w-sm p-6 rounded-3xl shadow-2xl flex flex-col gap-5">
@@ -1268,7 +1267,7 @@ const handleCloseDisclaimer = () => {
         lang={language}
         isDark={isDarkMode}
         theme={currentTheme}
-      />
+      />      
     </div>
   );
 }

@@ -269,7 +269,8 @@ export function DockAddIcon({ mouseX, onClick, label }) {
   );
 }
 function E2EEStatusBadge() {
-  const { isE2EEActive } = useE2EE();
+  const e2ee = useE2EE();
+  const isE2EEActive = Boolean(e2ee?.isE2EEActive);
   const lang = (typeof window !== 'undefined' && localStorage.getItem('wgen_lang')) || 'id';
   const e2eeT = E2EE_TRANSLATIONS[lang] || E2EE_TRANSLATIONS.id;
 
