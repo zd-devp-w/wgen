@@ -140,6 +140,7 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
       taxServiceLabel: 'Pajak (%) / Service (%)', equalSplit: 'Bagi Rata (Equal)', itemizedSplit: 'Per Pesanan (Itemized)', 
       membersLabel: 'Anggota Split Bill:', addMemberBtn: 'Tambah Teman', orderPricePlaceholder: 'Harga Pesanan', 
       calculationResult: 'Estimasi Pembagian (+Tax/Service):', defaultFriendName: 'Teman',
+      totalLabel: 'Total Keseluruhan', // <--- TAMBAHAN
       copyTextBtn: 'Salin Teks Lengkap Tagihan', copySuccess: 'Teks rincian tagihan berhasil disalin!', doneBtn: 'Selesai'
     },
     jp: {
@@ -148,6 +149,7 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
       taxServiceLabel: '税 (%) / サービス (%)', equalSplit: '均等割り (Equal)', itemizedSplit: '個別割り (Itemized)', 
       membersLabel: 'メンバー:', addMemberBtn: 'メンバーを追加', orderPricePlaceholder: '注文価格', 
       calculationResult: '内訳 (税・サービス込):', defaultFriendName: 'メンバー',
+      totalLabel: '合計金額', // <--- TAMBAHAN
       copyTextBtn: '請求テキストをコピー', copySuccess: '請求テキストをコピーしました！', doneBtn: '完了'
     },
     en: {
@@ -156,6 +158,7 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
       taxServiceLabel: 'Tax (%) / Service (%)', equalSplit: 'Equal Split', itemizedSplit: 'Itemized Split', 
       membersLabel: 'Split Members:', addMemberBtn: 'Add Member', orderPricePlaceholder: 'Item Price', 
       calculationResult: 'Estimated Total (+Tax/Service):', defaultFriendName: 'Friend',
+      totalLabel: 'Grand Total', // <--- TAMBAHAN
       copyTextBtn: 'Copy Full Bill Summary', copySuccess: 'Bill summary copied to clipboard!', doneBtn: 'Done'
     },
     ar: {
@@ -164,6 +167,7 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
       taxServiceLabel: 'الضريبة (%) / الخدمة (%)', equalSplit: 'بالتساوي', itemizedSplit: 'بالتحديد', 
       membersLabel: 'الأعضاء:', addMemberBtn: 'إضافة عضو', orderPricePlaceholder: 'سعر الطلب', 
       calculationResult: 'الإجمالي المتوقع:', defaultFriendName: 'صديق',
+      totalLabel: 'الإجمالي الكلي', // <--- TAMBAHAN
       copyTextBtn: 'نسخ نص الفاتورة بالكامل', copySuccess: 'تم نسخ ملخص الفاتورة!', doneBtn: 'تم'
     },
     cn: {
@@ -172,10 +176,10 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
       taxServiceLabel: '税费 (%) / 服务费 (%)', equalSplit: '均分 (Equal)', itemizedSplit: '按项目 (Itemized)', 
       membersLabel: '成员:', addMemberBtn: '添加成员', orderPricePlaceholder: '单价金额', 
       calculationResult: '预计分摊金额 (+税费):', defaultFriendName: '成员',
+      totalLabel: '总计金额', // <--- TAMBAHAN
       copyTextBtn: '复制完整账单文本', copySuccess: '账单摘要已复制！', doneBtn: '完成'
     }
   };
-
   const t = tSplit[language] || tSplit['id'];
 
   const [billTitle, setBillTitle] = useState('');
@@ -260,8 +264,8 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
     });
     
     text += `──────────────────\n`;
-    text += `Total: ${sym} ${grandTotal.toLocaleString()}`;
-
+    text += `${t.totalLabel}: ${sym} ${grandTotal.toLocaleString()}`;
+    
     navigator.clipboard.writeText(text);
     alert(t.copySuccess);
   };
@@ -418,35 +422,36 @@ export default function SplitBillFloatingBubble({ mainCurrency, language, twoTon
               </div>
 
               {/* Rincian Hasil Kalkulasi */}
-              <div className="bg-gray-100 dark:bg-gray-800 p-3 rounded-2xl border border-gray-200 dark:border-gray-700 flex flex-col gap-1.5 mt-2">
-                <span className="text-[10px] font-extrabold uppercase text-gray-400">{t.calculationResult}</span>
-                {calculateSplitBill().map((res, i) => (
-                  <div key={i} className="flex justify-between text-xs font-bold">
-                    <span>{res.name || `${t.defaultFriendName} ${i+1}`}</span>
-                    <span className="text-emerald-500">{sym} {res.calculatedTotal.toLocaleString()}</span>
+              {(() => {
+                const splitResults = calculateSplitBill();
+                const grandTotal = splitResults.reduce((sum, r) => sum + r.calculatedTotal, 0);
+
+                return (
+                  <div className="bg-gray-100 dark:bg-gray-800 p-3 rounded-2xl border border-gray-200 dark:border-gray-700 flex flex-col gap-1.5 mt-2">
+                    <span className="text-[10px] font-extrabold uppercase text-gray-400">
+                      {t.calculationResult}
+                    </span>
+
+                    {splitResults.map((res, i) => (
+                      <div key={i} className="flex justify-between text-xs font-bold">
+                        <span>{res.name || `${t.defaultFriendName} ${i + 1}`}</span>
+                        <span className="text-emerald-500">
+                          {sym} {res.calculatedTotal.toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+
+                    {/* BARIS TOTAL KESELURUHAN */}
+                    <div className="flex justify-between items-center pt-2 mt-1 border-t border-gray-300 dark:border-gray-600 text-xs font-extrabold">
+                      <span className="text-gray-900 dark:text-white">{t.totalLabel}</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 text-sm">
+                        {sym} {grandTotal.toLocaleString()}
+                      </span>
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Tombol Salin Teks Lengkap & Selesai */}
-            <div className="flex gap-2 border-t border-gray-200 dark:border-gray-800 pt-3">
-              <button 
-                type="button"
-                onClick={handleCopyFullBillText}
-                className={`flex-1 py-2.5 rounded-xl text-white font-extrabold text-xs bg-gradient-to-r ${currentTheme.btn} shadow-md flex items-center justify-center gap-2 transition cursor-pointer`}
-              >
-                <Copy className="w-3.5 h-3.5" /> {t.copyTextBtn}
-              </button>
-              <button 
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 transition cursor-pointer"
-              >
-                {t.doneBtn}
-              </button>
-            </div>
-
+                );
+              })()}          
+                </div>
           </div>
         </div>
       )}
