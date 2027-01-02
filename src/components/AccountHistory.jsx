@@ -477,7 +477,17 @@ export default function AccountHistory({
       syncAdminLogsWithTurso();
     }
   }, [userId, adminLogs.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  // Kunci pemicu sync agar setiap edit nominal/catatan/tanggal di TransactionList.jsx langsung ter-render ulang
+  const txSyncKey = useMemo(
+    () =>
+      transactions
+        .map(
+          (tx) =>
+            `${tx?.id || ''}|${tx?.amount ?? tx?.nominal ?? ''}|${tx?.note || ''}|${tx?.category || ''}|${tx?.date || tx?.created_at || ''}|${tx?.payment_method || tx?.paymentMethod || ''}`
+        )
+        .join(';;'),
+    [transactions]
+  );
   const { mutations, hasOlderOrMore } = useMemo(() => {
     const targetAcc =
       selectedAccId === 'all'
@@ -569,18 +579,19 @@ export default function AccountHistory({
       // Bangun rute persis seperti Admin Fee: "Bank Mandiri (112) → BCA (0893)"
       let routeSubtitle = '';
       if (isTransfer) {
-        // 1. Cek apakah ada feeLog pasangannya di tanggal yang sama (pasti sama persis!)
         const txDateStr = extractTxDate(tx, safeDec);
-        const matchingFee = adminLogs.find(
-          (l) =>
-            (l.feeType === 'transfer_fee' || String(l.id || '').startsWith('trf_fee_')) &&
-            l.accountName &&
-            extractTxDate(l, safeDec) === txDateStr
-        );
+        const txIdClean = String(tx.id || '').replace(/^trf_/, '');
+        const matchingFee = adminLogs.find((l) => {
+          const isFee =
+            l.feeType === 'transfer_fee' || String(l.id || '').startsWith('trf_fee_');
+          if (!isFee || !l.accountName) return false;
+          // Prioritaskan kecocokan ID transaksi jika ada
+          if (txIdClean && String(l.id || '').includes(txIdClean)) return true;
+          return extractTxDate(l, safeDec) === txDateStr;
+        });
         if (matchingFee?.accountName) {
           routeSubtitle = matchingFee.accountName;
         } else if (transferTitle.includes('→')) {
-          // 2. Fallback: parse nama bank kiri & kanan dari "BI-Fast: Bank Mandiri → BCA"
           const afterColon = transferTitle.includes(':')
             ? transferTitle.split(':').slice(1).join(':').trim()
             : transferTitle;
@@ -599,7 +610,6 @@ export default function AccountHistory({
           routeSubtitle = `${fmtShort(fromAcc, fromRaw)} → ${fmtShort(toAcc, toRaw)}`;
         }
       }
-
       txList.push({
         id: tx.id || `tx_${idx}`,
         kind: isIncome ? 'income' : 'expense',
@@ -724,6 +734,7 @@ export default function AccountHistory({
     selectedAccId,
     activeAccounts,
     transactions,
+    txSyncKey,
     adminLogs,
     typeFilter,
     dateFrom,

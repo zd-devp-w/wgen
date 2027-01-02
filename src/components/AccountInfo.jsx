@@ -46,6 +46,8 @@
     checkAdminFeeGrace,
     clearAdminFeeGrace,
   } from './MinimumBalanceGuard';
+  import { canDeductAdminFeeNow } from '../lib/adminFeeGuard';
+
   const STORAGE_KEY_ACCOUNTS = 'wgen_accounts_v1';
   const STORAGE_KEY_ENABLED = 'wgen_show_account_info';
   const STORAGE_KEY_LIVE_CURRENCY = 'wgen_acc_live_currency';
@@ -927,16 +929,23 @@
     const applyMonthlyAdminFees = useCallback(async (list) => {
       const now = new Date();
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const today = now.getDate();
-    let changed = false;
+      let changed = false;
       const newLogs = [];
       const updated = list.map((acc) => {
         const fee = Number(acc.admin_fee || 0);
         const day = Number(acc.admin_fee_day || 0);
         if (acc.active === false || fee <= 0 || day < 1 || day > 31) return acc;
 
-        // Jika bulan ini sudah dipotong atau belum masuk tanggal potong, lewati
-        if (today < day || acc.last_admin_fee_month === currentMonth) return acc;
+        // Pengaman jadwal universal: hanya potong pada tgl `day` jam 09:00:00 - 23:59:59 waktu lokal
+        const timeGuard = canDeductAdminFeeNow({
+          feeDay: day,
+          lastDeductedMonth: acc.last_admin_fee_month,
+          startHour: 9,
+          endHour: 23,
+          now,
+        });
+
+        if (!timeGuard.allowed) return acc;
 
         // Cek apakah sudah ada transaksi pemasukan ke akun ini
         const accNameLower = String(acc.name || '').trim().toLowerCase();
@@ -978,7 +987,7 @@
         changed = true;
 
         // Kasus 1: Bulan ini belum dipotong & tanggal sudah sampai/lewat -> potong saldo + catat log
-        const dateStr = `${currentMonth}-${String(day).padStart(2, '0')}`;
+        const dateStr = timeGuard.dateKey;
         const accCurr = acc.currency || 'IDR';
         let remainingBal = Math.max(0, bal);
         let nextPending = existingPending;
