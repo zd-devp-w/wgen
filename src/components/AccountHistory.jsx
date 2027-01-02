@@ -663,11 +663,29 @@ export default function AccountHistory({
 
         const rawDetail = String(log.note || log.detail || '');
         const hasActivePending =
-          Number(feeAcc?.pendingAdminFee || feeAcc?.pending_admin_fee || 0) > 0;
-        const cleanDetail =
-          !hasActivePending && /^pending\s*:/i.test(rawDetail.trim())
-            ? ''
-            : rawDetail;
+          Number(feeAcc?.pendingAdminFee || feeAcc?.pending_admin_fee || 0) > 0 ||
+          Number(log.pendingAmount || 0) > 0 ||
+          /\(\d+m\)/i.test(rawDetail); // tetap tampil selama masih masa tunggu 3 menit
+
+        const isPendingText = /^(pending|tertunda|保留中|معلق|待扣)\s*:/i.test(rawDetail.trim());
+
+        const pendingWord =
+          lang === 'id'
+            ? 'Pending'
+            : lang === 'jp'
+              ? '保留中'
+              : lang === 'ar'
+                ? 'معلق'
+                : lang === 'cn'
+                  ? '待扣'
+                  : 'Pending';
+
+        const localizedDetail = rawDetail.replace(
+          /^(pending|tertunda|保留中|معلق|待扣)\s*:/i,
+          `${pendingWord}:`
+        );
+
+        const cleanDetail = !hasActivePending && isPendingText ? '' : localizedDetail;
 
         return {
           id: log.id,
@@ -799,6 +817,30 @@ export default function AccountHistory({
         : rawBal;
       return sum + val;
     }, 0);
+    const totalHeldBalance = targetAccsForBalance.reduce((sum, acc) => {
+      const isMode1 =
+        acc?.guard_mode &&
+        acc.guard_mode !== 'off' &&
+        !Boolean(acc?.include_held_in_display);
+      if (!isMode1) return sum;
+      const rawHeld = Number(acc?.min_balance ?? acc?.minBalance ?? 0) || 0;
+      const origCurr = acc?.currency || 'IDR';
+      const val = multiCurrencyEnabled
+        ? convertCurrencyDynamic(rawHeld, origCurr, baseCurrency, liveRates)
+        : rawHeld;
+      return sum + val;
+    }, 0);
+
+    const heldLabel =
+      lang === 'id'
+        ? 'Saldo Tertahan (Mengendap)'
+        : lang === 'jp'
+          ? '保留残高 (最低残高)'
+          : lang === 'ar'
+            ? 'الرصيد المحجوز (الحد الأدنى)'
+            : lang === 'cn'
+              ? '冻结余额 (最低留存)'
+              : 'Held / Min Balance';
 
     const rowsHtml = mutations
       .map((m) => {
@@ -908,8 +950,15 @@ export default function AccountHistory({
            <span>${t.totalBalance}</span>
            <strong style="color:${totalBalance >= 0 ? '#047857' : '#e11d48'}">${refSym} ${formatNum(totalBalance, refDecimals)}</strong>
          </div>
-       </div>
-
+         ${
+           totalHeldBalance > 0
+             ? `<div class="sum-box">
+                  <span>${heldLabel}</span>
+                  <strong style="color:#d97706">${refSym} ${formatNum(totalHeldBalance, refDecimals)}</strong>
+                </div>`
+             : ''
+         }
+        
           <div class="footer">${t.generatedFooter}</div>
         </body>
       </html>

@@ -69,14 +69,18 @@ export const syncGuardToTurso = async ({
 };
 
 // Helper baca row Turso menjadi object guard yang rapi
-export const parseGuardFromRow = (r = {}) => ({
-  guard_mode: r.guard_mode || 'off',
-  min_balance: Number(r.min_balance || 0),
-  penalty_fee: Number(r.penalty_fee || 0),
-  failed_admin_penalty: Number(r.failed_admin_penalty || 0),
-  skip_penalty_month: r.skip_penalty_month || '',
-  include_held_in_display: Number(r.include_held_in_display) === 1,
-});
+export const parseGuardFromRow = (r = {}) => {
+  const mode = r.guard_mode || 'off';
+  return {
+    guard_mode: mode,
+    min_balance: Number(r.min_balance || 0),
+    penalty_fee: Number(r.penalty_fee || 0),
+    failed_admin_penalty: Number(r.failed_admin_penalty || 0),
+    skip_penalty_month: r.skip_penalty_month || '',
+    include_held_in_display:
+      mode === 'warn_only' && Number(r.include_held_in_display) === 1,
+  };
+};
 const LABELS = {
   id: {
     section: 'Pengaman Saldo Mengendap & Penalti',
@@ -365,7 +369,12 @@ export default function MinimumBalanceGuard({
           <button
             key={m.key}
             type="button"
-            onClick={() => setGuardMode(m.key)}
+            onClick={() => {
+              setGuardMode(m.key);
+              if (m.key !== 'warn_only' && typeof setIncludeHeldInDisplay === 'function') {
+                setIncludeHeldInDisplay(false);
+              }
+            }}
             className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold border transition cursor-pointer leading-tight ${
               guardMode === m.key
                 ? `bg-gradient-to-r ${theme?.btn || 'from-emerald-500 to-teal-500'} border-transparent text-white`
@@ -448,7 +457,7 @@ export default function MinimumBalanceGuard({
             </label>
           )}
 
-          {typeof setIncludeHeldInDisplay === 'function' && (
+          {guardMode === 'warn_only' && typeof setIncludeHeldInDisplay === 'function' && (
             <label
               className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition ${
                 isDark

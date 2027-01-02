@@ -242,7 +242,7 @@
         convertedDelta =
           sign * convertCurrencyDynamic(Math.abs(rawDelta), srcCurr, accCurr, activeRates);
         if (['IDR', 'JPY', 'KRW'].includes(accCurr)) {
-          convertedDelta = Math.round(convertedDelta);
+          convertedDelta = Math.round(convertedDelta * 100) / 100;
         }
       }
 
@@ -1121,14 +1121,20 @@
       
       });
 
-      if (newLogs.length > 0) {
+     if (newLogs.length > 0) {
         setAdminLogs((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const unique = newLogs.filter((l) => !existingIds.has(l.id));
-          return unique.length ? [...unique, ...prev] : prev;
+          const map = new Map();
+          prev.forEach((item) => {
+            if (item?.id) map.set(item.id, item);
+          });
+          newLogs.forEach((item) => {
+            if (item?.id) map.set(item.id, item); // timpa log lama (misal yg masih Pending 3m)
+          });
+          return Array.from(map.values()).sort((a, b) =>
+            String(b.date || '').localeCompare(String(a.date || ''))
+          );
         });
       }
-
       if (changed) {
         localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(updated));
         setAccounts(updated);
@@ -1330,9 +1336,9 @@
           style: 'currency',
           currency: baseCurrency,
         }).resolvedOptions();
-        return opts.maximumFractionDigits ?? 0;
+        return Math.max(2, opts.maximumFractionDigits ?? 2);
       } catch {
-        return 0;
+        return 2;
       }
     }, [baseCurrency]);
 
@@ -1739,7 +1745,7 @@
         </span>
         {(() => {
           const heroText = `${getCurrencySymbolDynamic(baseCurrency)} ${formatNumberWithSeparator(
-            accountSummary.totalBalance,
+           accountSummary.totalBalance,
             summaryDecimals
           )}`;
           const shownHero = maskMoney(heroText);

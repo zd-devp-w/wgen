@@ -298,7 +298,7 @@ export default function MultiTotalBalance({
         ? activeAccounts
         : activeAccounts.filter((a) => selectedBankIds.includes(a.id));
 
-    return selectedCurrencies.slice(0, 3).map((curr) => {
+    return selectedCurrencies.slice(0, 2).map((curr) => {
       const banksInCurr = chosenBanks.filter(
         (a) => (a.currency || settingsMainCurrency).toUpperCase() === curr
       );
@@ -359,7 +359,7 @@ export default function MultiTotalBalance({
         });
       }
 
-      const decimals = ['IDR', 'JPY', 'KRW'].includes(curr) ? 0 : 2;
+      const decimals = 2;
       const symbol = getCurrencySymbolDynamic(curr);
 
       return {

@@ -1456,12 +1456,27 @@ const reverseTransactionBalance = async (trx, userId) => {
     );
   };
 
-  // Calculation: totalIncome, totalExpense, totalRemaining
+  // Helper deteksi transfer internal (Transfer In / Transfer Out)
+  const isInternalTransfer = (trx) => {
+    const cat = String(trx?.category || '').trim().toLowerCase();
+    const id = String(trx?.id || '');
+    return (
+      cat === 'transfer in' ||
+      cat === 'transfer out' ||
+      id.startsWith('trf_in_') ||
+      id.startsWith('trf_out_')
+    );
+  };
+
+  // Calculation: totalIncome, totalExpense, totalRemaining (exclude internal transfer)
   const { totalIncome, totalExpense, totalRemaining } = useMemo(() => {
     let inc = 0;
     let exp = 0;
 
     filteredTransactions.forEach((trx) => {
+      // Jangan hitung pindah dana antar rekening pribadi sebagai income/expense
+      if (isInternalTransfer(trx)) return;
+
       const isInc = normalizeType(trx.type) === 'income';
       const amt = convertCurrency(trx.amount, trx.currency, mainCurrency);
       if (isInc) {
@@ -1476,8 +1491,7 @@ const reverseTransactionBalance = async (trx, userId) => {
       totalExpense: exp,
       totalRemaining: inc - exp
     };
-  }, [filteredTransactions, mainCurrency]);
-
+  }, [filteredTransactions, mainCurrency, liveRates]);
   const exportToPDF = async () => {
     if (!isExportUnlocked) {
       triggerLockedExportToast();

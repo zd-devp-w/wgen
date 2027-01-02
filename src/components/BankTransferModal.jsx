@@ -752,6 +752,63 @@ export default function BankTransferModal({
           ],
         });
       }
+      // 3b. Simpan Biaya Transfer (Admin Fee) ke transactions agar muncul di RECENT
+const txFeeId =
+  isEditing && editTransfer.feeTxId
+    ? editTransfer.feeTxId
+    : `trf_fee_${Date.now() + 2}`;
+
+let txFeeObj = null;
+if (numericFee > 0) {
+  const feeNoteText = `${methodName} • ${t.adminFee}: ${fromAcc.name} → ${toAcc.name}`;
+  txFeeObj = {
+    id: txFeeId,
+    user_id: userId || 'local',
+    type: 'expense',
+    amount: numericFee,
+    currency: fromAcc.currency || 'IDR',
+    category: 'Admin Bank', // sama dengan kategori admin bank kamu di RECENT
+    payment_method: fromAcc.name,
+    note: feeNoteText,
+    date,
+    created_at: nowIso,
+  };
+
+  try {
+    const db = await initDB();
+    await db.put('transactions', {
+      ...txFeeObj,
+      type: safeEnc(txFeeObj.type),
+      amount: safeEnc(String(txFeeObj.amount)),
+      currency: safeEnc(txFeeObj.currency),
+      category: safeEnc(txFeeObj.category),
+      payment_method: safeEnc(txFeeObj.payment_method),
+      note: safeEnc(txFeeObj.note),
+      date: safeEnc(txFeeObj.date),
+    });
+  } catch (idbErr) {
+    console.warn('IndexedDB save transfer fee tx failed:', idbErr?.message || idbErr);
+  }
+
+  if (turso && userId) {
+    await turso.execute({
+      sql: `INSERT OR REPLACE INTO transactions (id, user_id, type, amount, currency, category, payment_method, note, date, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        txFeeId,
+        userId,
+        safeEnc('expense'),
+        safeEnc(String(numericFee)),
+        safeEnc(fromAcc.currency || 'IDR'),
+        safeEnc('Admin Bank'),
+        safeEnc(fromAcc.name),
+        safeEnc(feeNoteText),
+        safeEnc(date),
+        nowIso,
+      ],
+    });
+  }
+}
 
       // 4. Kelola log biaya admin transfer (update/hapus jika mode Edit)
       let newFeeLog = null;
